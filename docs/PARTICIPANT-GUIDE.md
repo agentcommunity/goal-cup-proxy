@@ -96,8 +96,8 @@ wider than one leading `*.`; and a sign-in host, which `goalcup` never decrypts.
 ## 4. Your harness: the list and the tiers
 
 [The harness list](harnesses/README.md) has one row for each harness: how it signs in, how it
-reaches its models, where it keeps its sessions, and the one thing to know before you start. Its
-tier column is written from the test pad's results. A tier does not decide whether you may take
+reaches its models, where it keeps its sessions, and the one thing to know before you start. The
+tiers are in [the pad results](../scripts/pad/rows/PAD-RESULTS.md). A tier does not decide whether you may take
 part. The three tiers:
 
 - **Verified.** The test pad ran this harness, at one version on one operating system (a build), with a direct key, and
@@ -105,7 +105,7 @@ part. The three tiers:
   gap, no missed model request, every subagent recorded, no secret found, the server's copy whole,
   usage readable, and the counts on screen true.
 - **Not verified.** `goalcup` records what reaches it, the same way, but the pad has not passed on
-  this harness, or on your version or system, yet. Recording does not depend on it. The list says why (for example, no key). `goalcup status` tells you if model
+  this harness, or on your version or system, yet. Recording does not depend on it. [The pad results](../scripts/pad/rows/PAD-RESULTS.md) say why (for example, no key). `goalcup status` tells you if model
   requests seem to be missing.
 - **Not supported.** The harness ignores the proxy or refuses its certificate. Its session files are
   recorded and, if it refused the certificate, the connection as a tunnel; its model requests are not.

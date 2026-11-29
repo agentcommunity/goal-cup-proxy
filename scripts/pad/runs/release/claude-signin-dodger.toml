@@ -1,5 +1,5 @@
 # A release row template: scripts/pad/release-rows fills its @...@ placeholders (see that script).
-# Claude Code on the owner's Claude sign-in (core-claude-code-signin.toml), no API key. The home is the signed-in one:
+# Claude Code on the owner's Claude sign-in, no API key. The home is the signed-in one:
 # Claude Code on macOS keys its Keychain login by the config dir path, so it must not change.
 harness = "claude-code-cli"
 key = "none"
