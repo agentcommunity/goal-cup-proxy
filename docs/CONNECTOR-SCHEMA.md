@@ -22,10 +22,10 @@ is the participant's project folder.
 | `old_ids` | string list | `[]` | Built-in ids this connector had before. `--harness`, `goalcup continue` and the usage reader take a run that names one as this connector |
 | `checked` | string | none | The build these values were checked on, as `version` parsing reads it (`2.2.2`, no `v`). Named in the line printed when the version cannot be read on a connector with `[[versions]]` rows (no row may match it) |
 | `versions` | list of rows | `[]` | Per-version overrides. A row has `match` (a version spec: `1.x`, `0.22.6`, `>=1.2,<2`), an optional `say` (printed at start, continue and setup, and recorded as a `note` event, `what = "version_note"`), and any of `args`, `resume`, `env`, `unset`, `host_hints`, `secret_files`, `no_prompts`, `no_prompts_args`, `update_off`, `native`, `first_screen`, `before`, `after`. The first row whose `match` holds wins; a list or string replaces the base value, `env` merges key by key, `unset` only adds, `first_screen = ""` clears it. Any other key fails the load, among them `id`, `name`, `program`, `old_ids`, `checked`, `home`, `ca_env`, `ca_settings`, `refuse_if_set`, `mask`, `hint_env`, `end_note`, `skills_dir` and `usage`. The merged connector passes the same checks as the base. An unread version gets the base. Never refuses a run |
-| `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only |
-| `resume` | string list | `[]` | Appended to `args` for `goalcup continue`. Template `{workspace}` only |
+| `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only: an argument with it is `{workspace}` or a path under it, alone or glued to a flag, as `--dir={workspace}/x` (the part before the template holds no `/`) |
+| `resume` | string list | `[]` | Appended to `args` for `goalcup continue`. Template `{workspace}` only, as in `args` |
 | `home` | map, variable to template | empty | Variables pointed into the isolated home; each value starts with `{home}`. The folders are created with mode 0700. Where it sets `HOME`, goalcup also writes `$HOME/.profile`, putting the handed `PATH` back after a login shell resets it: replaced only when goalcup wrote it, else kept with a log line |
-| `env` | map, variable to string | empty | Fixed variables (auto-update switches, daemon modes), set after `home`; `{home}` and `{workspace}` are filled, and no folder is made (a `home` entry makes one) |
+| `env` | map, variable to string | empty | Fixed variables (auto-update switches, daemon modes), set after `home`; `{home}` and `{workspace}` are filled, and no folder is made (a `home` entry makes one). A value with a template is the template or a path under it, alone or glued to a flag, as in `args`. Other braces, such as an inline-JSON value, are passed as written |
 | `ca_env` | string list | `[]` | The harness's own CA variables. Each is pointed at the run CA |
 | `unset` | string list | `[]` | Participant variables removed before launch, for those that beat `HTTPS_PROXY` |
 | `refuse_if_set` | list of `{file, keys}` | `[]` | A value at any of `keys` in `file` refuses the start, naming the file and key, never the value. `null`, `""`, `[]` and `{}` are unset; `false` is a value |
@@ -38,7 +38,7 @@ is the participant's project folder.
 | `end_note` | string | none | One plain line the end screen shows for this harness, for example how its subagents are shown |
 | `first_screen` | string | none | One line printed just before the harness opens: a first-run question to expect |
 | `no_prompts` | list of `{file, key, value}` | `[]` | Settings `goalcup setup` writes into the isolated home after its one question, so the harness never stops to ask approval |
-| `no_prompts_args` | string list | `[]` | For a harness whose only switch for approval prompts is a launch flag: the arguments `goalcup start` and `continue` append, after `args` and `resume`, when the participant said yes to setup's question. Template `{workspace}` only. A connector with no `no_prompts` row and no `no_prompts_args` gets no question |
+| `no_prompts_args` | string list | `[]` | For a harness whose only switch for approval prompts is a launch flag: the arguments `goalcup start` and `continue` append, after `args` and `resume`, when the participant said yes to setup's question. Template `{workspace}` only, as in `args`. A connector with no `no_prompts` row and no `no_prompts_args` gets no question |
 | `update_off` | list of `{file, key, value}` | `[]` | A setting written with no question: an auto-update switch that exists only as a setting, or one that keeps the harness off the participant's editor (Gemini CLI's `ide.enabled`). Written into the isolated home again at every `goalcup start` and `continue`. Where an env switch exists, it goes in `env` |
 | `ca_settings` | table `{file, entries, uses, add, key, value, fallback}` | none | Trust per model address, written at every `goalcup start` and `continue`, never by setup. Each `https` address in `file` (not local) gets `key = value` beside it: at each `entries` key (one `*` part for the entry; an entry already holding another CA value keeps it), and for each other address at a `uses` key on a new entry, `add` with its `*` as `goalcup-trust-<address>`. When `file` names no address, the new entries are for the `fallback` addresses: each `https` on a shared-list host (Hermes: its nine built-in routes). The participant's own addresses come first; `fallback` is used only when `file` names none. `value` is never an address |
 | `skills_dir` | template | none | Where the goal-cup skill is installed, under `{home}`. Absent: no skill is installed |
@@ -130,13 +130,20 @@ A parse error names the file and the line; a rule error names the file and the k
 - `env` names no variable the code owns: the proxy and CA variables it removes and sets
   (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` in both cases, `NODE_EXTRA_CA_CERTS`,
   `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`), `NODE_USE_ENV_PROXY`, `GIT_TERMINAL_PROMPT`, `TMUX`,
-  `TMUX_PANE`, `HOME`, the three that turn TLS checks off (`SSL_CERT_DIR`, `CURL_CA_BUNDLE`,
-  `NODE_TLS_REJECT_UNAUTHORIZED`), and none in `home`, `ca_env` or `unset`. `ca_env` names none of
-  these and no `home` key; a `home` key none but `HOME`.
+  `TMUX_PANE`, the two each start sets (`GOALCUP_TIME_LEFT_FILE`, `TMUX_TMPDIR`), `HOME`, the
+  three that turn TLS checks off (`SSL_CERT_DIR`, `CURL_CA_BUNDLE`, `NODE_TLS_REJECT_UNAUTHORIZED`),
+  and none in `home`, `ca_env` or `unset`. `ca_env` names none of these and no `home` key; a `home`
+  key none but `HOME`.
 - Paths stay inside: every component after the leading template is not empty, `.` or `..`, and holds
   no brace or NUL. A `refuse_if_set` or `host_hints` file and a `secret_files` entry start with
   `{home}` or `{workspace}`; a `no_prompts` or `update_off` file and `skills_dir` start with `{home}`,
   so nothing is written into the participant's project. Each may hold `*` only in its last component.
+  The only templates are `{home}` and `{workspace}` (a `{word}` in braces): an `env` value or an
+  `args`, `resume` or `no_prompts_args` item names no other, and from the first template it holds
+  on is a path from it, as above, after a prefix with no `/` such as `--dir=`. Other braces are not
+  templates.
+- **No native row reads a key file.** A `native` row whose root and pattern take a `secret_files`
+  entry (a `*` in it read as one name) is refused, in the base and in each `[[versions]]` row.
 
 ## The host list
 

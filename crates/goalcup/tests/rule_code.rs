@@ -33,10 +33,7 @@ fn banned(root: &Path) -> Vec<String> {
             && !["model-hosts", "tiers"].contains(&&*stem)
         {
             let text = std::fs::read_to_string(&path).expect("connector file");
-            let program = text
-                .lines()
-                .find_map(|l| l.strip_prefix("program = \"")?.strip_suffix('"'))
-                .unwrap_or_else(|| panic!("{}: no program line", path.display()));
+            let program = program(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             out.extend([stem, program.to_ascii_lowercase()]);
         }
     }
@@ -62,6 +59,22 @@ fn banned(root: &Path) -> Vec<String> {
         "too few names read from connectors/: {out:?}"
     );
     out
+}
+
+/// A connector file's `program`, read as TOML; else the parse error, or that there is none.
+fn program(text: &str) -> Result<String, String> {
+    let table: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
+    let program = table.get("program").and_then(toml::Value::as_str);
+    program
+        .map(str::to_owned)
+        .ok_or_else(|| "no program".into())
+}
+
+/// A valid TOML comment after `program` does not hide the name from the guard.
+#[test]
+fn a_program_line_with_a_trailing_comment_still_names_the_program() {
+    let text = "id = \"a-cli\"\nname = \"A\"\nprogram = \"agent\" # the binary on PATH\n";
+    assert_eq!(program(text).as_deref(), Ok("agent"));
 }
 
 /// Whether `lower` holds `name` with no `[a-z0-9]` right before or after it.

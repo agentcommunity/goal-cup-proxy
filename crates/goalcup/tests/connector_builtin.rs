@@ -217,3 +217,133 @@ fn connector_data_stays_in_its_home_and_off_the_code_variables() {
     ))
     .unwrap();
 }
+
+/// The lines every test connector file starts with.
+const HEAD: &str = "id = \"test-cli\"\nname = \"Test\"\nprogram = \"test\"\n";
+
+/// The key a connector file is refused at; the error never quotes `value`, the text refused,
+/// which is in `body`.
+fn refused_at(body: &str, value: &str) -> String {
+    assert!(body.contains(value), "{body}: no {value} in it");
+    let Err(e) = load_text(&format!("{HEAD}{body}\n")) else {
+        panic!("{body}: loaded");
+    };
+    assert!(!e.to_string().contains(value), "{e}");
+    match e {
+        ConnectorError::Invalid { key, .. } => key,
+        other => panic!("{body}: {other}"),
+    }
+}
+
+/// Point 4: the loader refuses a native row that would read a key file, in a connector file too.
+#[test]
+fn a_connector_file_whose_native_row_reads_a_key_file_is_refused() {
+    let body = "secret_files = [\"{home}/keys/*.json\"]\n\
+                native = [{ name = \"a\", root = \"{home}\", pattern = \"**/*.json\" }]";
+    assert_eq!(refused_at(body, "keys/"), "native[0]");
+}
+
+/// Point 4: a `[[versions]]` row's native rows pass the same rule.
+#[test]
+fn a_version_row_whose_native_row_reads_a_key_file_is_refused() {
+    let body = "secret_files = [\"{home}/auth.json\"]\n\
+                native = [{ name = \"a\", root = \"{home}/logs\", pattern = \"*.jsonl\" }]\n\
+                [[versions]]\nmatch = \"1.x\"\n\
+                native = [{ name = \"a\", root = \"{home}\", pattern = \"*.json\" }]";
+    assert_eq!(refused_at(body, "auth.json"), "versions[0].native[0]");
+}
+
+/// goalcup fills only `{home}` and `{workspace}`: any other template, in any value it fills, is
+/// refused at load rather than handed to the harness as written.
+#[test]
+fn an_unknown_template_is_refused() {
+    for (body, key) in [
+        ("env = { X = \"{project}/x\" }", "env.X"),
+        ("env = { X = '{\"dir\":\"{project}\"}' }", "env.X"),
+        ("home = { X = \"{project}/x\" }", "home.X"),
+        ("args = [\"{project}\"]", "args[0]"),
+        ("args = [\"--dir={project}/x\"]", "args[0]"),
+        ("skills_dir = \"{project}/skills\"", "skills_dir"),
+        (
+            "[[versions]]\nmatch = \"1.x\"\nenv = { X = \"{project}\" }",
+            "versions[0].env.X",
+        ),
+    ] {
+        assert_eq!(refused_at(body, "{project}"), key, "{body}");
+    }
+}
+
+/// A brace that is no template is the harness's own text, passed as written: an inline-JSON
+/// switch loads, so a harness that takes one stays data (point 7).
+#[test]
+fn an_env_value_with_braces_and_no_template_loads() {
+    let body = r#"env = { X_CONFIG = '{"autoupdate":false}', X_RULES = '{"*":"allow"}' }"#;
+    load_text(&format!("{HEAD}{body}\n")).unwrap();
+}
+
+/// A flag glued to its path, such as `--dir={workspace}/x`, loads: many CLIs take that form.
+#[test]
+fn a_flag_glued_to_a_template_path_loads() {
+    for body in [
+        "args = [\"--dir={workspace}/x\"]",
+        "resume = [\"-C{workspace}\"]",
+        "env = { X = \"--config={home}/c.json\" }",
+    ] {
+        load_text(&format!("{HEAD}{body}\n")).unwrap_or_else(|e| panic!("{body}: {e}"));
+    }
+}
+
+/// A filled value that is a path stays under `{home}` or `{workspace}`: an `env` value or an
+/// argument cannot point the harness at the participant's real folders.
+#[test]
+fn a_filled_path_outside_home_or_workspace_is_refused() {
+    for (body, key, value) in [
+        ("env = { X = \"{home}/../../.codex\" }", "env.X", "/../"),
+        ("env = { X = \"/etc{workspace}\" }", "env.X", "/etc"),
+        ("args = [\"--dir=/etc{workspace}\"]", "args[0]", "/etc"),
+        ("args = [\"-C\", \"{workspace}/..\"]", "args[1]", "/.."),
+        (
+            "resume = [\"--dir={workspace}/../x\"]",
+            "resume[0]",
+            "/../x",
+        ),
+    ] {
+        assert_eq!(refused_at(body, value), key, "{body}");
+    }
+}
+
+/// A variable goalcup sets at every launch stays goalcup's: a connector's own value would be
+/// overwritten or dropped without a word.
+#[test]
+fn a_launch_variable_goalcup_sets_is_refused() {
+    for (body, key, value) in [
+        (
+            "env = { TMUX_TMPDIR = \"/tmp/t\" }",
+            "env.TMUX_TMPDIR",
+            "/tmp/t",
+        ),
+        (
+            "home = { TMUX_TMPDIR = \"{home}/t\" }",
+            "home.TMUX_TMPDIR",
+            "{home}/t",
+        ),
+        ("ca_env = [\"TMUX_TMPDIR\"]", "ca_env[0]", "TMUX_TMPDIR"),
+        (
+            "env = { GOALCUP_TIME_LEFT_FILE = \"/tmp/t\" }",
+            "env.GOALCUP_TIME_LEFT_FILE",
+            "/tmp/t",
+        ),
+        (
+            "env = { SSL_CERT_FILE = \"/tmp/t\" }",
+            "env.SSL_CERT_FILE",
+            "/tmp/t",
+        ),
+        (
+            "[[versions]]\nmatch = \"1.x\"\nenv = { TMUX_TMPDIR = \"/tmp/t\" }",
+            "versions[0].env.TMUX_TMPDIR",
+            "/tmp/t",
+        ),
+    ] {
+        assert_eq!(refused_at(body, value), key, "{body}");
+    }
+}

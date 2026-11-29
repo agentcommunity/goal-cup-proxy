@@ -369,6 +369,10 @@ pub(super) struct Part {
     pub local_wall: u64,
 }
 
+/// The variables `start_facts` sets at each start, after the connector's `env`: the time-left file
+/// and `TMUX_TMPDIR`. The loader refuses a connector that names one.
+pub(crate) const SET_AT_START: [&str; 2] = [super::time_left::FILE_ENV, "TMUX_TMPDIR"];
+
 /// The start facts (seam S17) of `start`, `continue` and recover; adds `GOALCUP_TIME_LEFT_FILE` to
 /// the plan's environment (section 10), and sets or removes `TMUX_TMPDIR`.
 pub(super) fn start_facts(
@@ -383,8 +387,9 @@ pub(super) fn start_facts(
         super::not_masked_file(&part.entry_dir),
         skipped_values(values).to_string(),
     );
+    let [time_left_file, tmux_tmpdir] = SET_AT_START;
     plan.env.insert(
-        "GOALCUP_TIME_LEFT_FILE".to_owned(),
+        time_left_file.to_owned(),
         part.entry_dir
             .join("upload.json")
             .to_string_lossy()
@@ -397,8 +402,8 @@ pub(super) fn start_facts(
     match tmux_dir(Path::new("/tmp"), &part.entry) {
         Some(dir) => plan
             .env
-            .insert("TMUX_TMPDIR".to_owned(), dir.to_string_lossy().into_owned()),
-        None => plan.env.remove("TMUX_TMPDIR"),
+            .insert(tmux_tmpdir.to_owned(), dir.to_string_lossy().into_owned()),
+        None => plan.env.remove(tmux_tmpdir),
     };
     StartFacts {
         run: part.run,

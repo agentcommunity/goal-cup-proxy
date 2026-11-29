@@ -375,11 +375,12 @@ fn safe_message(message: &str) -> String {
 }
 
 /// Whether the code owns `name` (PRD-11 section 3): it removes every `launch::REMOVED` name, sets
-/// the proxy and CA variables, `NODE_USE_ENV_PROXY` and `GIT_TERMINAL_PROMPT`, never sets the
-/// variables that turn TLS checks off, and leaves `HOME` to `home`. No `env` or `ca_env` entry names
-/// one; a `home` key names only `HOME`.
+/// the proxy and CA variables, `NODE_USE_ENV_PROXY` and `GIT_TERMINAL_PROMPT`, and at each start
+/// the `SET_AT_START` ones, never sets the variables that turn TLS checks off, and leaves `HOME`
+/// to `home`. No `env` or `ca_env` entry names one; a `home` key names only `HOME`.
 fn code_owned(name: &str) -> bool {
     launch::REMOVED.contains(&name)
+        || crate::cli::start::SET_AT_START.contains(&name)
         || [
             "NODE_USE_ENV_PROXY",
             "GIT_TERMINAL_PROMPT",
@@ -486,6 +487,16 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
     }
 
     // Every path stays under the isolated home or the workspace.
+    for (name, value) in &c.env {
+        if !filled_ok(value, &ROOTS) {
+            return Err(invalid(
+                format!("env.{name}"),
+                "the only templates are {home} and {workspace}; a value with one is a path from \
+                 it, after at most a prefix with no `/` such as `--dir=`, with no `.`, `..` or \
+                 empty component",
+            ));
+        }
+    }
     for (name, value) in &c.home {
         if under(value, &["{home}"]).is_none() {
             return Err(invalid(
@@ -503,10 +514,12 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
             if arg.contains("://") {
                 return Err(address(format!("{list}[{i}]")));
             }
-            if !templates_ok(arg) {
+            if !filled_ok(arg, &["{workspace}"]) {
                 return Err(invalid(
                     format!("{list}[{i}]"),
-                    "the only template here is {workspace}",
+                    "the only template here is {workspace}; an argument with it is a path from it, \
+                     after at most a prefix with no `/` such as `--dir=`, with no `.`, `..` or \
+                     empty component",
                 ));
             }
         }
@@ -551,8 +564,21 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
                 "must start with {home} or {workspace}, with no `.`, `..` or empty component",
             ));
         }
-        if let Err(e) = crate::native::pattern::parse(&row.pattern) {
-            return Err(invalid(format!("native[{i}].pattern"), e.0));
+        let pattern = crate::native::pattern::parse(&row.pattern)
+            .map_err(|e| invalid(format!("native[{i}].pattern"), e.0))?;
+        // Point 4: no row reads a key file; a `*` in a key file stands for one name.
+        let reads = |file: &String| {
+            let file = file.replace('*', "x");
+            let rest = file
+                .strip_prefix(&row.root)
+                .and_then(|r| r.strip_prefix('/'));
+            rest.is_some_and(|rest| pattern.matches(std::path::Path::new(rest)))
+        };
+        if c.secret_files.iter().any(reads) {
+            return Err(invalid(
+                format!("native[{i}]"),
+                "reads a file secret_files names; a native row never reads a key file",
+            ));
         }
     }
     Ok(())
@@ -618,7 +644,16 @@ fn under<'a>(path: &'a str, roots: &[&str]) -> Option<&'a str> {
     stays.then_some(rest)
 }
 
-/// Every brace in `s` is a `{workspace}` template.
-fn templates_ok(s: &str) -> bool {
-    !s.replace("{workspace}", "").contains(['{', '}'])
+/// A value `launch::fill` fills holds no `{word}` template but `roots`, and from the first of them
+/// on is a path that stays under it (`under`), after a prefix with no `/`, such as `--dir=`. Other
+/// braces, as in inline JSON, reach the harness as written.
+fn filled_ok(s: &str, roots: &[&str]) -> bool {
+    let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    let unknown = s
+        .split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}'))
+        .any(|(w, _)| word(w) && !roots.contains(&format!("{{{w}}}").as_str()));
+    let first = roots.iter().filter_map(|root| s.find(root)).min();
+    !unknown && first.is_none_or(|i| !s[..i].contains('/') && under(&s[i..], roots).is_some())
 }
