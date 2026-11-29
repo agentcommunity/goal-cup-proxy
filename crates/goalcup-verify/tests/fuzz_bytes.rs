@@ -2,7 +2,9 @@
 //! not panic): 200 seeds each of random bytes, a clean part file with one compressed byte
 //! flipped, and one with a raw (decompressed) byte flipped, each written as the entry's only
 //! part file. Every case exits 2 or 3 (3 never from a panic), or 1 when it reads as an unsealed
-//! entry a crash could leave, at most twice in 200; never 0 or a signal, and within 10 s.
+//! entry a crash could leave, at most twice in 200; never a signal, and within 10 s. Never 0,
+//! unless a compressed flip still decodes to the clean record (a frame header's window size,
+//! say): then the record did not change and 0 is right.
 
 mod common;
 
@@ -40,8 +42,9 @@ fn clean_part(name: &str) -> Vec<u8> {
 }
 
 /// Writes `bytes` as an entry's only part file and runs `check` on it: the exit must be 2, or 3
-/// without a panic, or 1 for an unsealed entry, inside [`LIMIT`]. True on that exit 1.
-fn judge(what: &str, seed: u64, bytes: &[u8]) -> bool {
+/// without a panic, or 1 for an unsealed entry, or 0 when `same` (the bytes hold the clean
+/// record), inside [`LIMIT`]. True on that exit 1.
+fn judge(what: &str, seed: u64, bytes: &[u8], same: bool) -> bool {
     let root = tmp(&format!("fuzz-{what}-{seed}"));
     let rec = root.join("e0").join("rec");
     fs::create_dir_all(&rec).unwrap();
@@ -71,7 +74,7 @@ fn judge(what: &str, seed: u64, bytes: &[u8]) -> bool {
     // LINK, in an open frame or after a rotation (the index is not read), the missing seal named.
     let crashed = status.code() == Some(1) && text.contains("The entry is not sealed.");
     assert!(
-        matches!(status.code(), Some(2 | 3)) || crashed,
+        matches!(status.code(), Some(2 | 3)) || crashed || (same && status.success()),
         "{what} seed {seed}: exit {status}\n{text}"
     );
     assert!(
@@ -83,15 +86,22 @@ fn judge(what: &str, seed: u64, bytes: &[u8]) -> bool {
     crashed
 }
 
-/// Runs `case` for every seed; at most [`MAX_CRASHED`] give exit 1.
-fn fuzz(what: &str, mut case: impl FnMut(u64) -> Vec<u8>) {
-    let crashed = (0..SEEDS).filter(|&s| judge(what, s, &case(s))).count() as u64;
+/// Runs `case` for every seed; at most [`MAX_CRASHED`] give exit 1. `clean` is the clean record's
+/// raw bytes: a case that decodes to exactly them may exit 0.
+fn fuzz(what: &str, clean: Option<&[u8]>, mut case: impl FnMut(u64) -> Vec<u8>) {
+    let crashed = (0..SEEDS)
+        .filter(|&s| {
+            let b = case(s);
+            let same = clean.is_some_and(|c| zstd::decode_all(&b[..]).is_ok_and(|d| d == c));
+            judge(what, s, &b, same)
+        })
+        .count() as u64;
     assert!(crashed <= MAX_CRASHED, "{what}: {crashed} exit-1 cases");
 }
 
 #[test]
 fn random_bytes_are_refused() {
-    fuzz("random", |seed| {
+    fuzz("random", None, |seed| {
         let mut r = rng(seed);
         let len = (r() % 4096) as usize;
         (0..len).map(|_| r() as u8).collect()
@@ -101,7 +111,8 @@ fn random_bytes_are_refused() {
 #[test]
 fn a_flipped_compressed_byte_is_refused() {
     let part = clean_part("fuzz-clean-z");
-    fuzz("zst", |seed| {
+    let raw = zstd::decode_all(&part[..]).unwrap();
+    fuzz("zst", Some(&raw), |seed| {
         let mut r = rng(seed);
         let mut b = part.clone();
         let i = (r() % b.len() as u64) as usize;
@@ -113,7 +124,7 @@ fn a_flipped_compressed_byte_is_refused() {
 #[test]
 fn a_flipped_raw_byte_is_refused() {
     let raw = zstd::decode_all(&clean_part("fuzz-clean-raw")[..]).unwrap();
-    fuzz("raw", |seed| {
+    fuzz("raw", None, |seed| {
         let mut r = rng(seed);
         let mut b = raw.clone();
         let i = (r() % b.len() as u64) as usize;
