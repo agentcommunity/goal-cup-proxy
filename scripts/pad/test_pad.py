@@ -4,6 +4,7 @@ check.py's crash rows. No network; gate fast runs python3.11 -m unittest discove
 """
 import base64
 import contextlib
+import glob
 import importlib.machinery
 import importlib.util
 import io
@@ -109,6 +110,12 @@ class KeyFiles(unittest.TestCase):
             with self.assertRaises(pad.Refused, msg=path):
                 pad.check_key_file(path, self.repo)
 
+    def test_missing_key_file_says_not_found(self):
+        path = os.path.join(self.out, "claude")
+        with self.assertRaises(pad.Refused) as e:
+            pad.check_key_file(path, self.repo)
+        self.assertEqual(str(e.exception), "key file not found: " + path)
+
     def test_push_token_rule(self):
         for value in ("gho_abc", "ghp_abc", "GH_TOKEN=ghp_abc", " ghp_abc", "GH_TOKEN= ghp_abc",
                       "﻿ghp_abc", "github_pat_a\ngithub_pat_b", "github_pat_a b"):
@@ -147,7 +154,8 @@ class RowOverrides(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         f = os.path.join(d, "s.toml")
         with open(f, "w") as fh:
-            fh.write('harness = "codex-cli"\nkey = "openai"\nmode = "micro"\ncase = "all"\ncap_usd = 3\nbox_vcpus = 2\n')
+            fh.write('harness = "codex-cli"\nkey = "openai"\nmode = "micro"\ncase = "all"\ncap_usd = 3\nbox_vcpus = 2\nbuild = "%s"\n' % d)
+        executables(d, *pad.BINS)
         seen = []
         with mock.patch.object(pad, "run_all", lambda s, p, h, o, c: seen.append((p, c)) or [("PASS", "")] * len(c)):
             pad.main(["pad", f])
@@ -1560,6 +1568,88 @@ class HerePath(unittest.TestCase):
             pr = padrun.Run(run, "start")
             self.assertEqual(pr.gc_env(True)["PATH"].split(os.pathsep)[0], d)
             self.assertEqual(pr.gc_env()["PATH"].split(os.pathsep)[0], d)
+
+
+def executables(folder, *names):
+    os.makedirs(folder, exist_ok=True)
+    for name in names:
+        with open(os.path.join(folder, name), "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(folder, name), 0o755)
+
+
+class OwnBuild(unittest.TestCase):
+    """The pad runs only goalcup and goalcup-verify from its own checkout build, never one found on PATH."""
+
+    def test_tool_takes_only_the_pad_build(self):
+        home, other, build = (self.enterContext(tempfile.TemporaryDirectory()) for _ in range(3))
+        executables(other, "goalcup", "goalcup-verify")  # an installed release, on PATH
+        executables(os.path.join(home, ".local", "bin"), "goalcup", "goalcup-verify")  # where install.sh puts it
+        env = {k: v for k, v in os.environ.items() if k != "PAD_BIN"}
+        with mock.patch.dict(os.environ, dict(env, HOME=home, PATH=other + os.pathsep + env.get("PATH", "")), clear=True):
+            self.assertEqual([padrun.tool(n) for n in ("goalcup", "goalcup-verify")], [None, None])
+            executables(os.path.join(home, "bin"), "goalcup")  # in a box, pad puts the build in ~/bin
+            self.assertEqual(padrun.tool("goalcup"), os.path.join(home, "bin", "goalcup"))
+            executables(build, "goalcup")
+            with mock.patch.dict(os.environ, {"PAD_BIN": build}):  # here: the build pad names
+                self.assertEqual([padrun.tool(n) for n in ("goalcup", "goalcup-verify")], [os.path.join(build, "goalcup"), None])
+
+    def test_missing_binary_stops_before_launch(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        build = os.path.join(d, "build")
+        executables(build, "goalcup")
+        for where in ("here", "sandbox"):
+            f = os.path.join(d, where + ".toml")
+            with open(f, "w") as fh:
+                fh.write('harness = "codex-cli"\nkey = "none"\nmode = "micro"\nwhere = "%s"\nbuild = "%s"\n' % (where, build))
+            err = io.StringIO()
+            with mock.patch.object(pad, "run_all", side_effect=AssertionError("launched")), contextlib.redirect_stderr(err):
+                self.assertEqual(pad.main(["pad", f]), 2, where)
+            self.assertIn("goalcup-verify", err.getvalue())
+            self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+
+
+class HarnessFiles(unittest.TestCase):
+    """The offline check: the template and every harness file load with tomllib and hold only keys the pad reads."""
+
+    def test_template_and_harness_files_hold_only_known_keys(self):
+        template = os.path.join(pad.REPO, "skills", "adding-a-capture-harness", "templates", "pad-harness.toml")
+        files = sorted(glob.glob(os.path.join(HERE, "harnesses", "*.toml"))) + [template]
+        self.assertGreater(len(files), 10)
+        for f in files:
+            pad.read_harness(f)
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        for text in ('versoin = "1"\n', '[direct]\nmodle = "m"\n'):
+            with open(os.path.join(d, "x.toml"), "w") as fh:
+                fh.write(text)
+            with self.assertRaises(pad.Usage, msg=text):
+                pad.read_harness(os.path.join(d, "x.toml"))
+
+
+class Image(unittest.TestCase):
+    """image reads each harness file's version, version_cmd and install with tomllib: inline comments are fine."""
+
+    def test_reads_a_commented_harness_file(self):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        here, fake = os.path.join(d, "pad"), os.path.join(d, "bin")
+        os.makedirs(os.path.join(here, "harnesses"))
+        shutil.copy(os.path.join(HERE, "image"), here)
+        with open(os.path.join(here, "harnesses", "x-cli.toml"), "w") as f:
+            f.write('version = "1.2.3"   # the pin\nversion_cmd = "x --version"  # prints it\n'
+                    "install = 'npm i -g \"x@1.2.3\"'  # one line\n[direct]  # the vendor\nmodel = \"m\"\n")
+        os.makedirs(fake)
+        with open(os.path.join(fake, "node"), "w") as f:  # sbx.mjs: create, exec (keeps each script), snapshot
+            f.write('#!/bin/sh\ncase "$2" in create) echo \'{"name":"b"}\' ;; snapshot) echo \'{"snapshot":"s"}\' ;;\n'
+                    'exec) cat "$5" >> "$PAD_SEEN" ;; esac\n')
+        os.chmod(os.path.join(fake, "node"), 0o755)
+        seen = os.path.join(d, "seen.sh")
+        r = subprocess.run(["bash", os.path.join(here, "image")], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"], PAD_SEEN=seen))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(seen) as f:
+            script = f.read()
+        self.assertIn('npm i -g "x@1.2.3"', script)
+        self.assertIn("check x-cli x\\ --version 1.2.3", script)
 
 
 class SnippetFill(unittest.TestCase):

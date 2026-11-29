@@ -67,6 +67,15 @@ KEYS = {"harness", "key", "case", "mode", "server", "prompt", "minutes", "steps"
         "cap_usd", "box_extra_minutes", "box_vcpus", "goalcup_home", "model_host", "pre_keys", "staging_url",
         "versions", "here_path"}
 OVERRIDES = ("cap_usd", "box_extra_minutes", "box_vcpus")  # a row may replace these pad.toml values for itself
+# Every key a harness file (harnesses/<id>.toml) may hold: what pad, pad-run, image and table read. Any other is refused.
+SHARED_KEYS = {"key_route", "login", "key_file", "key_line", "key_env", "pre_keys"}  # top level, or a case section's own
+CASE_KEYS = SHARED_KEYS | {"model", "files", "env", "pad_only"}  # [direct] and [gateway]
+HARNESS_KEYS = SHARED_KEYS | {
+    "version", "version_cmd", "install", "key_kind", "not_verified", "not_supported", "tier_note", "release_versions",
+    "model_host", "ready_text", "ready_wait", "exit_keys", "exit_pause", "daemon", "submit_delay", "resubmit_delay",
+    "subagent_word", "keep_going", "kill_minutes", "redacts_kinds", "redacts_tool_output", "subagents_by_task_log",
+    "direct", "gateway"}
+BINS = ("goalcup", "goalcup-verify")
 FAULTS, SPAN = pc.FAULTS, pc.SPAN  # section 3.1: kind to the minutes it lasts by default; the kinds that take +<minutes>
 # pad-run's box steps: the faults of section 3.1, the watcher steps, and the mode's own
 BOX_STEPS = {"pre", "start", "wait-calls", "look", "seal", "wait-upload", "wait-recovery", "keep-going", "exec"} | set(FAULTS)
@@ -83,6 +92,20 @@ Usage, Refused = type("Usage", (Exception,), {}), type("Refused", (Exception,), 
 def read_toml(path):
     with open(path, "rb") as f:
         return tomllib.load(f)
+
+
+def read_harness(path):
+    """A harness file, refused when it holds a key no pad script reads (a typo would silently do nothing)."""
+    h = read_toml(path)
+    bad = sorted(set(h) - HARNESS_KEYS) + ["%s.%s" % (c, k) for c in ("direct", "gateway") for k in sorted(set(h.get(c) or {}) - CASE_KEYS)]
+    if bad:
+        raise Usage("%s: unknown key %s" % (path, ", ".join(bad)))
+    return h
+
+
+def build_dir(s, pad):
+    """The pad's own checkout build, for here and sandbox alike: goalcup and goalcup-verify, never what is on PATH."""
+    return os.path.join(REPO, s.get("build") or pad.get("build", "pad-out/build"))
 
 
 def pinned_model(harness, case):
@@ -299,6 +322,8 @@ def downgrade_if_429(name, folder, out_root):
 
 def check_key_file(path, repo=REPO):
     """A regular file, no link, no group or world bits, outside the checkout (scripts/matrix.sh:92-104, :1015-1031)."""
+    if not os.path.lexists(path):
+        raise Refused("key file not found: %s" % path)
     if os.path.islink(path) or not os.path.isfile(path):
         raise Refused("key file must be a regular file, not a link: %s" % path)
     if stat.S_IMODE(os.stat(path).st_mode) & 0o077:
@@ -676,15 +701,12 @@ class Run:
         s, deadline = self.s, time.time() + limit
         left = lambda: max(1, deadline - time.time())  # noqa: E731
         names = self.key_names()
+        self.build = build_dir(s, self.pad)  # here pad-run's PAD_BIN; a box gets it in ~/bin
         stage = self.box_dir = tempfile.mkdtemp(prefix="pad-run-", dir=None if s["where"] == "here" else self.tmp)
         if s["where"] == "here":  # pad-run works on 0600 copies in the run folder; ~/.pad-keys stays whole
             for name in names + ["push"] * os.path.lexists(os.path.expanduser("~/.pad-keys/push")):
                 (check_push_token if name == "push" else check_key_file)(os.path.expanduser("~/.pad-keys/" + name))
             os.mkdir(os.path.join(stage, "keys"), 0o700)
-            if s.get("build"):  # the build runs here too, never whatever goalcup is first on PATH
-                if not os.path.isfile(os.path.join(REPO, s["build"], "goalcup")):
-                    raise Refused("no goalcup in build %s" % s["build"])
-                self.build = os.path.join(REPO, s["build"])
             for name in names:
                 with open(os.path.expanduser("~/.pad-keys/" + name), "rb") as a, \
                         os.fdopen(os.open(os.path.join(stage, "keys", name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as b:
@@ -726,13 +748,10 @@ class Run:
                 raise
             if r.returncode:
                 raise Refused(said("box not created", r))
-            build = os.path.join(REPO, s.get("build") or self.pad.get("build", "pad-out/build"))
-            self.build = build
-            bins = [b for b in ("goalcup", "goalcup-verify") if os.path.isfile(os.path.join(build, b))]  # none: "no goalcup build"
             padstage = os.path.join(self.tmp, "pad-stage")
             stage_pad(padstage)
             for verb, args in [("push-dir", (os.path.join(padstage, "scripts", "pad"), "~/pad")), ("push-dir", (stage, "~/run"))] + [
-                    ("put", ("~/bin/" + b, "--file", os.path.join(build, b), "--mode", "755")) for b in bins]:
+                    ("put", ("~/bin/" + b, "--file", os.path.join(self.build, b), "--mode", "755")) for b in BINS]:
                 r = self.sbx(verb, self.name, *args, limit=left())
                 if r.returncode:
                     raise Refused(said("%s not copied" % args[0], r))
@@ -1133,7 +1152,7 @@ def main(argv):
     try:
         pad = read_toml(os.path.join(HERE, "pad.toml"))
         s = load_settings(read_toml(argv[1]), pad)
-        harness = read_toml(os.path.join(HERE, "harnesses", s["harness"] + ".toml"))  # a missing one is an OSError
+        harness = read_harness(os.path.join(HERE, "harnesses", s["harness"] + ".toml"))  # a missing one is an OSError
         harness = dict(harness, model_host=s.get("model_host", harness.get("model_host")))  # a sign-in calls another host
         if harness.get("key_kind") == "none" or harness.get("not_verified"):  # Amp, Droid: no key to give it; a row with a stated reason: nothing to run (no box, no case)
             print("%s: not verified: %s" % (s["harness"], harness.get("not_verified") or "no key"))
@@ -1141,6 +1160,10 @@ def main(argv):
         apply_kill_minutes(s, harness)
         server_url(s["server"], s)  # a missing or non-staging address is a usage error before any box
         pad = row_pad(s, pad)
+        missing = [b for b in BINS if not os.access(os.path.join(build_dir(s, pad), b), os.X_OK)]
+        if missing:  # before any box: a row never pairs this checkout's connectors with another build
+            raise Usage("no %s in %s: build it with `cargo build --release --locked -p goalcup -p goalcup-verify`, then copy "
+                        "both from target/release there" % (" or ".join(missing), build_dir(s, pad)))
         if not (harness.get("version") and harness.get("version_cmd")):
             raise Usage("scripts/pad/harnesses/%s.toml needs version and version_cmd" % s["harness"])
         if s["where"] == "sandbox" and set(s.get("versions") or []) - {harness["version"]}:  # the box has the pin only

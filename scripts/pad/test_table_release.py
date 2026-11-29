@@ -56,9 +56,8 @@ def mkrepo(tmp, rows, tiers_text=None, harness=None, base_files=None):
     sha = commit(root, files or {"README": "x\n"}, "rows")
     if tiers_text is None and rows is not None:
         with mock.patch.object(table, "ROOT", root):
-            lines = lambda c: table.harness_lines(c, sha)
             got = [json.loads(ln) for ln in (root / table.ROWS_REL).read_text(encoding="utf-8").splitlines()]
-            tiers_text = table.render_all(got, lines)[1]
+            tiers_text = table.render_all(got, lambda c: table.harness_file(c, sha))[1]
     if tiers_text:
         sha = commit(root, {"connectors/tiers.toml": tiers_text}, "tiers")
     return sha
@@ -145,7 +144,7 @@ class Agreement(Repo):
     """tier_for and release_check use one rule for what counts."""
 
     def tier(self, cid, rows):
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             return table.tier_for(cid, rows)
 
     def test_claude_gateway_fail_does_not_block_claude(self):
@@ -178,7 +177,7 @@ class Agreement(Repo):
 
 class PadOnlyRows(Repo):
     def tier(self, rows):
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             return table.tier_for("hermes-cli", rows)
 
     def test_pad_only_row_never_counts(self):
@@ -198,7 +197,7 @@ class PadOnlyRows(Repo):
 
 class TiersDiff(Repo):
     DIFFERS = "connectors/tiers.toml differs from the rows; run scripts/pad/table and commit it"
-    NOTE = '[gateway]\ntier_note = "%s"\n'
+    NOTE = 'tier_note = "%s"\n[gateway]\n'
 
     def test_matching_tiers_pass(self):
         code, out = self.check(self.repo(green_rows()))
@@ -236,7 +235,7 @@ class TiersDiff(Repo):
 
 class TierOs(unittest.TestCase):
     def tier(self, rows):
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             return table.tier_for("hermes-cli", rows)
 
     def test_verified_names_the_os(self):
@@ -257,7 +256,7 @@ class TierOs(unittest.TestCase):
 
 class Builds(unittest.TestCase):
     def builds(self, rows):
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             return table.builds("hermes-cli", rows)
 
     def at(self, v, os_, hour=19):
@@ -278,7 +277,7 @@ class Builds(unittest.TestCase):
     def test_mixed_version_latest_rows_still_verified(self):  # a matrix: direct's latest on 0.22.6, gateway's on 0.22.5
         rows = self.at("0.22.6", "darwin-arm64", 19) + self.at("0.22.5", "darwin-arm64", 20)
         rows = [dict(r, started="2026-11-03T21:00:00Z") if r["case"] == "direct" and r["harness_version"] == "0.22.6" else r for r in rows]
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             self.assertEqual(table.tier_for("hermes-cli", rows)[:3], ("verified", "0.22.6", "darwin-arm64"))
 
     def test_release_sorts_above_its_pre_release(self):
@@ -287,7 +286,7 @@ class Builds(unittest.TestCase):
 
     def test_render_has_builds_tables(self):
         rows = self.at("0.22.5", "darwin-arm64") + self.at("0.22.6", "darwin-arm64", 20)
-        with mock.patch.object(table, "harness_lines", return_value=["[gateway]"]):
+        with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
             text = table.render_tiers({"hermes-cli": table.tier_for("hermes-cli", rows)}, {"hermes-cli": self.builds(rows)})
         self.assertIn('[[hermes-cli.builds]]\nversion = "0.22.6"\nos = "darwin-arm64"\n', text)
 
@@ -316,13 +315,14 @@ class ReleaseVersions(Repo):
         self.assertIn("hermes-cli gateway full 0.22.6 on darwin-arm64: missing", out)
 
     def test_unreadable_key_refuses(self):
-        for text in ('release_versions = [\n"0.22.6",\n]\n', 'release_versions = []\n', 'release_versions = "0.22.6"\n'):
+        for text in ('release_versions = []\n', 'release_versions = "0.22.6"\n', 'release_versions = [""]\n'):
             code, out = self.check(self.repo(green_rows(), harness={"hermes-cli": text + "[gateway]\n"}))
             self.assertEqual(code, 1, text)
             self.assertIn("hermes-cli.toml release_versions unreadable", out)
 
-    def test_trailing_comment_is_read(self):
-        self.assertEqual(table.release_versions(['release_versions = ["0.22.5", "0.22.6"]  # owner']), ["0.22.5", "0.22.6"])
+    def test_any_toml_list_is_read(self):  # a trailing comment, or one version per line
+        for text in ('release_versions = ["0.22.5", "0.22.6"]  # owner\n', 'release_versions = [\n  "0.22.5",\n  "0.22.6",\n]\n'):
+            self.assertEqual(table.release_versions(table.tomllib.loads(text)), ["0.22.5", "0.22.6"], text)
 
     def test_missing_core_harness_file_refuses(self):
         code, out = self.check(self.repo(green_rows(), harness={"hermes-cli": None}))
@@ -337,7 +337,7 @@ class ReleaseVersions(Repo):
 
     def test_every_core_file_names_its_release_versions(self):
         for cid in table.CORE:
-            self.assertTrue(table.release_versions(table.harness_lines(cid)), cid)
+            self.assertTrue(table.release_versions(table.harness_file(cid)), cid)
 
 
 if __name__ == "__main__":
