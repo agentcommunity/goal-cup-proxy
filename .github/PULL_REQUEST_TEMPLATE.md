@@ -15,8 +15,8 @@
 
 ## Connector PR only (skip for other PRs)
 
-Follow `skills/adding-a-capture-harness`.
-
-- [ ] The connector is data only (`connectors/<id>.toml`, plus one `crates/goalcup/tests/fixtures/version-lines.tsv` line per `[[versions]]` row); no `.rs` file is changed.
-- [ ] The pad's `row.json` for this connector is attached or pasted, and it meets the bar in the
-      skill's step 3 (the result is INCONCLUSIVE with the server off). Claim only what passed.
+- [ ] Every item of the skill's checklist is done:
+      https://github.com/agentcommunity/goal-cup-proxy/blob/main/skills/adding-a-capture-harness/SKILL.md#the-checklist
+      No `.rs` file is changed.
+- [ ] The pad's `row.json` meets the bar in the skill's recipe, step 4 (the result is INCONCLUSIVE
+      with the server off). Claim only what passed.

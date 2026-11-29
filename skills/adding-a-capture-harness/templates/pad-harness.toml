@@ -20,7 +20,7 @@ version_cmd = ""
 # (one line; single quotes around the value when it holds double quotes).
 install = ""
 # Which pad key the harness takes: claude, openai, deepseek or gemini; "signin" for a harness that only signs in
-# (skill step 3).
+# (the skill's recipe, step 4).
 key_kind = ""
 # How the key reaches the harness, as its docs say: "login", "file" or "env".
 key_route = ""
