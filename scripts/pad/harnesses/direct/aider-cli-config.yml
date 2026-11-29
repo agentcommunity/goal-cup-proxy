@@ -1,0 +1,2 @@
+# Aider with litellm's DeepSeek route (api.deepseek.com); the key is DEEPSEEK_API_KEY from {home}/.env.
+model: deepseek/deepseek-flash

@@ -1,0 +1,23 @@
+# Pad data for Aider (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Vendor pages read 29 Nov 2026: https://aider.chat/docs/install.html (pip/uv install, Python 3.10 to 3.12),
+# https://aider.chat/docs/llms/deepseek.html (DEEPSEEK_API_KEY, deepseek/ model names), https://aider.chat/docs/config/dotenv.html
+# ($HOME/.env loaded first), https://aider.chat/docs/config/aider_conf.html (model in .aider.conf.yml),
+# https://aider.chat/docs/usage/commands.html (/exit).
+# Measured 29 Nov 2026, Linux x86_64, no key: the install line's package prints "aider 0.86.2"; the AIDER_* variables are read.
+# Read from docs and source only, not run against a live harness: the key route, the model id, ready_text, /exit.
+# No [gateway] table: Aider documents no Vercel AI Gateway route.
+version = "0.86.2"
+version_cmd = "aider --version"
+install = "curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv tool install --python 3.12 aider-chat==0.86.2"
+key_kind = "deepseek"
+key_route = "file"
+# HOME is {home}, so {home}/.env is the $HOME/.env Aider loads first.
+key_file = "{home}/.env"
+key_line = "DEEPSEEK_API_KEY={key}"
+model_host = "api.deepseek.com"
+exit_keys = '/exit\r'
+keep_going = true
+
+[direct]
+model = "deepseek-flash"
+files = { ".aider.conf.yml" = "direct/aider-cli-config.yml" }

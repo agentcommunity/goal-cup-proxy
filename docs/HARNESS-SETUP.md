@@ -101,6 +101,7 @@ Cline, Goose and OpenClaw (the facts sheet says how far that is known), and setu
 | `qwen-cli` | `QWEN_HOME` | `settings.json`: `tools.approvalMode = yolo` | `settings.json`: `general.enableAutoUpdate = false` |
 | `homemade-cli` | `GOALCUP_TRACE_DIR` | | |
 | `crush-cli` | `XDG_*` | launch flag `--yolo` | |
+| `aider-cli` | `HOME` | `.aider.conf.yml`: `yes-always = true` (shell commands still refused, sheet section 8) | env |
 | `cline-cli`, `goose-cli`, `openclaw-cli` | see the connector | | env, where the connector has one |
 
 Files are under the private home (`$GOALCUP_HOME/homes/<id>`).

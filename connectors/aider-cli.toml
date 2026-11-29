@@ -1,0 +1,31 @@
+# Aider; facts in docs/harnesses/aider-cli.md (aider-chat 0.86.2 source and aider.chat/docs, read 29 Nov 2026).
+# Aider has no config-home variable: it reads $HOME/.env, $HOME/.aider.conf.yml and $HOME/.aider/, so HOME moves.
+# No [usage] table: no goalcup-verify reader reads .aider.chat.history.md (Markdown), so usage is wire only.
+id = "aider-cli"
+name = "Aider"
+program = "aider"
+checked = "0.86.2"
+resume = ["--restore-chat-history"]
+home = { HOME = "{home}" }
+# Analytics off: with yes-always its opt-in question is answered yes (aider/main.py). Update check and release notes off.
+env = { AIDER_ANALYTICS = "false", AIDER_CHECK_UPDATE = "false", AIDER_SHOW_RELEASE_NOTES = "false" }
+# Aider loads these .env files over the environment (load_dotenv override=True, aider/main.py).
+refuse_if_set = [
+  { file = "{home}/.env", keys = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"] },
+  { file = "{workspace}/.env", keys = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"] },
+  { file = "{home}/.aider/oauth-keys.env", keys = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"] },
+]
+host_hints = [
+  { file = "{home}/.aider.conf.yml", key = "openai-api-base" },
+  { file = "{workspace}/.aider.conf.yml", key = "openai-api-base" },
+  { file = "{home}/.env", key = "*_API_BASE" },
+  { file = "{workspace}/.env", key = "*_API_BASE" },
+  { file = "{home}/.aider.model.settings.yml", key = "*.extra_params.api_base" },
+  { file = "{workspace}/.aider.model.settings.yml", key = "*.extra_params.api_base" },
+]
+hint_env = ["OPENAI_API_BASE", "AIDER_OPENAI_API_BASE", "ANTHROPIC_API_BASE", "DEEPSEEK_API_BASE", "OPENROUTER_API_BASE", "GEMINI_API_BASE"]
+# Goal Cup copies none of these and reads no key from them; host_hints reads only base-URL keys.
+secret_files = ["{home}/.env", "{workspace}/.env", "{home}/.aider/oauth-keys.env", "{home}/.aider.conf.yml", "{workspace}/.aider.conf.yml"]
+native = [{ name = "chat", root = "{workspace}", pattern = ".aider.chat.history.md" }]
+first_screen = "With no key Aider offers to sign in to OpenRouter. For another provider, quit and put its key in .env in the home goalcup setup printed. With prompts off Aider never runs a shell command, so it commits but cannot push."
+no_prompts = [{ file = "{home}/.aider.conf.yml", key = "yes-always", value = "true" }]

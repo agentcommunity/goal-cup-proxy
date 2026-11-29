@@ -32,6 +32,7 @@ sheet. Each harness has one connector file, `connectors/<id>.toml` (OpenCode 1 a
 | Factory Droid 0.251.0 | [`droid-cli`](droid-cli.md) | A provider key to its base URL; Factory's backend for sign-in and sync | `.factory/sessions/<slug>/<uuid>.jsonl` under the home goalcup sets with `FACTORY_HOME_OVERRIDE` (undocumented; `HOME` stays the participant's) | A separately started `droid daemon` or desktop app keeps its own environment and cannot be stopped by goalcup (sheet section 8) |
 | Kimi Code 2.4.1 | [`kimi-code-cli`](kimi-code-cli.md) | HTTPS to `api.kimi.com`, or a provider in `config.toml` | `sessions/<workspace>/<session>/agents/*/wire.jsonl`; index `session_index.jsonl` | None found |
 | Cline CLI 3.0.74 | [`cline-cli`](cline-cli.md) | HTTPS to the provider, or Cline's own provider | `data/sessions/<id>/`, index `data/db/sessions.db` | A hub daemon already running may hold another environment. No continue form: `goalcup continue` starts a new Cline session |
+| Aider 0.86.2 | [`aider-cli`](aider-cli.md) | HTTPS to the provider litellm picks from the model name, or an `*_API_BASE` | `.aider.chat.history.md` in the workspace (Markdown, read as files only); no subagents | With prompts off it never runs a shell command, so it cannot push (sheet section 8); `set-env` values are not checked |
 | Your own loop (`homemade-agent`), no build checked | [`homemade-cli`](homemade-cli.md) | Whatever your loop calls, through `HTTPS_PROXY` | Any `*.jsonl` it writes below `GOALCUP_TRACE_DIR` | Calls that ignore `HTTPS_PROXY` or the certificate variables, and anything the loop does not trace |
 
 Tiers live in [`connectors/tiers.toml`](../../connectors/tiers.toml);
@@ -43,7 +44,7 @@ The full list of limits is in section 8 of each product sheet.
 
 - **Your own agent loop**, one you wrote yourself, needs no connector of its own. Put it on your
   `PATH` as `homemade-agent` and use `--harness homemade`: [what it must do](homemade-cli.md).
-- **A product not in the table** (for example Cursor CLI or Aider) is not in this build, and a run
+- **A product not in the table** (for example Cursor CLI) is not in this build, and a run
   with it does not count. It joins with its own connector
   ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), or ask for it with a
   [harness request](https://github.com/agentcommunity/goal-cup-proxy/issues/new?template=harness_request.yml).
