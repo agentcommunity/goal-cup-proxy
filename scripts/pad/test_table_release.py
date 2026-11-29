@@ -222,15 +222,31 @@ class TiersDiff(Repo):
         code, out = self.check(sha)
         self.assertEqual(code, 0, out)
 
-    def test_main_renders_from_committed_rows(self):
-        self.repo(green_rows(), tiers_text=False)
+    def main(self):
         with mock.patch.object(table, "PAD_OUT", table.ROOT / "pad-out"), \
                 mock.patch.object(table, "TIERS", table.ROOT / "connectors" / "tiers.toml"), \
                 mock.patch.object(table, "RESULTS", table.ROOT / "PAD-RESULTS.md"), redirect_stdout(io.StringIO()):
             self.assertEqual(table.main([]), 0)
+
+    def committed(self):
+        return [json.loads(ln) for ln in (table.ROOT / table.ROWS_REL).read_text(encoding="utf-8").splitlines()]
+
+    def test_main_renders_from_committed_rows(self):
+        self.repo(green_rows(), tiers_text=False)
+        self.main()
         text = (table.ROOT / "connectors" / "tiers.toml").read_text(encoding="utf-8")
         self.assertIn('[codex-cli]\ntier = "verified"', text)
-        self.assertFalse((table.ROOT / "PAD-RESULTS.md").exists())
+        self.assertTrue((table.ROOT / "PAD-RESULTS.md").exists())
+
+    def test_main_lays_pad_out_rows_over_the_committed_rows(self):  # a second machine's pad-out/ drops no committed row
+        self.repo(green_rows(), tiers_text=False)
+        old = self.committed()
+        rechecked, new = dict(old[0], result="FAIL"), dict(old[0], started="2026-11-04T10:00:00Z")
+        for name, r in (("rechecked", rechecked), ("new", new)):
+            (table.ROOT / "pad-out" / name).mkdir(parents=True)
+            (table.ROOT / "pad-out" / name / "row.json").write_text(json.dumps(r), encoding="utf-8")
+        self.main()
+        self.assertCountEqual(self.committed(), old[1:] + [rechecked, new])
 
 
 class TierOs(unittest.TestCase):

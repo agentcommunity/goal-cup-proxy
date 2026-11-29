@@ -141,7 +141,7 @@ staging approval and fetch credentials) with `PAD_STAGING_URL` set, the Claude a
 (default `~/dev/harness-installs/hermes-cli-<version>/bin`). Then run `python3 scripts/pad/release-rows`: it builds
 HEAD into `~/gc-release-build/<sha8>`, checks the new build reaches staging, runs the rows of
 `scripts/pad/runs/release/` in chains at once, and ends with `scripts/pad/table` and the release check.
-Run it only after the last merge under `GUARDED` in `scripts/pad/table`: a later change there voids the rows. `scripts/pad/table` rewrites `pad-rows.jsonl` from `pad-out/` alone: on a machine whose `pad-out/` lacks the committed rows, first write each line of `pad-rows.jsonl` to its own `pad-out/committed-rows/<n>/row.json`.
+Run it only after the last merge under `GUARDED` in `scripts/pad/table`: a later change there voids the rows.
 If it stops at the reach check, allow that `goalcup` build in Little Snitch (or another network filter) and run it again.
 The two exec verdicts stay your judgement: it prints the `goalcup-verify dump` commands and where the verdict files go.
 To rerun one chain: `python3 scripts/pad/release-rows --only <chain>` (`--dry-run` lists the chains).
