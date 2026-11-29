@@ -231,23 +231,37 @@ class TiersDiff(Repo):
     def committed(self):
         return [json.loads(ln) for ln in (table.ROOT / table.ROWS_REL).read_text(encoding="utf-8").splitlines()]
 
+    def pad_out(self, **rows):
+        for name, r in rows.items():
+            (table.ROOT / "pad-out" / name).mkdir(parents=True)
+            (table.ROOT / "pad-out" / name / "row.json").write_text(json.dumps(r), encoding="utf-8")
+
     def test_main_renders_from_committed_rows(self):
         self.repo(green_rows(), tiers_text=False)
+        with open(table.ROOT / table.ROWS_REL, "a", encoding="utf-8") as f:
+            f.write("\n")  # a blank line a hand edit left
         self.main()
         text = (table.ROOT / "connectors" / "tiers.toml").read_text(encoding="utf-8")
         self.assertIn('[codex-cli]\ntier = "verified"', text)
         self.assertTrue((table.ROOT / "PAD-RESULTS.md").exists())
 
     def test_main_lays_pad_out_rows_over_the_committed_rows(self):  # a second machine's pad-out/ drops no committed row
-        self.repo(green_rows(), tiers_text=False)
+        rows = green_rows()  # no entry, as after a refused start; a versions list runs its versions in one second
+        self.repo(rows + [dict(rows[0], harness_version="2.1.313")], tiers_text=False)
         old = self.committed()
         rechecked, new = dict(old[0], result="FAIL"), dict(old[0], started="2026-11-04T10:00:00Z")
-        for name, r in (("rechecked", rechecked), ("new", new)):
-            (table.ROOT / "pad-out" / name).mkdir(parents=True)
-            (table.ROOT / "pad-out" / name / "row.json").write_text(json.dumps(r), encoding="utf-8")
+        twin = dict(new, result="FAIL")  # the same key twice under pad-out/: both stay
+        self.pad_out(rechecked=rechecked, new=new, twin=twin)
         self.main()
-        self.assertCountEqual(self.committed(), old[1:] + [rechecked, new])
+        self.assertCountEqual(self.committed(), old[1:] + [rechecked, new, twin])
 
+    def test_main_writes_the_tiers_the_release_check_renders(self):  # same-second rows: file order, not folder order
+        self.repo(green_rows(), tiers_text=False)
+        passed = dict(self.committed()[2], started="2026-11-04T10:00:00Z")  # codex-cli direct full
+        self.pad_out(a=passed, b=dict(passed, result="FAIL"))  # the FAIL line sorts first in the file
+        self.main()
+        _, out = self.check(commit(table.ROOT, {}, "table"))
+        self.assertNotIn(self.DIFFERS, out)
 
 class TierOs(unittest.TestCase):
     def tier(self, rows):

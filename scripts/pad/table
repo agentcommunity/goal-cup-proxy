@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The pad's table (PRD-12 section 9).
 
-Lay every row.json under pad-out/ over the committed pad-rows.jsonl by (connector, case, started, entry), so a re-checked
-folder replaces its committed copy, then write connectors/tiers.toml, pad-rows.jsonl and PAD-RESULTS.md.
+Lay every row.json under pad-out/ over the committed pad-rows.jsonl by connector, case, started, entry, harness_version,
+os, mode and variant, so a re-checked folder replaces its committed copy, then write connectors/tiers.toml,
+pad-rows.jsonl and PAD-RESULTS.md.
 `--release-check <commit>` reads only pad-rows.jsonl as committed at <commit>: exit 0 when the release rows hold, 1 naming
 each missing or differing item, 2 on a usage error. Needs Python 3.11 or later; an older python3 re-runs it.
 """
@@ -287,10 +288,10 @@ def main(argv):
     if argv:
         print("usage: scripts/pad/table [--release-check <commit>]", file=sys.stderr)
         return 2
-    key = lambda r: tuple(str(r.get(k) or "") for k in ("connector", "case", "started", "entry"))
-    rows = {}  # no committed rows and no pad-out/: the phase 0 seed
+    rows, new = [], []  # no committed rows and no pad-out/: the phase 0 seed
     if (ROOT / ROWS_REL).is_file():
-        rows = {key(r): r for r in map(json.loads, (ROOT / ROWS_REL).read_text(encoding="utf-8").splitlines()) if isinstance(r, dict)}
+        rows = [r for r in map(json.loads, filter(str.strip, (ROOT / ROWS_REL).read_text(encoding="utf-8").splitlines()))
+                if isinstance(r, dict)]
     found = sorted(PAD_OUT.rglob("row.json")) if PAD_OUT.is_dir() else []
     for p in found:
         r = None
@@ -299,12 +300,18 @@ def main(argv):
         except (OSError, ValueError):
             pass
         if isinstance(r, dict):
-            rows[key(r)] = r
+            new.append(r)
         else:
             print("table: skipped unreadable %s" % p.relative_to(ROOT), file=sys.stderr)
+    # A pad-out/ row replaces each committed row with its key; pad-out/ rows never replace each other. Rows without
+    # entry (a refused start) share a second when a versions list runs its versions together.
+    key = lambda r: tuple(str(r.get(k) or "") for k in ("connector", "case", "started", "entry", "harness_version", "os",
+                                                         "mode", "variant"))
+    over = set(map(key, new))
+    rows = [r for r in rows if key(r) not in over] + new
     line = lambda r: json.dumps(r, sort_keys=True, separators=(",", ":"))
     # The file's order is the order the release check reads, so rows with the same started give the same tiers.
-    rows = sorted(rows.values(), key=lambda r: (str(r.get("connector") or ""), str(r.get("case") or ""), started(r), line(r)))
+    rows = sorted(rows, key=lambda r: (str(r.get("connector") or ""), str(r.get("case") or ""), started(r), line(r)))
     tiers, text = render_all(rows)
     write(TIERS, text)
     write(ROOT / ROWS_REL, "".join(line(r) + "\n" for r in rows))

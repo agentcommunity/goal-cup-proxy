@@ -111,7 +111,8 @@ and prints one table; the ladder is `micro`, `cycle` and `full`, and the other f
 `scripts/pad/runs/` are acceptance (`a1` to `a5`), Linux tier rows (`core-claude-code`, `core-codex`, `core-hermes`), a template (`mini`) and a fallback (`kill-codex`) rows. Exit 0 means every row passed, 1 a
 failure, 3 inconclusive, 2 a usage error. The staging Worker's address is not in the repo: set `PAD_STAGING_URL` (an `https` address whose first host label contains `staging`) or `staging_url` in an untracked settings file. Model keys are named in `scripts/pad/pad.toml` and read by name
 from the conductor's environment; they and the staging approval and database credentials never enter the
-sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md`, and
+sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md` (it keeps every committed row: to drop one, delete
+its line in `scripts/pad/rows/pad-rows.jsonl` and run it again), and
 `scripts/pad/table --release-check <commit>` is the release gate ([Releasing](#releasing)). For the core harnesses it needs a passing `full` row for every build in the harness file's `release_versions` on macOS arm64 (`darwin-arm64`). Design and
 settings: `scripts/pad/pad.toml` and the mode files in `scripts/pad/runs/`.
 
