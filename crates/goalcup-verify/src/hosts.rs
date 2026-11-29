@@ -1,7 +1,7 @@
 //! The shared host list this build was made with (`connectors/model-hosts.toml`), the same file
 //! the recorder compiles in. Honesty judges a host by it, whatever the record's label says.
 
-use goalcup_format::shared::host_matches;
+use goalcup_format::shared::{host_matches, own_server};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
@@ -26,9 +26,6 @@ static LISTS: LazyLock<Lists> = LazyLock::new(|| {
     l
 });
 
-/// goalcup's own server; the recorder's `OWN_SERVER` (crates/goalcup/src/connector/hosts.rs).
-const OWN_SERVER: &str = "agentcommunity.org";
-
 /// SHA-256 of the file's bytes, lowercase hex: the recorder's `hosts_sha256` for the built-in list.
 pub fn sha256() -> &'static str {
     static HASH: LazyLock<String> = LazyLock::new(|| goalcup_format::hex(&Sha256::digest(FILE)));
@@ -52,13 +49,11 @@ pub fn kind(host: &str) -> Option<&'static str> {
     .find_map(|(k, list)| hit(list).then_some(k))
 }
 
-/// Whether the recorder never decrypts `host`: a `never` host, or goalcup's own server (a
-/// subdomain of it, or any name holding `goalcup`), the recorder's `decide` rule.
+/// Whether the recorder never decrypts `host`: a `never` host, or goalcup's own server, the
+/// recorder's `decide` rule.
 pub fn never(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
-    let sub = |before: &str| before.is_empty() || before.ends_with('.');
-    let own = host.contains("goalcup") || host.strip_suffix(OWN_SERVER).is_some_and(sub);
-    own || LISTS.never.iter().any(|p| host_matches(p, &host))
+    own_server(&host) || LISTS.never.iter().any(|p| host_matches(p, &host))
 }
 
 #[cfg(test)]

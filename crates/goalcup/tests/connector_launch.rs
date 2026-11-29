@@ -132,19 +132,37 @@ fn codex_gets_no_dash_c_override() {
     }
 }
 
+/// A token in every credential file a built-in connector names (`secret_files`) reaches no plan
+/// field, no launch variable and no argument.
 #[test]
 fn no_secret_value_is_read_in_the_default_build() {
+    const TOKEN: &str = "gcPlantedSecret7f3a9c";
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let e = env(d, &[]);
+    let workspace = e.workspace.to_string_lossy();
     for (id, _) in connector::builtin::CONNECTORS {
         let home = d.join("goalcup/homes").join(id);
-        std::fs::create_dir_all(&home).unwrap();
-        for file in ["auth.json", ".env", ".credentials.json"] {
-            std::fs::write(home.join(file), "{\"token\":\"fixture-token\"}").unwrap();
+        for file in connector::load(id, None).unwrap().secret_files {
+            let file = (file.replace("{home}", &home.to_string_lossy()))
+                .replace("{workspace}", &workspace)
+                .replace('*', "x");
+            let path = Path::new(&file);
+            assert!(path.starts_with(d), "{path:?}");
+            // In the file's own format (JSON is also YAML), so a reader that parses it reads the
+            // token.
+            let body = match path.extension().and_then(|x| x.to_str()) {
+                Some("toml") => format!("api_key = \"{TOKEN}\"\n"),
+                None => format!("API_KEY={TOKEN}\n"), // `.env`
+                _ => format!("{{\"api_key\": \"{TOKEN}\"}}\n"),
+            };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
         }
         let plan = finished(id, &e, d);
-        assert!(plan.secret_values.is_empty(), "{id}");
+        assert!(!format!("{plan:?}").contains(TOKEN), "{id}");
+        let held = |pem: &Vec<u8>| pem.windows(TOKEN.len()).any(|w| w == TOKEN.as_bytes());
+        assert!(!plan.ca_files.iter().any(|(_, pem)| held(pem)), "{id}");
     }
 }
 

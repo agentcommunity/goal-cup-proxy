@@ -132,16 +132,6 @@ pub fn ws_opcode_name(op: u8) -> Option<&'static str> {
     }
 }
 
-/// Memory guard names, the `guard` key of a `memory_guard` GAP tail (section 3).
-pub const GUARDS: &[&str] = &[
-    "held_bytes",
-    "client_hello",
-    "http_head",
-    "upgrade_copy",
-    "hpack_table",
-    "decoder_window",
-];
-
 /// The GAP reason a tunnel to a listed host writes at close, by its `conn` meta `reason`
 /// (section 4). `not_listed` and `sign_in` are not a loss and get none.
 pub fn tunnel_gap(reason: &str) -> Option<GapReason> {

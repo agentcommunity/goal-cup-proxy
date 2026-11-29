@@ -8,11 +8,11 @@
 //! usage. One `message_added` per assistant message was seen, sent complete (the stream before
 //! it comes as `delta`); `client_resume` replays a thread's history as `message_added` again.
 
+use goalcup_format::dump::parse_wall;
 use serde_json::Value;
 
 use super::Tokens;
 use super::hints::id;
-use super::native::ts;
 use super::shapes::{End, Reply, model_name};
 
 /// One model turn: its message id, the `Task` call of a subagent's turn, what it said, the
@@ -82,7 +82,7 @@ pub fn turn(v: &Value) -> Option<Turn> {
                 task: None,
                 reply,
                 tasks,
-                at: m["createdAt"].as_str().and_then(ts),
+                at: m["createdAt"].as_str().and_then(parse_wall),
             })
         }
         _ => None,

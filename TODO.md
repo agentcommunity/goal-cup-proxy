@@ -93,8 +93,7 @@ The build uses each default below until the owner answers.
 
 ## After the event
 
-- One copy of `own_server`/`OWN_SERVER` and the `shapes.tsv` parsing, in
-  `crates/goalcup-format/src/shared.rs`.
+- One copy of the `shapes.tsv` parsing, in `crates/goalcup-format/src/shared.rs`.
 - A seam S1-S18 table in [ARCHITECTURE](docs/ARCHITECTURE.md).
 - Cut `scripts/check-links.py` to about 80 lines.
 - `tomllib` in the pad, when the box has Python 3.11.

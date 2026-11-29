@@ -112,7 +112,7 @@ pub(super) fn summary(t: &CallTable) -> Value {
     let native = || rows().filter(|r| r.leg == Leg::Native);
     json!({"v": 1, "reader": env!("CARGO_PKG_VERSION"), "run": t.run, "entry": t.entry,
         "connector": t.connector, "harness_version": t.harness_version, "harness_semver": t.harness_semver,
-        "version_row": t.version_row, "native_checked_on": t.native_checked_on, "sealed": t.sealed,
+        "version_row": t.version_row, "sealed": t.sealed,
         "readable": t.readable(), "reason": t.reason.map(snake),
         "coverage": {"wire_calls": rows().filter(wire).count(), "native_calls": native().count(),
             "matched": n(Join::Matched), "native_only": n(Join::NativeOnly),

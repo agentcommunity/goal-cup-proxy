@@ -88,6 +88,10 @@ fn a_task_the_manifest_names_with_no_log_is_not_a_pass() {
     });
     let t = call_table(&d);
     assert_eq!(t.children.as_ref().expect("read")[D].len(), 3);
+    // Not readable, and for the entry's reason: Hermes has no call reader.
+    let unlogged = t.threads.iter().find(|x| x.id == task_ids(3)[2]);
+    let reasons = (unlogged.expect("task thread").reason, t.reason);
+    assert_eq!(reasons, (Some(Reason::NoReader), Some(Reason::NoReader)));
     let (_, v) = check(&d, &[]);
     assert_ne!(result(&v, "subagents_present"), "pass");
 }
