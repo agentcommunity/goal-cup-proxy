@@ -30,8 +30,10 @@ key_route = ""
 login = ""
 # "file": a path in the isolated home, e.g. "{home}/.env"; written 0600.
 key_file = ""
-# "file": the line written there, e.g. "DEEPSEEK_API_KEY={key}", merged by key with what setup wrote (the pad's value
-# wins). For a .json file it is a JSON object, merged in by key, e.g. '{"deepseek": {"type": "api", "key": "{key}"}}'.
+# "file": the line written there, e.g. "DEEPSEEK_API_KEY={key}", kept beside what setup wrote (the pad's value wins a
+# same key). A .json file takes a JSON object, deep-merged by key, e.g. '{"deepseek": {"type": "api", "key": "{key}"}}';
+# a .env-style file merges by key; a .toml file merges top-level rows by key but appends tables, so never repeat a table
+# header setup already wrote.
 key_line = ""
 # "env": the variable the launch shell exports from the key file, e.g. "DEEPSEEK_API_KEY".
 key_env = ""

@@ -111,7 +111,7 @@ Update this table in the same PR as any entry it lists.
 | D66 | partly superseded | D84 (the `goalcup mcp` tool is removed); pull-only `goalcup time-left` and the seal refusal (D85) stand |
 | D67 | superseded | D86 (default, PRD-00 question 2) |
 | D68 | superseded | D84 (the connector contract freeze is removed) |
-| D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup) |
+| D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup), and in part PRD-00 question 2 (the harness gets the participant's whole environment, which replaces the environment clause) |
 | D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode) |
 | D71 | partly superseded | D84 (the `--dev` clause; the 0.6.1 clause that keeps the hidden `goalcup git-credential` and the `github.json` loader; the clause that reads and ignores an old `prep.json` holding `work_root`), D75 (the daemon restart in the run secrets clause), D76 (the v5 `seal.json` field) |
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
