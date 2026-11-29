@@ -76,15 +76,13 @@ enum JoinBy {
     Time,
 }
 
-/// A connector file: its id, the build its reader was last checked on and `[usage]`; every other
-/// key is the recorder's.
+/// A connector file: its id, its old ids and `[usage]`; every other key is the recorder's.
 #[derive(Deserialize)]
 struct File {
     id: String,
     /// Ids this connector had before; a record that names one reads as this connector.
     #[serde(default)]
     old_ids: Vec<String>,
-    checked: Option<String>,
     #[serde(default)]
     usage: Usage,
 }
@@ -141,11 +139,6 @@ fn file(connector: Option<&str>) -> Option<&'static File> {
 /// The `[usage]` table of a built-in connector.
 pub(super) fn usage(connector: Option<&str>) -> Option<&'static Usage> {
     file(connector).map(|f| &f.usage)
-}
-
-/// The harness build a built-in connector's reader was last checked on (its `checked` key).
-pub(super) fn checked(connector: Option<&str>) -> Option<&'static str> {
-    file(connector)?.checked.as_deref()
 }
 
 /// True when `name` fits `pat`: equal, or with one `*` standing for any run of characters.

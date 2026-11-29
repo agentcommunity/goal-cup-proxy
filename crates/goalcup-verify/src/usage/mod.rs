@@ -249,8 +249,6 @@ pub struct CallTable {
     /// From the `start` event: the parsed build and the `[[versions]]` row the recorder applied.
     pub harness_semver: Option<String>,
     pub version_row: Option<String>,
-    /// The build the connector's native reader was last checked on (its `checked` key).
-    pub native_checked_on: Option<String>,
     pub sealed: bool,
     /// Listed hosts the harness reached through a tunnel (host, reason, connections): their calls
     /// are not on the wire.
@@ -276,7 +274,6 @@ impl Default for CallTable {
             harness_version: None,
             harness_semver: None,
             version_row: None,
-            native_checked_on: None,
             sealed: false,
             not_on_wire: Vec::new(),
         }
@@ -431,7 +428,6 @@ impl Calls {
             harness_version: c.harness_version.clone(),
             harness_semver: c.harness_semver.clone(),
             version_row: c.version_row.clone(),
-            native_checked_on: hints::checked(c.connector.as_deref()).map(str::to_string),
             sealed: c.sealed,
             not_on_wire: self.wire.not_on_wire(),
             ..CallTable::default()

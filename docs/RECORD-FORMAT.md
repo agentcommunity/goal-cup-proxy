@@ -568,7 +568,7 @@ an open frame is no error.
 | Summary key | Holds |
 |---|---|
 | `v`, `reader`, `run`, `entry`, `connector`, `harness_version`, `sealed` | The summary version (1); the verifier's version; from the `start` event (`harness_version` is the first line of `<harness> --version`, or null); the last PART's entry id; whether a `seal` event was read |
-| `harness_semver`, `version_row`, `native_checked_on` | From the `start` event, the parsed build (or null) and the `match` of the `[[versions]]` row applied (null for the base); from the connector, the build its native reader was last checked on (its `checked` key), or null |
+| `harness_semver`, `version_row` | From the `start` event, the parsed build (or null) and the `match` of the `[[versions]]` row applied (null for the base) |
 | `readable`, `reason` | True when the native leg was read; else `reason` is `no_reader` or `no_native` (no native call found while the wire had calls, or native streams were read, or a model host was tunnelled), else null |
 | `read_error` | True when decoding stopped early |
 | `not_on_wire` | Listed hosts the harness reached through a tunnel, so their calls are not on the wire: items `{host, reason, conns}` |
