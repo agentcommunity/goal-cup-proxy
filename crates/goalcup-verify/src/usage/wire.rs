@@ -443,7 +443,7 @@ impl Wire {
         let Some(turn) = rpc::turn(&v) else {
             return;
         };
-        if turn.at.zip(ctx.first).is_some_and(|(at, first)| at < first) {
+        if ctx.before(turn.at) {
             return;
         }
         let fresh = turn.task.is_none()

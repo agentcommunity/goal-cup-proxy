@@ -363,6 +363,12 @@ impl Ctx {
         u64::try_from(i128::from(w) + i128::from(t) - i128::from(m)).ok()
     }
 
+    /// True for a wall time before the entry's first PART: an earlier entry's, since a `continue`
+    /// reads each session file again from its start (D57). No time is never before.
+    fn before(&self, t: Option<u64>) -> bool {
+        t.zip(self.first).is_some_and(|(t, first)| t < first)
+    }
+
     /// `Some(kind)` when the `start` hosts list `host` (`*.x` matches by suffix).
     fn listed(&self, host: &str) -> Option<Option<HostKind>> {
         let h = host.to_ascii_lowercase();
@@ -478,7 +484,10 @@ impl Calls {
             return CallTable { rows, ..base };
         };
         let leg = self.native.finish(&self.ctx);
+        // Calls the reader found, an earlier entry's included: a log holding only those was read.
+        let read = !leg.rows.is_empty();
         let mut nat = leg.rows;
+        nat.retain(|(r, _)| !self.ctx.before(r.wall_end));
         nat.sort_by(|a, b| (&a.0.path, a.0.wall_end).cmp(&(&b.0.path, b.0.wall_end)));
         let (mut pair, mut taken) = (vec![None; nat.len()], vec![false; rows.len()]);
         // By reply id: each native `requestId` takes the first unmatched ok wire call with it.
@@ -544,7 +553,7 @@ impl Calls {
         // were read (threads) or a model host was named not on the wire.
         let seen = rows.iter().any(ok) || !leg.threads.is_empty() || !base.not_on_wire.is_empty();
         // A connector with wire ids only has no native reader at all.
-        let none = (nat.is_empty() && seen).then_some(Reason::NoNative);
+        let none = (!read && seen).then_some(Reason::NoNative);
         let reason = match leg.unreadable {
             _ if !hints::reads_native(c) => Some(Reason::NoReader),
             true => Some(Reason::SnapshotUnreadable),

@@ -354,6 +354,34 @@ fn native_leg_joins_codex_threads() {
     assert!(!format!("{:?}", (bare.collect::<Vec<_>>(), &t.threads)).contains(MARK));
 }
 
+/// A `continue` reads a rollout again from its start: part 1's `spawn_agent` line, with no file
+/// of that child in part 2, names no child of part 2.
+#[test]
+fn a_codex_spawn_from_an_earlier_part_names_no_child() {
+    let mut e = Entry::at("u-old-spawn", WALL0 + 3_600_000_000_000);
+    let meta = json!({"timestamp": "2026-11-07T00:00:00Z", "type": "session_meta",
+        "payload": {"id": MAIN, "source": "cli"}});
+    let item = json!({"type": "CollabAgentToolCall", "tool": "spawn_agent",
+        "receiver_thread_ids": [KID]});
+    let spawn = json!({"timestamp": "2026-11-07T00:00:01Z", "type": "event_msg",
+        "payload": {"type": "item_completed", "item": item}});
+    let path = format!("sessions:fake/rollout-{MAIN}.jsonl");
+    stream(
+        &mut e,
+        StreamKind::Native,
+        &path,
+        &format!("{meta}\n{spawn}\n"),
+    );
+    e.count();
+    let mut recs = read_records(&e.seal().join("rec"));
+    edit_event(&mut recs, "start", 0, codex);
+    let t = table(&recs);
+    assert_eq!(
+        t.children.as_ref().expect("parentage was read").get(MAIN),
+        None
+    );
+}
+
 /// Point 2: a Claude Code subagent counts wherever its transcript sits under its session's
 /// `subagents/` (a workflow agent too), with its `agentType` from the meta snapshot.
 #[test]

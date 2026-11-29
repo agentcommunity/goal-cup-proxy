@@ -38,7 +38,7 @@ fn chat(e: &mut Entry) {
     e.end(q, EndReason::Complete, body.len() as u64, Value::Null);
     let body = json!({"id": "fake-reply", "model": "fake-model",
         "choices": [{"finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 10, "completion_tokens": 3}})
+        "usage": {"prompt_tokens": 11, "completion_tokens": 3}})
     .to_string();
     let head = json!({"status": 200, "ver": "1.1", "decoded": true, "masked": [], "coding": null,
         "headers": [["content-type", "application/json"]]});
@@ -227,4 +227,83 @@ fn a_long_call_joins_its_own_wire_call_by_its_end() {
     // Opened at the `llm.request`, ended at the `usage.record`.
     let got = (main.wall_start, main.wall_end);
     assert_eq!(got, (Some(ms(10) * 1_000_000), Some(ms(40) * 1_000_000)));
+}
+
+/// An hour, in seconds: part 2 of a run starts this long after part 1.
+const HOUR: u64 = 3600;
+
+/// Part `segment` of a run (0 for `start`, then one per `continue`), its wall clock starting
+/// `segment` hours after part 1's: `calls` wire calls, then the main agent's file with `main`.
+fn part(name: &str, segment: u64, calls: usize, main: &[Value]) -> PathBuf {
+    part_of(name, segment, calls, &[("main", main)])
+}
+
+/// The same, with the file of each named agent.
+fn part_of(name: &str, segment: u64, calls: usize, agents: &[(&str, &[Value])]) -> PathBuf {
+    let mut e = Entry::at(name, WALL0 + segment * HOUR * 1_000_000_000);
+    (0..calls).for_each(|_| chat(&mut e));
+    agents
+        .iter()
+        .for_each(|(a, lines)| file(&mut e, &path(a), lines));
+    e.count();
+    let dir = e.seal();
+    let set = |v: &mut Value| {
+        v["connector"] = "kimi-code-cli".into();
+        v["segment"] = segment.into();
+    };
+    mutate(&dir, None, |r| edit_event(r, "start", 0, set))
+}
+
+/// One call of 11 input and 3 output tokens by `main`, at `s` seconds of the run.
+fn eleven(s: u64) -> [Value; 2] {
+    call("main", ms(s), json!({"inputOther": 11, "output": 3}))
+}
+
+#[test]
+fn a_continued_part_counts_the_earlier_parts_calls_once() {
+    // A `continue` reads each session file again from its start: part 1's lines come first.
+    let one = part("kw-part-1", 0, 1, &eleven(10));
+    let two = part("kw-part-2", 1, 1, &[eleven(10), eleven(HOUR + 10)].concat());
+    for dir in [one, two] {
+        let t = call_table(&dir);
+        let native = rows(&t, Leg::Native);
+        assert_eq!((rows(&t, Leg::Wire).len(), native.len()), (1, 1));
+        let k = &native[0].tokens;
+        assert_eq!((k.input, k.output), (Some(11), Some(3)));
+        // Its wire call recorded it: no harness call stands without one.
+        assert_eq!(native[0].join, Some(Join::Matched));
+    }
+}
+
+#[test]
+fn a_spawn_from_an_earlier_part_names_no_missing_subagent() {
+    // Part 1 spawned `agent-0`, whose file part 2 does not write again: part 2 has no file of it.
+    let spawn = json!({"type": "subagent.spawned", "subagentId": "agent-0",
+        "parentAgentId": "main", "time": ms(11)});
+    let mut main = eleven(10).to_vec();
+    main.push(spawn);
+    main.extend(eleven(HOUR + 10));
+    let (_, v) = check(&part("kw-old-spawn", 1, 1, &main), &[]);
+    assert_eq!(result(&v, "subagents_present"), "pass");
+}
+
+#[test]
+fn a_part_whose_log_holds_only_earlier_calls_is_read() {
+    // Continued, then closed with no call: the log was read and holds none of this part's calls.
+    let t = call_table(&part("kw-no-new", 1, 0, &eleven(10)));
+    assert!(t.readable());
+    assert!(rows(&t, Leg::Native).is_empty());
+}
+
+#[test]
+fn a_nested_agent_read_again_keeps_its_parent() {
+    // Part 2 reads part 1's files again: `agent-0`'s old spawn of `agent-1` still gives its parent.
+    let nested = call("agent-1", ms(15), json!({"inputOther": 2, "output": 1}));
+    let agents: [(&str, &[Value]); 3] = [
+        ("main", &eleven(10)),
+        ("agent-0", &kid_lines(true)),
+        ("agent-1", &nested),
+    ];
+    let t = call_table(&part_of("kw-old-nested", 1, 0, &agents));
+    assert_eq!(thread(&t, NESTED).parent.as_deref(), Some(KID));
 }
