@@ -159,6 +159,8 @@ fn crush_parent_comes_from_its_database_by_the_wire_hash() {
     }
 }
 
+/// Also through a WAL whose copy the mask starred a value in: a mask keeps lengths, so only the
+/// checksums break, and the repaired WAL still opens.
 #[test]
 fn goose_parent_comes_from_its_database_through_the_wal() {
     let rows = [
@@ -168,14 +170,23 @@ fn goose_parent_comes_from_its_database_through_the_wal() {
     ];
     let files = db("sessions.db", true, &rows);
     assert_eq!(files.len(), 2);
-    let dir = entry("thread-db-goose", "goose-cli", "sessions", &files, |e| {
-        chat(e, &[("agent-session-id", GOOSE_ROOT)]);
-        chat(e, &[("agent-session-id", GOOSE_KID)]);
-        chat(e, &[("agent-session-id", GOOSE_ROOT)]);
-    });
-    let t = call_table(&dir);
-    linked(&t, GOOSE_ROOT, GOOSE_KID, 3);
-    assert!(t.threads.iter().all(|x| x.id != GOOSE_OLD));
+    let mut masked = files.clone();
+    let wal = &mut masked[1].1;
+    let at = (wal.windows(MARK.len()).position(|w| w == MARK.as_bytes())).unwrap();
+    wal[at..at + MARK.len()].fill(b'*');
+    for (name, files) in [
+        ("thread-db-goose", files),
+        ("thread-db-goose-masked", masked),
+    ] {
+        let dir = entry(name, "goose-cli", "sessions", &files, |e| {
+            chat(e, &[("agent-session-id", GOOSE_ROOT)]);
+            chat(e, &[("agent-session-id", GOOSE_KID)]);
+            chat(e, &[("agent-session-id", GOOSE_ROOT)]);
+        });
+        let t = call_table(&dir);
+        linked(&t, GOOSE_ROOT, GOOSE_KID, 3);
+        assert!(t.threads.iter().all(|x| x.id != GOOSE_OLD));
+    }
 }
 
 #[test]
