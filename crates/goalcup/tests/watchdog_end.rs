@@ -99,7 +99,6 @@ impl Fixture {
             trust_notes: Vec::new(),
             native: NativeSources::default(),
             mask_rules: Vec::new(),
-            secret_values: Vec::new(),
             notes: Vec::new(),
             version_notes: Vec::new(),
             version_row: None,

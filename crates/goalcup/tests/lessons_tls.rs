@@ -341,7 +341,6 @@ fn boot(entry: &Path, mode: &Path) -> std::process::ExitCode {
         trust_notes: Vec::new(),
         native: NativeSources::default(),
         mask_rules: vec![],
-        secret_values: vec![],
         notes: vec![],
         version_notes: vec![],
         version_row: None,

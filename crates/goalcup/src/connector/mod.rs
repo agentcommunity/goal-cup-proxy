@@ -137,8 +137,6 @@ pub struct LaunchPlan {
     pub ca_files: Vec<(PathBuf, Vec<u8>)>,
     pub native: NativeSources,
     pub mask_rules: Vec<MaskRule>,
-    /// Empty in the default build: no `secret_files` are read (owner question 3 has no yes).
-    pub secret_values: Vec<(String, Vec<u8>)>,
     /// `note` events (`local_model`, `version_note`), written once per entry after `start`.
     pub notes: Vec<serde_json::Value>,
     /// The applied row's `say`, or the line that the version could not be read on a connector with
@@ -470,7 +468,6 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
         ca_files,
         native,
         mask_rules: connector.mask.clone(),
-        secret_values: Vec::new(),
         notes,
         version_notes,
         trust_notes,
