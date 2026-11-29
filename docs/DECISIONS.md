@@ -658,6 +658,7 @@ Hermes runs however the participant set it up, as Codex does (D39, D57).
   scan (`key-scan.txt`), no secret-aware tee and no keyed-run upload rule: every run uploads
   under the same rules. Redaction of what the harness itself sends (D36, D60, `masked_key`) is
   unchanged.
+  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
 
 This supersedes D40's Hermes clause, D41's seed and key-scan clauses, D43 ruling 2, D49 and D50.
 
@@ -927,6 +928,7 @@ ok." Goal Cup Proxy reads, stores, logs and passes no key, GitHub token included
   `~/.config/git/config`; with both, start says the second is not used); `GH_CONFIG_DIR`, their
   own or `~/.config/gh`; and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, which a Linux
   keyring helper needs. A token variable such as `GH_TOKEN` is not carried.
+  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
 - **What it gives up.** The agent can push to any repository the participant's login can (the
   owner accepts this). A `git config --global` the agent runs writes the participant's real git
   config, which `GIT_CONFIG_GLOBAL` names. A push over SSH is not seen by the recording proxy; the judged commit is

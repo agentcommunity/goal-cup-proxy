@@ -17,7 +17,7 @@ cd goal-cup-proxy
 git remote add upstream https://github.com/agentcommunity/goal-cup-proxy.git
 git fetch upstream
 git switch -c <topic> upstream/main
-# edit, then run the gate below
+# edit, then check it (The gate, below)
 git add <each file you changed>
 git commit -m "<area>: <what changed>"
 git push -u origin <topic>
@@ -35,16 +35,20 @@ the whole diff, and answers review questions. A `Co-Authored-By:` trailer says w
 
 ## The gate
 
-What each tier runs and what it needs is in [README, The gate](README.md#the-gate). Every change
-passes the fast tier; a release passes the full one:
+What each tier runs and what it needs is in [README, The gate](README.md#the-gate). CI runs the
+fast tier on every pull request, with no secret, and blocks the merge until it passes; a release
+passes the full one:
 
 ```
 sh scripts/gate.sh fast
 sh scripts/gate.sh full   # before a release
 ```
 
-Report the last line (`gate <tier>: PASS in <N>s` or `FAIL`), the platform and the Rust version in
-the PR. CI runs the fast tier with no secret. If you cannot run the gate, say so in the PR.
+A local run is not required. If you ran one, paste its last line (`gate <tier>: PASS in <N>s` or
+`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is the skill's
+[step 3](skills/adding-a-capture-harness/SKILL.md#the-recipe); a facts-only PR's is
+`python3 scripts/check-links.py`. If the gate, yours or CI's, fails in a test your change did not
+touch, name that test in the PR: a maintainer fixes core.
 
 ## What `main` requires
 

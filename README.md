@@ -161,7 +161,8 @@ the run.
 
 ## Add a harness
 
-A harness is data, not code, and the test pad is the one way to add it: follow the
+A harness is data, not code. The test pad is the one way a harness gets a tier; a facts sheet
+alone is also a complete contribution. Follow the
 [adding-a-capture-harness skill](skills/adding-a-capture-harness/SKILL.md) or
 [CONTRIBUTING](CONTRIBUTING.md#adding-a-harness). The harnesses that exist are in
 [docs/harnesses/README.md](docs/harnesses/README.md).

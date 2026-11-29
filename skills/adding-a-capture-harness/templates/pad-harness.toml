@@ -1,4 +1,4 @@
-# scripts/pad/harnesses/<connector id>.toml: what only the test pad needs for one harness (PRD-12 section 6).
+# scripts/pad/harnesses/<connector id>.toml: what only the test pad needs for one harness.
 # Test data, never connector data; goalcup never reads it. Name the file after the connector id.
 # Start from claude-code-cli.toml, codex-cli.toml or hermes-cli.toml. Launch facts (proxy and CA variables,
 # permission prompts, auto-update switches, session files) belong in connectors/<id>.toml.
@@ -19,6 +19,7 @@ version_cmd = ""
 # Installs exactly that version as a non-root user, e.g. "npm i -g <package>@<version>"
 # (one line; single quotes around the value when it holds double quotes). The pad image (scripts/pad/image) is
 # Amazon Linux 2023 with Node 22 and npm, python3.11, git, curl, tar and xz, ~/.local/bin on PATH; no uv or pipx.
+# The line runs with the network while the image is built, so it may fetch an installer with curl (goose-cli does).
 install = ""
 # Which pad key the harness takes: claude, openai, deepseek or gemini; "signin" for a harness that only signs in
 # (the skill's recipe, step 4).
@@ -29,7 +30,8 @@ key_route = ""
 login = ""
 # "file": a path in the isolated home, e.g. "{home}/.env"; written 0600.
 key_file = ""
-# "file": the line written there, e.g. "DEEPSEEK_API_KEY={key}".
+# "file": the line written there, e.g. "DEEPSEEK_API_KEY={key}", merged by key with what setup wrote (the pad's value
+# wins). For a .json file it is a JSON object, merged in by key, e.g. '{"deepseek": {"type": "api", "key": "{key}"}}'.
 key_line = ""
 # "env": the variable the launch shell exports from the key file, e.g. "DEEPSEEK_API_KEY".
 key_env = ""
@@ -47,7 +49,8 @@ ready_wait = 30
 # printf format typed once before the prompt, for a first-run dialog, e.g. '\r'; a list types one item per first-run
 # screen, 3 s apart.
 pre_keys = ""
-# printf format that ends the harness.
+# printf format that ends the harness. A quit that asks to confirm takes a list, one item at a time, exit_pause
+# seconds apart (default 1), e.g. ['/quit', '\r'] (an item '\r' is Enter).
 exit_keys = '/exit\r'
 # Command stale-gateway.sh starts as a left-over background service, e.g. "hermes gateway run"; omit if none.
 daemon = ""

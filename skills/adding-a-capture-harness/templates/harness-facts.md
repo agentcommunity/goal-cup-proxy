@@ -12,7 +12,8 @@ Section 8 lives only in this sheet: the PR description links the sheet, it does 
 Chat mode is the only mode: the command that opens the harness's chat in a terminal (no
 argument is best), how the participant types the prompt, how to quit, and the flag that reopens
 the most recent session. A harness with no chat mode in a terminal cannot be captured: say so here
-and set `Status: facts only`.
+and set `Status: facts only`. One that answers once and waits fits: after the prompt the participant
+may type "keep going" (docs/RULES.md).
 
 ## 2. Install and record a version
 How to install a given version; where the binary lands; how to print the version.
@@ -49,7 +50,8 @@ whether a switch inside a session (a `/model` command) rewrites it. That is
 the connector's `host_hints` row, and no provider list is needed. Only for a harness that can
 reach one fixed service: its host, and whether `connectors/model-hosts.toml` lists it. Say yes or no: does it honour `HTTPS_PROXY` on its own? goalcup always sets
 `NODE_USE_ENV_PROXY=1` for Node; any other switch a harness needs goes in the connector's `env`. Without a
-working proxy path the run records no model traffic. Telemetry and update hosts; SSE / WebSocket? Any base-URL override variables (Goal
+working proxy path the run records no model traffic. Telemetry and update hosts, and the switch that
+turns the update check off ("none" is a fact too); SSE / WebSocket? Any base-URL override variables (Goal
 Cup never sets them).
 
 ## 7. Process model
@@ -67,7 +69,8 @@ the connector's top-level `no_prompts`, or `no_prompts_args` when the only switc
 (docs/CONNECTOR-SCHEMA.md). `goalcup setup` writes `no_prompts` into the isolated home after its one
 question; `goalcup start` and `continue` add `no_prompts_args` after a yes. "None needed" is a fact too: say how you know.
 If the harness still blocks something a run needs with its prompts off (a shell command, `git push`),
-say what in section 8 and set `Status: facts only`.
+say what in section 8 and set `Status: facts only`. To check, run one turn with prompts off and watch
+a proposed shell command, or read the harness's confirm code.
 
 ## Pad result
 

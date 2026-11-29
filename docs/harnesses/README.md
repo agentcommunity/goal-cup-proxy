@@ -14,25 +14,26 @@ sends its sheet with status `facts only`, and the sheet shows what to build.
 This is the one harness table; other pages link here and never copy it. Each Connector links to its
 sheet. Each harness has one connector file, `connectors/<id>.toml` (OpenCode 1 and 2 share `opencode-cli`, which has a `1.x` version row; runs started as `opencode2-cli` continue under it).
 "Wire only" means the model calls are recorded through the proxy, but the session files are not.
+Rows are in connector-id order: a new one goes in its place, not at the end.
 
 | Harness (version checked) | Connector | Reaches models | Sessions and subagents | What goalcup cannot record or stop |
 |---|---|---|---|---|
-| Claude Code 2.1.312 | [`claude-code-cli`](claude-code-cli.md) | HTTPS to `api.anthropic.com` or a gateway | `projects/<p>/<session>.jsonl`; subagents under `<session>/subagents/` | A settings `env` block that sets a proxy or CA value is refused at start |
-| Codex 0.165.0 | [`codex-cli`](codex-cli.md) | WebSocket and HTTPS to `api.openai.com`; `chatgpt.com` on ChatGPT sign-in | `sessions/YYYY/MM/DD/rollout-*.jsonl`, child threads too | `$CODEX_HOME/.env` overwrites the proxy and CA, so a proxy or CA value there is refused at start; started with `--no-daemon` |
-| Hermes 0.22.5 and 0.22.6 | [`hermes-cli`](hermes-cli.md) | Chat Completions from its gateway process | delegation `manifest.json` and `task-*.log` files under `cache/delegation/live/`; `state.db` is not copied (its search index can hold text out of context) | Its `copilot-acp` child is wire only; goalcup stops the gateway for its own home before and after the run; a proxy or CA value in its `.env` is refused at start |
-| OpenCode 1.19.5 and 2.2.2 | [`opencode-cli`](opencode-cli.md) | HTTPS to the chosen provider, or OpenCode's gateway on `opencode.ai` | `opencode.db`, not copied (it holds saved keys and OAuth tokens); subagents are child sessions, linked from the wire | `opencode.ai` serves both the gateway and the console page where a participant copies a key; OpenCode 2 is started `--standalone`, so it does not attach to a shared background server |
-| OpenClaw 2026.10.9 | [`openclaw-cli`](openclaw-cli.md) | Chat Completions through provider plugins | `agents/<agent>/agent/openclaw-agent.sqlite`, `state/openclaw.sqlite`; neither is copied (they hold its sign-in), so wire only | Subagents are not recorded on the wire when they run in a Gateway started outside goalcup; its own proxy setting is refused at start (sheet section 8); an `agents.defaults.workspace` in its `openclaw.json` (OpenClaw's onboarding writes one) moves the agent out of the project (sheet section 1) |
 | Amp 0.0.1793275344 | [`amp-cli`](amp-cli.md) | One WebSocket to `ampcode.com`; Amp's servers call the model | No transcript; a metadata log per thread | Provider calls are made on Amp's servers |
+| Claude Code 2.1.312 | [`claude-code-cli`](claude-code-cli.md) | HTTPS to `api.anthropic.com` or a gateway | `projects/<p>/<session>.jsonl`; subagents under `<session>/subagents/` | A settings `env` block that sets a proxy or CA value is refused at start |
+| Cline CLI 3.0.74 | [`cline-cli`](cline-cli.md) | HTTPS to the provider, or Cline's own provider | `data/sessions/<id>/`, index `data/db/sessions.db` | A hub daemon already running may hold another environment. No continue form: `goalcup continue` starts a new Cline session |
+| Codex 0.165.0 | [`codex-cli`](codex-cli.md) | WebSocket and HTTPS to `api.openai.com`; `chatgpt.com` on ChatGPT sign-in | `sessions/YYYY/MM/DD/rollout-*.jsonl`, child threads too | `$CODEX_HOME/.env` overwrites the proxy and CA, so a proxy or CA value there is refused at start; started with `--no-daemon` |
 | GitHub Copilot CLI 1.0.105 | [`copilot-cli`](copilot-cli.md) | HTTPS to `*.githubcopilot.com`, or a provider key | `session-state/<id>/events.jsonl`; `session-store.db`, a search index, is not copied | Sign-in and token exchange to `github.com` and `api.github.com` pass through as tunnels and are not read; `/delegate` runs a cloud agent (sheet section 8) |
-| Gemini CLI 0.66.0 | [`gemini-cli`](gemini-cli.md) | HTTPS to `generativelanguage.googleapis.com`; Code Assist on Google sign-in | `.gemini/tmp/<project>/chats/session-*.jsonl` | `cloudcode-pa.googleapis.com` carries both Code Assist model calls and sign-in calls; remote A2A subagents run elsewhere |
-| Goose 1.57.0 | [`goose-cli`](goose-cli.md) | HTTPS to the provider | `data/sessions/sessions.db`; subagents are rows in it | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
-| Kilo CLI 7.8.25 | [`kilo-cli`](kilo-cli.md) | HTTPS to the provider, Kilo's gateway or Vercel AI Gateway | `kilo.db`; subagents are child sessions | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
-| Qwen Code 0.26.4 | [`qwen-cli`](qwen-cli.md) | Chat Completions to the provider | `projects/<p>/chats/<id>.jsonl`; subagents under `projects/<p>/subagents/` | Its built-in `claude-code` and `codex` subagents are wire only; a settings `proxy` is refused at start |
 | Crush 0.99.0 | [`crush-cli`](crush-cli.md) | Chat Completions to the provider | `<workspace>/.crush/crush.db`; subagents are child rows | A run started below a repository root that has `.crush` writes `crush.db` there, not where goalcup reads; an unhinted provider stays a tunnel (sheet section 8) |
 | Factory Droid 0.251.0 | [`droid-cli`](droid-cli.md) | A provider key to its base URL; Factory's backend for sign-in and sync | `.factory/sessions/<slug>/<uuid>.jsonl` under the home goalcup sets with `FACTORY_HOME_OVERRIDE` (undocumented; `HOME` stays the participant's) | A separately started `droid daemon` or desktop app keeps its own environment and cannot be stopped by goalcup (sheet section 8) |
-| Kimi Code 2.4.1 | [`kimi-code-cli`](kimi-code-cli.md) | HTTPS to `api.kimi.com`, or a provider in `config.toml` | `sessions/<workspace>/<session>/agents/*/wire.jsonl`; index `session_index.jsonl` | None found |
-| Cline CLI 3.0.74 | [`cline-cli`](cline-cli.md) | HTTPS to the provider, or Cline's own provider | `data/sessions/<id>/`, index `data/db/sessions.db` | A hub daemon already running may hold another environment. No continue form: `goalcup continue` starts a new Cline session |
+| Gemini CLI 0.66.0 | [`gemini-cli`](gemini-cli.md) | HTTPS to `generativelanguage.googleapis.com`; Code Assist on Google sign-in | `.gemini/tmp/<project>/chats/session-*.jsonl` | `cloudcode-pa.googleapis.com` carries both Code Assist model calls and sign-in calls; remote A2A subagents run elsewhere |
+| Goose 1.57.0 | [`goose-cli`](goose-cli.md) | HTTPS to the provider | `data/sessions/sessions.db`; subagents are rows in it | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
+| Hermes 0.22.5 to 0.22.7 | [`hermes-cli`](hermes-cli.md) | Chat Completions from its gateway process | delegation `manifest.json` and `task-*.log` files under `cache/delegation/live/`; `state.db` is not copied (its search index can hold text out of context) | Its `copilot-acp` child is wire only; goalcup stops the gateway for its own home before and after the run; a proxy or CA value in its `.env` is refused at start |
 | Your own loop (`homemade-agent`), no build checked | [`homemade-cli`](homemade-cli.md) | Whatever your loop calls, through `HTTPS_PROXY` | Any `*.jsonl` it writes below `GOALCUP_TRACE_DIR` | Calls that ignore `HTTPS_PROXY` or the certificate variables, and anything the loop does not trace |
+| Kilo CLI 7.8.25 | [`kilo-cli`](kilo-cli.md) | HTTPS to the provider, Kilo's gateway or Vercel AI Gateway | `kilo.db`; subagents are child sessions | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
+| Kimi Code 2.4.1 | [`kimi-code-cli`](kimi-code-cli.md) | HTTPS to `api.kimi.com`, or a provider in `config.toml` | `sessions/<workspace>/<session>/agents/*/wire.jsonl`; index `session_index.jsonl` | None found |
+| OpenClaw 2026.10.9 | [`openclaw-cli`](openclaw-cli.md) | Chat Completions through provider plugins | `agents/<agent>/agent/openclaw-agent.sqlite`, `state/openclaw.sqlite`; neither is copied (they hold its sign-in), so wire only | Subagents are not recorded on the wire when they run in a Gateway started outside goalcup; its own proxy setting is refused at start (sheet section 8); an `agents.defaults.workspace` in its `openclaw.json` (OpenClaw's onboarding writes one) moves the agent out of the project (sheet section 1) |
+| OpenCode 1.19.5 and 2.2.2 | [`opencode-cli`](opencode-cli.md) | HTTPS to the chosen provider, or OpenCode's gateway on `opencode.ai` | `opencode.db`, not copied (it holds saved keys and OAuth tokens); subagents are child sessions, linked from the wire | `opencode.ai` serves both the gateway and the console page where a participant copies a key; OpenCode 2 is started `--standalone`, so it does not attach to a shared background server |
+| Qwen Code 0.26.4 | [`qwen-cli`](qwen-cli.md) | Chat Completions to the provider | `projects/<p>/chats/<id>.jsonl`; subagents under `projects/<p>/subagents/` | Its built-in `claude-code` and `codex` subagents are wire only; a settings `proxy` is refused at start |
 
 Tiers live in [`connectors/tiers.toml`](../../connectors/tiers.toml);
 [`scripts/pad/rows/PAD-RESULTS.md`](../../scripts/pad/rows/PAD-RESULTS.md) shows them with the reason and each case,
@@ -48,7 +49,8 @@ The full list of limits is in section 8 of each product sheet.
   ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), or ask for it with a
   [harness request](https://github.com/agentcommunity/goal-cup-proxy/issues/new?template=harness_request.yml).
   A connector reaches participants only in a release, and counts for Edition 01 only if it is
-  merged before the cup release tag (see [RULES](../RULES.md#timeline)).
+  merged before the cup release tag (see [RULES](../RULES.md#timeline)). A `facts only` sheet is
+  linked from this line, not added to the table.
 - **Desktop and IDE agents** (Cursor, Windsurf, Zed, VS Code agent mode) are not supported: use a
   CLI. Cloud agents are not eligible ([RULES](../RULES.md#harness-support)).
 
@@ -76,7 +78,7 @@ The `Status:` line takes one of three values:
   connector exists yet.
 - **facts only**: Goal Cup Proxy needs a core change first, a key fact is unknown, or the harness
   with its prompts off still blocks something a run needs (shell commands, `git push`; section 8
-  says what). A maintainer decides whether it can take part.
+  says what; for that last one a maintainer decides in the PR whether it can take part).
 
 Section 8, "Things Goal Cup cannot isolate", lives only in the sheet. A connector PR links the
 sheet in its description and does not repeat it.
