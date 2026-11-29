@@ -76,6 +76,26 @@ class Prerequisites(unittest.TestCase):
         self.assertTrue(any("scripts/test_check_links.py" in ln for ln in listed("fast", "--part", "rest")))
 
 
+class SqlCheckPostgres(unittest.TestCase):
+    """check-sql.sh's one rule for the Postgres folder, which gate.sh asks with --find."""
+
+    def test_linked_initdb_brings_its_own_folder(self):  # AgentBox: /usr/local/bin/initdb links to a folder with psql
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        real, link = Path(tmp.name, "pg", "bin"), Path(tmp.name, "bin")
+        real.mkdir(parents=True)
+        link.mkdir()
+        for tool in ("initdb", "psql"):
+            real.joinpath(tool).write_text("#!/bin/sh\nexit 1\n")
+            real.joinpath(tool).chmod(0o755)
+        link.joinpath("initdb").symlink_to(real / "initdb")
+        env = {k: v for k, v in os.environ.items() if k != "PG_BIN"}
+        env["PATH"] = str(link) + os.pathsep + env.get("PATH", "")
+        r = subprocess.run(["sh", str(Path(GATE).parent.parent / "server/worker/scripts/check-sql.sh"), "--find"],
+                           capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, os.path.realpath(real)), r.stderr)
+
+
 class PathGuard(unittest.TestCase):
     """The personal-path step as --list prints it, run in a throwaway repo."""
 
