@@ -108,9 +108,9 @@ def sh(argv, timeout=120, stdin=subprocess.DEVNULL, **kw):
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=stdin, **kw)
 
 
-def tool(name):  # here: the pad's build (PAD_BIN); in a box: BOX_BIN first (pad puts the build in ~/bin); then PATH
-    mine = [os.path.expanduser("%s/%s" % (d, name)) for d in ([os.environ["PAD_BIN"]] if os.environ.get("PAD_BIN") else []) + list(BOX_BIN)]
-    return next((p for p in mine if os.access(p, os.X_OK)), None) or shutil.which(name)
+def tool(name):  # the pad's own build: here PAD_BIN, in a box ~/bin (pad puts the build there); never PATH
+    path = os.path.join(os.environ.get("PAD_BIN") or os.path.expanduser(BOX_BIN[0]), name)
+    return path if os.access(path, os.X_OK) else None
 
 
 def write(path, text, mode=0o600):
@@ -330,11 +330,12 @@ class Run:
             raise Step("skip", "no entry")
 
     def gc_env(self, clean=False):
-        """The run's GOALCUP_* values; clean: with only HOME, PATH (here_path, then BOX_BIN, first) and TERM beside them (no proxy or
-        CA variable): the participant's shell."""
+        """The run's GOALCUP_* values; clean: with only HOME, PATH and TERM beside them (no proxy or CA variable): the participant's
+        shell. PATH starts here with PAD_BIN, so a bare goalcup is the pad's build, and here_path; in a box with BOX_BIN."""
         s, e = self.s, os.environ
-        path = os.pathsep.join(s.get("here_path", []) + [os.path.expanduser(d) for d in BOX_BIN] + [e.get("PATH", "")])  # here_path: the harness build to run
-        base = dict(HOME=e.get("HOME", ""), PATH=path, TERM=e.get("TERM") or "xterm") if clean else {"PATH": path} if s.get("here_path") else {}
+        first = [e["PAD_BIN"]] + s.get("here_path", []) if e.get("PAD_BIN") else [os.path.expanduser(d) for d in BOX_BIN]
+        path = os.pathsep.join(first + [e.get("PATH", "")])
+        base = dict(HOME=e.get("HOME", ""), PATH=path, TERM=e.get("TERM") or "xterm") if clean else {"PATH": path} if e.get("PAD_BIN") else {}
         return dict(base, GOALCUP_HOME=self.env["GOALCUP_HOME"], GOALCUP_SERVER=self.env["GOALCUP_SERVER"],
                     GOALCUP_NO_BROWSER="1", **{"GOALCUP_KEEP_PARTS": "1"} if s.get("keep") else {})
 

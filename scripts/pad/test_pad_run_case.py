@@ -387,7 +387,11 @@ class SignedInHome(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         f = os.path.join(d, "s.toml")
         with open(f, "w") as fh:
-            fh.write('harness = "codex-cli"\nkey = "none"\nmode = "micro"\nwhere = "here"\nmodel_host = "chatgpt.com"\n')
+            fh.write('harness = "codex-cli"\nkey = "none"\nmode = "micro"\nwhere = "here"\nmodel_host = "chatgpt.com"\nbuild = "%s"\n' % d)
+        for b in pad.BINS:  # the pad's own build
+            with open(os.path.join(d, b), "w") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(os.path.join(d, b), 0o755)
         seen = []
         with mock.patch.object(pad, "run_all", lambda s, p, h, o, c: seen.append(h) or [("PASS", "")]):
             pad.main(["pad", f])

@@ -95,16 +95,8 @@ if want rest; then
     done
 fi
 
-# initdb found by check-sql.sh's own rule: $PG_BIN when set, else on PATH, else the newest
-# /usr/lib/postgresql/*/bin.
-have_initdb() {
-    pg=${PG_BIN:-}
-    if [ -z "$pg" ]; then
-        if command -v initdb >/dev/null 2>&1; then return 0; fi
-        pg=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)
-    fi
-    [ -x "$pg/initdb" ]
-}
+# initdb found by check-sql.sh's own rule (it starts nothing with --find).
+have_initdb() { sh server/worker/scripts/check-sql.sh --find >/dev/null 2>&1; }
 
 if [ -z "$list" ]; then
 # Every missing prerequisite of the selected part, named in one line, before any step.
