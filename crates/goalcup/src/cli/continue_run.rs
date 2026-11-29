@@ -16,8 +16,8 @@ use serde_json::json;
 use super::approve::{self, Stop};
 use super::start::{self, Part, Ready};
 use super::{
-    EntryFacts, Server, ServerJson, alive, awake, credential, entry_dir, fail, find, home, log,
-    push, read_json, say, server_json, skill, status_json, text, watchdog_alive,
+    ContinueCall, EntryFacts, Server, ServerJson, alive, awake, credential, entry_dir, fail, find,
+    home, log, push, read_json, say, server_json, skill, status_json, text, watchdog_alive,
 };
 use crate::connector::{self, Env};
 use crate::mask::{Masker, launch_values};
@@ -223,17 +223,36 @@ pub fn prepare(
     }
 
     // Step 2: the server's next part of the same run, or a local one.
+    let mut next: ServerJson = sj.clone();
+    let path = server_json(&found.run_dir);
+    let not_written = |_| Stop {
+        text: text::not_written(&path),
+        code: 3,
+    };
     let (entry, segment, left) = match (&base, secret) {
         (Some(base), Some(secret)) => {
+            // The call is saved before it is sent. While the last part is the one it continued,
+            // its id is sent again, and the server hands back the part a lost reply carried.
+            let session_id = match &sj.last_continue {
+                Some(c) if c.previous_entry_id == last => c.session_id.clone(),
+                _ => start::session_id(),
+            };
+            next.last_continue = Some(ContinueCall {
+                previous_entry_id: last.clone(),
+                session_id: session_id.clone(),
+            });
+            let bytes = serde_json::to_vec(&next).unwrap_or_default();
+            approve::put(&path, &bytes).map_err(not_written)?;
             let body = json!({
                 "previous_entry_id": last, "connector_id": connector.id,
                 "connector_sha256": connector.sha256, "workspace": project.to_string_lossy(),
-                "session_id": start::session_id(), "harness_version": approve::wire_version(plan.harness_version.as_deref()),
+                "session_id": session_id, "harness_version": approve::wire_version(plan.harness_version.as_deref()),
                 "proxy_version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS,
             });
             let client = ServerClient::new(base, Some(Token::new(secret)));
-            let path = format!("/v1/runs/{}/continue", found.run);
-            let got: Next = approve::send(&client, &path, &body, true).map_err(|e| match e {
+            let call = format!("/v1/runs/{}/continue", found.run);
+            let _ = writeln!(out, "{}", text::ASKING_SERVER);
+            let got: Next = approve::send(&client, &call, &body, true).map_err(|e| match e {
                 ServerError::Status { status: 410, .. } => refuse(text::TIME_UP),
                 ServerError::Status { status: 409, .. } => refuse(text::ELSEWHERE),
                 ServerError::Status {
@@ -246,8 +265,13 @@ pub fn prepare(
                 } else {
                     &message
                 })),
+                // No answer, or one that could not be read: the part may be stored already.
                 e => Stop {
-                    text: format!("{} Nothing was started.", text::server_unreachable(&e)),
+                    text: format!(
+                        "{} Nothing was started. {}",
+                        text::server_unreachable(&e),
+                        text::CONTINUE_AGAIN
+                    ),
                     code: 3,
                 },
             })?;
@@ -256,6 +280,10 @@ pub fn prepare(
                     text: text::bad_answer(),
                     code: 3,
                 });
+            }
+            // No time left: a part handed back again after the run's end.
+            if got.seconds_left == 0 {
+                return Err(refuse(text::TIME_UP));
             }
             got.notes.print(out);
             let ns = got.seconds_left.saturating_mul(1_000_000_000);
@@ -268,7 +296,6 @@ pub fn prepare(
             None,
         ),
     };
-    let mut next: ServerJson = sj.clone();
     next.entries.push(EntryFacts {
         id: entry.clone(),
         harness_version: plan.harness_version.clone(),
@@ -278,11 +305,7 @@ pub fn prepare(
         segment: Some(segment),
     });
     let bytes = serde_json::to_vec(&next).unwrap_or_default();
-    let path = server_json(&found.run_dir);
-    approve::put(&path, &bytes).map_err(|_| Stop {
-        text: text::not_written(&path),
-        code: 3,
-    })?;
+    approve::put(&path, &bytes).map_err(not_written)?;
 
     // Steps 7 to 9 of `start`: the sleep lock, the skill and the launch block.
     let new_dir = entry_dir(home, &found.run, &entry);

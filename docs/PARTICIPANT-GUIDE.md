@@ -389,7 +389,8 @@ the run. It needs no new approval, keeps the same deadline, and is a new part of
 the last part died with the computer, it closes that part first and says so. It refuses, changing
 nothing, if the last part is still recording, if the agent from the last part still runs, if the
 time is up, if the run was continued somewhere else, or if `--connector` or `--hosts` differs from
-what the first part used. If the earlier parts wrote model requests or session files, it resumes the
+what the first part used. If it fails on the network, run it again: it picks up the same part.
+If the earlier parts wrote model requests or session files, it resumes the
 harness's last conversation; if that fails at once it opens a new one. Once an earlier part wrote
 a model request, type only "keep going", as goalcup says, even in a new conversation: do not paste
 the first message or the push lines again ([RULES](RULES.md#one-prompt-then-only-keep-going)). If

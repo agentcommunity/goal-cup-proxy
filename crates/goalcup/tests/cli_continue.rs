@@ -92,6 +92,13 @@ impl World {
         std::fs::read(self.run_dir().join("server.json")).unwrap()
     }
 
+    /// The ids of the run's parts, as `server.json` lists them.
+    fn ids(&self) -> Vec<Value> {
+        let sj: Value = serde_json::from_slice(&self.server_json()).unwrap();
+        let parts = sj["entries"].as_array().unwrap().iter();
+        parts.map(|p| p["id"].clone()).collect()
+    }
+
     fn folders(&self) -> usize {
         std::fs::read_dir(self.run_dir())
             .unwrap()
@@ -349,11 +356,131 @@ fn a_run_whose_time_is_up_is_not_continued() {
     );
     let mut w = World::new(Some(worker.url()));
     w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
-    let before = w.server_json();
+    let before = w.ids();
     let stop = w.prepare().err().expect("refused");
     assert_eq!(stop.code, 1);
-    assert_eq!(w.server_json(), before);
+    assert_eq!(w.ids(), before);
     assert_eq!(w.folders(), 1);
+}
+
+/// Runs the real `goalcup continue` in `w` against `worker`, which stores the part and drops the
+/// reply, and presses Ctrl-C during the retries: the reply is lost.
+fn lose_the_reply(w: &World, worker: &FakeWorker) {
+    use std::process::{Command, Stdio};
+    let lost = Inject {
+        drop_after_commit: true,
+        ..Inject::default()
+    };
+    worker.inject(Route::Continue, lost);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_goalcup"))
+        .args(["continue", "--connector"])
+        .arg(&w.connector)
+        .current_dir(&w.project)
+        .env("GOALCUP_HOME", w.gc())
+        .env("HOME", w.t.home())
+        .env("XDG_CONFIG_HOME", w.t.home())
+        .envs(common::home::OFF_RUN.map(|k| (k, ""))) // empty: no proxy, not inside a run
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let held = worker.entries().len();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while worker.entries().len() == held {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut err = String::new();
+            std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
+            panic!("continue ended before its call ({status}): {err}");
+        }
+        assert!(std::time::Instant::now() < until, "no continue call came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // SAFETY: a signal to the child this test started and has not reaped.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
+    assert!(!child.wait().unwrap().success());
+}
+
+#[test]
+fn a_lost_continue_reply_is_the_same_part_at_the_next_continue() {
+    let worker = FakeWorker::start();
+    let mut w = World::new(Some(worker.url()));
+    w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
+    lose_the_reply(&w, &worker);
+    assert_eq!(w.folders(), 1);
+    let ready = w.prepare().unwrap_or_else(|s| panic!("{}", s.text));
+    assert_eq!(
+        (ready.facts.entry.as_str(), ready.facts.segment),
+        (&*e(2), 1)
+    );
+    // One part on this computer and on the server, and one launch.
+    assert_eq!(w.ids(), [json!(e(1)), json!(e(2))]);
+    assert_eq!(worker.entries(), w.ids());
+    assert_eq!(w.folders(), 2);
+}
+
+/// A copy of the run folder taken before the run went on elsewhere asks with its own id.
+#[test]
+fn a_copied_run_folder_that_sends_a_different_id_still_gets_409() {
+    let worker = FakeWorker::start();
+    let mut w = World::new(Some(worker.url()));
+    w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
+    let copy = w.server_json();
+    drop(w.prepare().unwrap_or_else(|s| panic!("{}", s.text)));
+    std::fs::write(w.run_dir().join("server.json"), &copy).unwrap();
+    let stop = w.prepare().err().expect("refused");
+    assert_eq!((stop.code, stop.text.as_str()), (1, text::ELSEWHERE));
+    assert_eq!(worker.entries().len(), 2);
+}
+
+#[test]
+fn a_replay_with_no_time_left_launches_nothing() {
+    let worker = FakeWorker::start();
+    let mut w = World::new(Some(worker.url()));
+    w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
+    lose_the_reply(&w, &worker);
+    worker.set_stop(true);
+    let before = w.ids();
+    let stop = w.prepare().err().expect("refused");
+    assert_eq!((stop.code, stop.text.as_str()), (1, text::TIME_UP));
+    assert_eq!((w.ids(), w.folders()), (before, 1));
+}
+
+/// The participant is told before the wait that the server is being asked, and, when no answer
+/// came, to run continue again; a refusal from the server does not say so.
+#[test]
+fn a_continue_says_it_asks_and_to_ask_again_when_no_answer_came() {
+    let ask = |answer: (u16, Value)| {
+        let worker = FakeWorker::start();
+        let answer = Some(answer);
+        worker.inject(
+            Route::Continue,
+            Inject {
+                answer,
+                ..Inject::default()
+            },
+        );
+        let mut w = World::new(Some(worker.url()));
+        w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
+        let a = Args {
+            run: None,
+            connector: Some(&w.connector),
+            hosts: None,
+        };
+        let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
+        let mut out = Vec::new();
+        let stop = prepare(&a, &w.gc(), &w.project, &vars, &mut out)
+            .err()
+            .expect("stopped");
+        (stop, String::from_utf8(out).unwrap())
+    };
+    // A success this goalcup cannot read: the part may be stored, and its reply is lost.
+    let (stop, out) = ask((201, json!({"run_id": RUN_ID})));
+    assert!(out.contains(text::ASKING_SERVER), "{out}");
+    assert_eq!(stop.code, 3);
+    assert!(stop.text.contains(text::CONTINUE_AGAIN), "{}", stop.text);
+    let (stop, _) = ask((409, json!({"error": "conflict"})));
+    assert!(!stop.text.contains(text::CONTINUE_AGAIN), "{}", stop.text);
 }
 
 /// What `continue` prints for a run of `mode` naming `repo` whose start was stopped with Ctrl-C

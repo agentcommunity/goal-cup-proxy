@@ -1374,6 +1374,10 @@ pub fn upload_outcome(out: &Outcome, entry: &str, run: &str) -> String {
 pub const NOT_STARTED_HERE: &str = "this run was not started on this computer (or its saved \
     approval is gone), so it cannot be continued here.";
 pub const STILL_RECORDING: &str = "This part is still recording. To end it, run: goalcup seal";
+/// Said before the continue call, which may wait out an outage for up to 15 minutes.
+pub const ASKING_SERVER: &str = "Asking the server…";
+/// After a continue whose server could not be reached or whose answer was lost.
+pub const CONTINUE_AGAIN: &str = "Run goalcup continue again.";
 pub const TIME_UP: &str = "The run's time is up, so it cannot be continued. Nothing was started.";
 pub const ELSEWHERE: &str = "The server says the last part of this run is not the one on this \
     computer, so the run was continued somewhere else. Nothing was started.";

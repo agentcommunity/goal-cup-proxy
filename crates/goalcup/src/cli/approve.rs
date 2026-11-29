@@ -219,6 +219,7 @@ fn server_record(
             hosts: Some(ask.hosts.clone()),
             segment: Some(0),
         }],
+        last_continue: None,
     }
 }
 
