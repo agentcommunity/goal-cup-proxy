@@ -346,20 +346,21 @@ class Walk(unittest.TestCase):
         self.calls.append(list(argv))
         if argv[2] in self.hang:
             raise subprocess.TimeoutExpired(argv, timeout)
-        if argv[2] == "get":  # the box half's tar: meta-box.json only, as a run with no build leaves it
+        if argv[2] == "get":  # the box half's tar: meta-box.json only
             with tempfile.TemporaryDirectory() as d, tarfile.open(argv[-1], "w") as t:
                 with open(os.path.join(d, "meta-box.json"), "w") as f:
                     f.write("{}")
                 t.add(os.path.join(d, "meta-box.json"), "meta-box.json")
-        if argv[2] == "exec":  # pad-run answers by step, as the fake box is told; by default as with no build
+        if argv[2] == "exec":  # pad-run answers by step, as the fake box is told; by default ok
             with open(argv[argv.index("--script") + 1]) as f:
                 step = f.read().split()[-1]
-            out = "PADSTEP " + json.dumps(self.answers.get(step, {"result": "skip", "saw": "no goalcup build"}))
+            out = "PADSTEP " + json.dumps(self.answers.get(step, {"result": "ok", "saw": ""}))
         return subprocess.CompletedProcess(argv, 0, out if argv[2] == "exec" else "", "")
 
     def walk(self, hang=(), answers=None, extra_env=None, **settings):
         self.calls, self.hang, self.real_call, self.answers = [], hang, pad.call, answers or {}
-        env = {"CLAUDE_API_KEY": SENTINEL, "AI_GATEWAY_API_KEY": SENTINEL + "gw", **(extra_env or {})}
+        # an ok start asks for the approval: blank here, so a walk never sends a real one
+        env = {"CLAUDE_API_KEY": SENTINEL, "AI_GATEWAY_API_KEY": SENTINEL + "gw", **dict.fromkeys(pad.APPROVAL, ""), **(extra_env or {})}
         with tempfile.TemporaryDirectory() as out, mock.patch.dict(os.environ, env), \
                 mock.patch.object(pad, "call", self.fake_call):
             s = pad.load_settings(dict(BASE, **settings), PADCFG)
@@ -1534,7 +1535,7 @@ class Matrix(unittest.TestCase):
 
 
 class HerePath(unittest.TestCase):
-    """here_path: a here run's harness is the build in these folders, first on PATH for pad-run and the launch."""
+    """here_path: a here run's harness is the build in these folders, first on PATH (in pad-run's shells, after the pad's build)."""
 
     def test_accepts_existing_dirs(self):
         d = self.enterContext(tempfile.TemporaryDirectory())
@@ -1560,14 +1561,6 @@ class HerePath(unittest.TestCase):
             r.box_dir = out
             r.box("setup", 10)
         self.assertEqual(seen[0]["PATH"], d + os.pathsep + "/usr/bin:/bin")
-        with tempfile.TemporaryDirectory() as run:  # pad-run: before ~/bin and ~/.local/bin, and in the launch shell
-            with open(os.path.join(run, "settings.json"), "w") as f:
-                json.dump({"here_path": [d], "harness": {}, "server": "off"}, f)
-            with open(os.path.join(run, "state.json"), "w") as f:
-                f.write("{}")
-            pr = padrun.Run(run, "start")
-            self.assertEqual(pr.gc_env(True)["PATH"].split(os.pathsep)[0], d)
-            self.assertEqual(pr.gc_env()["PATH"].split(os.pathsep)[0], d)
 
 
 def executables(folder, *names):
@@ -1593,6 +1586,18 @@ class OwnBuild(unittest.TestCase):
             executables(build, "goalcup")
             with mock.patch.dict(os.environ, {"PAD_BIN": build}):  # here: the build pad names
                 self.assertEqual([padrun.tool(n) for n in ("goalcup", "goalcup-verify")], [os.path.join(build, "goalcup"), None])
+
+    def test_build_comes_first_on_the_shell_path(self):  # exec scripts and the harness call a bare goalcup on it
+        build, d = (self.enterContext(tempfile.TemporaryDirectory()) for _ in range(2))
+        for here_path in ([], [d]):  # here: then the terminal's own PATH, where setup found the harness version
+            with tempfile.TemporaryDirectory() as run, mock.patch.dict(os.environ, {"PAD_BIN": build, "PATH": "/usr/bin:/bin"}):
+                with open(os.path.join(run, "settings.json"), "w") as f:
+                    json.dump({"here_path": here_path, "harness": {}, "server": "off"}, f)
+                with open(os.path.join(run, "state.json"), "w") as f:
+                    f.write("{}")
+                pr = padrun.Run(run, "start")
+                for clean in (True, False):  # the exec and pre scripts' shell; the launch shell's exports
+                    self.assertEqual(pr.gc_env(clean).get("PATH"), os.pathsep.join([build] + here_path + ["/usr/bin:/bin"]))
 
     def test_missing_binary_stops_before_launch(self):
         d = self.enterContext(tempfile.TemporaryDirectory())

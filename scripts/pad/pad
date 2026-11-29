@@ -54,7 +54,6 @@ FETCH = ("DATABASE_URL", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN")  # fet
 UA = "goalcup-pad"  # sent on every HTTP call the pad makes; Python's default is blocked at the edge (error 1010)
 NEVER_IN_BOX = ("GH_TOKEN", *APPROVAL, *FETCH)
 KEY_VAR = re.compile(r"[A-Z0-9_]+_API_KEY")  # put-env copies model and gateway keys only
-NO_BUILD = "no goalcup build"
 NEEDS_LATER = "comes in a later slice"
 
 MODES = {"micro": {"server": "off", "prompt": "micro", "minutes": 3, "calls": 2},  # section 1a: defaults, wait-calls
@@ -67,7 +66,8 @@ KEYS = {"harness", "key", "case", "mode", "server", "prompt", "minutes", "steps"
         "cap_usd", "box_extra_minutes", "box_vcpus", "goalcup_home", "model_host", "pre_keys", "staging_url",
         "versions", "here_path"}
 OVERRIDES = ("cap_usd", "box_extra_minutes", "box_vcpus")  # a row may replace these pad.toml values for itself
-# Every key a harness file (harnesses/<id>.toml) may hold: what pad, pad-run, image and table read. Any other is refused.
+# Every key a harness file (harnesses/<id>.toml) may hold: what pad, pad-run, image and table read, and check.py through
+# meta.json. Any other is refused.
 SHARED_KEYS = {"key_route", "login", "key_file", "key_line", "key_env", "pre_keys"}  # top level, or a case section's own
 CASE_KEYS = SHARED_KEYS | {"model", "files", "env", "pad_only"}  # [direct] and [gateway]
 HARNESS_KEYS = SHARED_KEYS | {
@@ -608,11 +608,11 @@ class Run:
         self.s, self.case, self.pad, self.harness = s, case, pad, harness
         # tried: set before create, from then on cleanup removes the box by its name. create_late: create
         # hit its limit, the box may still appear after cleanup. meta: meta-box.json; row: check.py's result.
-        self.tried = self.create_late = self.no_build = self.setup_failed = False
+        self.tried = self.create_late = self.setup_failed = False
         self.name, self.lines, self.meta, self.row = "pad-" + secrets.token_hex(3), [], {}, None
         self.stray = []  # index boxes whose rm did not go
         self.fetched, self.kept = set(), {}  # entries whose server copy is here; entries rec/ was tried for: True, or why not
-        self.build, self.pad_commit = None, head_commit(REPO)  # the build folder step_setup used; the pad's own commit
+        self.build, self.pad_commit = build_dir(s, pad), head_commit(REPO)  # the pad's build (here PAD_BIN, a box's ~/bin); its commit
         self.tmp = tempfile.mkdtemp(prefix="pad-")  # box scripts; never in the run folder
         self.box_dir = None  # pad-run's run folder: here, or staged and pushed to the box's ~/run
         self.t0, self.out_root, self.over_cap, self.spender = time.time(), out_root, False, None
@@ -701,7 +701,6 @@ class Run:
         s, deadline = self.s, time.time() + limit
         left = lambda: max(1, deadline - time.time())  # noqa: E731
         names = self.key_names()
-        self.build = build_dir(s, self.pad)  # here pad-run's PAD_BIN; a box gets it in ~/bin
         stage = self.box_dir = tempfile.mkdtemp(prefix="pad-run-", dir=None if s["where"] == "here" else self.tmp)
         if s["where"] == "here":  # pad-run works on 0600 copies in the run folder; ~/.pad-keys stays whole
             for name in names + ["push"] * os.path.lexists(os.path.expanduser("~/.pad-keys/push")):
@@ -759,8 +758,7 @@ class Run:
                 if var not in os.environ or self.sbx("put-env", self.name, "~/run/keys/" + name, "--env", var, limit=left()).returncode:
                     raise Refused("key %s: %s is not set, or not copied" % (name, var))
         result, saw, _ = self.box("setup", left())
-        self.no_build = result == "skip" and saw.endswith(NO_BUILD)
-        if result != "ok" and not self.no_build:
+        if result != "ok":
             raise Refused(saw)
         return "ok", saw
 
@@ -787,7 +785,7 @@ class Run:
                 time.sleep(EXEC_RETRY_WAIT)
         else:
             r = call(argv or [sys.executable, os.path.join(HERE, "pad-run"), self.box_dir] + step.split(), timeout=limit,
-                     env=dict(env_without(), **({"PAD_BIN": self.build} if self.build else {}),  # here_path: the harness build to run
+                     env=dict(env_without(), PAD_BIN=self.build,  # here_path: the harness build to run
                               **({"PATH": os.pathsep.join(self.s["here_path"] + [os.environ.get("PATH", "")])} if self.s.get("here_path") else {})))  # here is the box, and check.py needs no organizer secret either
         got = [ln[len(tag) + 1:] for ln in (r.stdout or "").splitlines() if ln.startswith(tag + " ")]
         d = json.loads(got[-1]) if got else {"result": "error", "saw": said("%s: no %s line" % (step, tag), r)}
@@ -816,8 +814,6 @@ class Run:
         return "PADSTEP " + json.dumps({"result": "error", "saw": "sbx exec response lost; the step began and no result could be read"})
 
     def step_box(self, step, limit):
-        if self.no_build:
-            return "skip", NO_BUILD
         if step == "start" and not self.spender:  # ledger T6: the cap holds from the moment the prompt may be typed,
             # whatever start returns or raises; pad-run's spend answers skip "not started" until the paste
             self.spender = threading.Thread(target=self.spend, daemon=True)
@@ -1031,7 +1027,7 @@ class Run:
                            case=self.case, mode=s["mode"], prompt=s["prompt"], variant=self.variant(), where=s["where"],
                            server=s["server"], keep=s["keep"], minutes=s["minutes"],
                            started=at, push="not tested", pad_trusted_at=None, pad_commit=self.pad_commit,
-                           goalcup=goalcup_id(REPO, build_commit(self.build)) if self.build else None,
+                           goalcup=goalcup_id(REPO, build_commit(self.build)),
                            os=os_id(s["where"]), steps=[list(ln) for ln in self.lines],
                            hosts_sha256=self.hosts_sha, model_host=self.harness.get("model_host"),
                            pinned_model=pinned_model(self.harness, self.case),
