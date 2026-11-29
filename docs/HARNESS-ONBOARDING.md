@@ -12,9 +12,9 @@ An agent loop you wrote yourself needs no connector: see [its page](harnesses/ho
 ## Check first
 
 Before you write a connector, read the harness's facts sheet in [harnesses](harnesses/README.md).
-It says what the harness signs in with and what goalcup cannot record or stop. A harness that keeps
-its provider key only in an environment variable, or that has no way to make its model calls go
-through the recording proxy, is the usual blocker.
+It says what the harness signs in with and what goalcup cannot record or stop. The usual blocker is
+a harness with no way to make its model calls go through the recording proxy. A provider key the
+harness reads only from an environment variable is fine, when the interactive harness accepts it.
 
 ## Do I need a core change?
 

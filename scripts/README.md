@@ -1,9 +1,8 @@
 # Scripts
 
 What is here, who runs it, and whether the gate or CI runs it. "The gate" is
-`sh scripts/gate.sh fast|full` ([README](../README.md#the-gate)). CI is `.github/workflows/ci.yml`:
-one job, `check`, that runs `sh scripts/gate.sh fast` on every pull request into `main` and every
-push to `main`. "Release CI" is `.github/workflows/release.yml`, which runs
+`sh scripts/gate.sh fast|full`, and CI is `.github/workflows/ci.yml`: what each runs is in
+[README](../README.md#the-gate). "Release CI" is `.github/workflows/release.yml`, which runs
 on a tag. "By hand" means nothing runs it for you. The header of each script has its options.
 
 | Script | What it does | Who | Run by |
