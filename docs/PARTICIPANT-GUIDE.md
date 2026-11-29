@@ -105,7 +105,7 @@ part. The three tiers:
   gap, no missed model request, every subagent recorded, no secret found, the server's copy whole,
   usage readable, and the counts on screen true.
 - **Not verified.** `goalcup` records what reaches it, the same way, but the pad has not passed on
-  this harness, or on your version or system, yet. Recording does not depend on it. The list says why (for example, no key). `goalcup status` tells you if model
+  this harness, or on your version or system, yet. Recording does not depend on it. [The pad results](../scripts/pad/rows/PAD-RESULTS.md) say why (for example, no key). `goalcup status` tells you if model
   requests seem to be missing.
 - **Not supported.** The harness ignores the proxy or refuses its certificate. Its session files are
   recorded and, if it refused the certificate, the connection as a tunnel; its model requests are not.
