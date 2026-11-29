@@ -17,7 +17,8 @@ version = ""
 # Prints that version; it must print this file's version and no other.
 version_cmd = ""
 # Installs exactly that version as a non-root user, e.g. "npm i -g <package>@<version>"
-# (one line; single quotes around the value when it holds double quotes).
+# (one line; single quotes around the value when it holds double quotes). The pad image (scripts/pad/image) is
+# Amazon Linux 2023 with Node 22 and npm, python3.11, git, curl, tar and xz, ~/.local/bin on PATH; no uv or pipx.
 install = ""
 # Which pad key the harness takes: claude, openai, deepseek or gemini; "signin" for a harness that only signs in
 # (the skill's recipe, step 4).
@@ -59,7 +60,10 @@ keep_going = true
 
 # The case a participant runs: the vendor's own host.
 [direct]
-# The main model the config pins, for the spend check; leave out if the harness picks its own.
+# The main model the config pins, by the provider's name for it (a "provider/" prefix is ignored); the config file
+# names it in the harness's own syntax. A recorded model other than this one is a warning line, not a verdict. The
+# spend check prices each recorded model by its [rates] line in pad.toml, one with no line at its key's highest
+# rate. Leave out if the harness picks its own.
 model = ""
 # Provider and model config copied into the isolated home: { "<path in home>" = "direct/<id>-config.<ext>" }.
 files = { }

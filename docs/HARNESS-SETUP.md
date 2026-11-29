@@ -15,7 +15,9 @@ A harness runs in `$GOALCUP_HOME/homes/<id>`, `<id>` the connector id, never in
 a home's lock (`<home>.goalcup.lock`); a second start on the same home is refused.
 
 Where a connector's `home` sets `HOME` (Amp), goalcup writes `$HOME/.profile` putting the handed `PATH` back
-after a login shell resets it.
+after a login shell resets it. The agent's git then finds no global config of the participant's (unless they
+exported `GIT_CONFIG_GLOBAL`), so no `user.name` or `user.email`: in a real run the push block has the agent set
+them in the repository; in a practice run the agent sets its own.
 
 ## `goalcup setup`
 

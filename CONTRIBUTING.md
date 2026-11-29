@@ -84,8 +84,10 @@ A connector is trusted data compiled into every build, so a code owner reads eac
   keys, tokens or a search index;
 - every host added to `connectors/model-hosts.toml` has a vendor doc link, and is a model host,
   not a registry or an unrelated service;
-- the contributor's pad row is attached, from a run of any installed version (the pad records it),
-  and meets the skill's bar; a maintainer's staging rerun sets the tier;
+- the contributor's pad row, from a run of any installed version (the pad records it), meets the
+  skill's bar; or the PR says "no row" (no pad key), and the connector can merge as `not verified`
+  ([the checklist](skills/adding-a-capture-harness/SKILL.md#the-checklist)); a maintainer's pad
+  run on staging sets the tier;
 - the PR holds no `.rs` file and no real trace.
 
 ## Maintainer-owned files
