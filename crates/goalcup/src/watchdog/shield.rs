@@ -3,11 +3,9 @@
 //!
 //! The harness runs in the watchdog's own process group, so every signal the terminal sends that
 //! group (Ctrl-C, Ctrl-\, Ctrl-Z, a closed window) reaches the watchdog too. While a [`Shield`] is
-//! held those four are caught by a handler that only notes a hangup. Caught, never ignored: a
+//! held those four are caught by a handler that does nothing. Caught, never ignored: a
 //! `SIG_IGN` disposition survives `exec`, a caught one is reset to the default. Only `SIGTTOU` is
 //! ignored, and only after the harness was forked.
-
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The signals a terminal sends its foreground group, which a [`Shield`] catches.
 pub const CAUGHT: [libc::c_int; 4] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP, libc::SIGHUP];
@@ -15,21 +13,8 @@ pub const CAUGHT: [libc::c_int; 4] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP
 /// What [`Shield::harness_exited`] gives back: the keys the participant types.
 pub const GIVEN_BACK: [libc::c_int; 3] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
 
-/// Set by the handler on `SIGHUP`, and never cleared: a terminal that hung up is gone.
-static HANGUP: AtomicBool = AtomicBool::new(false);
-
-/// The handler: one atomic store, which is all a signal handler may do.
-extern "C" fn absorb(signum: libc::c_int) {
-    if signum == libc::SIGHUP {
-        HANGUP.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Whether a `SIGHUP` reached this process while a [`Shield`] held it: the terminal is no longer
-/// there to print on.
-pub fn hangup_seen() -> bool {
-    HANGUP.load(Ordering::SeqCst)
-}
+/// The handler: it does nothing, so the signal neither ends nor stops the watchdog.
+extern "C" fn absorb(_: libc::c_int) {}
 
 /// The terminal's signals caught (and `SIGTTOU` ignored), each restored to what it was before
 /// when it is given back ([`Shield::harness_exited`]) or when the shield drops.
@@ -52,7 +37,7 @@ impl Shield {
         {
             // SAFETY: both structs are zeroed locals, so every field this platform has is a
             // defined value; `sigaction` reads the first and writes the second. The handler
-            // stores into a static atomic and nothing else.
+            // does nothing.
             unsafe {
                 let mut new: libc::sigaction = std::mem::zeroed();
                 new.sa_sigaction = action;
