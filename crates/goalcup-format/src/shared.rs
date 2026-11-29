@@ -1,5 +1,5 @@
 //! The rules the recorder and the verifier share, so the two cannot drift: the masker's left
-//! guard (PRD-05 section 4) and the host pattern match of the host list.
+//! guard (PRD-05 section 4), the host pattern match of the host list and goalcup's own server.
 
 /// How many bytes before a match the left guard reads.
 pub const GUARD_BYTES: usize = 24;
@@ -71,4 +71,14 @@ pub fn host_matches(pattern: &str, name: &str) -> bool {
             }
             None => p == n,
         })
+}
+
+/// goalcup's own server; it and its subdomains are never decrypted, whatever a list says.
+const OWN_SERVER: &str = "agentcommunity.org";
+
+/// goalcup's own server or a subdomain, or any name holding `goalcup` (PRD-17 N5). `name` is
+/// lowercase.
+pub fn own_server(name: &str) -> bool {
+    let sub = |before: &str| before.is_empty() || before.ends_with('.');
+    name.contains("goalcup") || name.strip_suffix(OWN_SERVER).is_some_and(sub)
 }

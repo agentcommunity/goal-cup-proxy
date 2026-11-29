@@ -10,9 +10,6 @@ use sha2::{Digest, Sha256};
 use super::ConnectorError;
 use super::schema::from_toml;
 
-/// goalcup's own server; it and its subdomains are never decrypted, whatever a list says.
-const OWN_SERVER: &str = "agentcommunity.org";
-
 /// Where a host entry came from: the shared file (built in, or `--hosts`), `record-hosts.txt`
 /// (`goalcup setup --record-host`), or a harness config file or named variable (a hint).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,12 +230,7 @@ fn add(list: &mut Vec<Host>, pinned: &[String], mut host: Host) {
 }
 
 pub(crate) use goalcup_format::shared::host_matches as matches;
-
-/// goalcup's own server or a subdomain, or any name holding `goalcup` (PRD-17 N5).
-fn own_server(name: &str) -> bool {
-    let sub = |before: &str| before.is_empty() || before.ends_with('.');
-    name.contains("goalcup") || name.strip_suffix(OWN_SERVER).is_some_and(sub)
-}
+use goalcup_format::shared::own_server;
 
 /// Whether every address of a name is loopback or unspecified after `to_canonical` (N2, N6).
 pub fn resolves_only_here(addrs: &[IpAddr]) -> bool {
