@@ -54,9 +54,10 @@ pub(super) struct Native {
     files: BTreeMap<(String, u64), File>,
     /// Codex and Qwen Code calls, each whole in one line.
     calls: Vec<CallRow>,
-    /// Kimi Code calls, and the parent thread each `subagent.spawned` gives a child thread.
+    /// Kimi Code calls, and the parent thread and time each `subagent.spawned` gives a child
+    /// thread.
     kimi: Vec<CallRow>,
-    spawns: BTreeMap<String, String>,
+    spawns: BTreeMap<String, (String, Option<u64>)>,
     /// Claude Code calls by `message.id`.
     msgs: BTreeMap<String, Msg>,
     /// Gemini CLI calls by message `id`, the last copy kept (each message is written twice).
@@ -90,7 +91,7 @@ struct Meta {
 
 /// One generation of a session file: next expected offset, partial line (with the boot of its
 /// first byte), and for Codex the `session_meta`, the latest `turn_context` model and effort, the
-/// largest running total, the threads it spawned and the lines it skipped.
+/// largest running total, the threads it spawned (with the spawn's time) and the lines it skipped.
 #[derive(Default)]
 struct File {
     codex: bool,
@@ -110,7 +111,7 @@ struct File {
     meta: Option<Meta>,
     turn: (Option<String>, Option<String>),
     top: Option<u64>,
-    spawned: Vec<String>,
+    spawned: Vec<(String, Option<u64>)>,
     repeats: u64,
     copied: u64,
 }
@@ -296,7 +297,10 @@ impl Native {
                 None if f.kimi => {
                     let (id, parent, depth) = kimi_thread(&path);
                     // A spawn record's parent agent wins; past `main`, the depth is unknown.
-                    let spawn = id.as_ref().and_then(|i| self.spawns.get(i)).cloned();
+                    let spawn = id
+                        .as_ref()
+                        .and_then(|i| self.spawns.get(i))
+                        .map(|s| s.0.clone());
                     let depth = match &spawn {
                         Some(p) if Some(p) != parent.as_ref() => p.ends_with("/main").then_some(1),
                         _ => depth,
@@ -332,7 +336,11 @@ impl Native {
             if let Some(p) = &parent {
                 kids.entry(p.clone()).or_default().insert(id.clone());
             }
-            kids.entry(id.clone()).or_default().extend(f.spawned);
+            // A spawn before the entry is an earlier entry's: its child is named by its own file.
+            let new = f.spawned.into_iter().filter(|(_, at)| !ctx.before(*at));
+            kids.entry(id.clone())
+                .or_default()
+                .extend(new.map(|(c, _)| c));
             let t = threads.entry(id.clone()).or_insert_with(|| named(&id));
             t.reason = None;
             (t.parent, t.depth) = (t.parent.take().or(parent.clone()), t.depth.or(depth));
@@ -340,9 +348,12 @@ impl Native {
             // Keyed by path: after a source_changed generation, older rows take the newest one's.
             owner.insert(path, (id, parent));
         }
-        // A Kimi Code child a spawn names, with or without a file of its own.
-        for (c, p) in &self.spawns {
-            kids.entry(p.clone()).or_default().insert(c.clone());
+        // A Kimi Code child a spawn of this entry names, with or without a file of its own. An
+        // earlier entry's spawn still gives a child's parent above, but names no child.
+        for (c, (p, at)) in &self.spawns {
+            if !ctx.before(*at) {
+                kids.entry(p.clone()).or_default().insert(c.clone());
+            }
         }
         for (id, (session, label)) in self.agents {
             let t = threads.entry(id.clone()).or_insert_with(|| named(&id));
@@ -516,7 +527,7 @@ impl File {
                 if item["type"] == "CollabAgentToolCall" && item["tool"] == "spawn_agent" {
                     let ids = item["receiver_thread_ids"].as_array().into_iter().flatten();
                     self.spawned
-                        .extend(ids.filter_map(|i| hints::id(i.as_str()?)));
+                        .extend(ids.filter_map(|i| Some((hints::id(i.as_str()?)?, at))));
                 }
             }
             _ => {}
@@ -590,10 +601,11 @@ fn qwen(v: &Value, row: impl FnOnce() -> CallRow) -> Option<CallRow> {
 /// `path`. An `llm.request` keeps its time for the `usage.record` after it, which is one call
 /// that starts at the request and ends at the record (the wire join pairs by the end); a line
 /// another agent's id names is not this file's. A `subagent.spawned` gives the child's
-/// parent agent (`parentAgentId`, else this file's agent). Ids, model, times and numbers only.
+/// parent agent (`parentAgentId`, else this file's agent) and its time. Ids, model, times and
+/// numbers only.
 fn kimi(
     asked: &mut Option<u64>,
-    spawns: &mut BTreeMap<String, String>,
+    spawns: &mut BTreeMap<String, (String, Option<u64>)>,
     path: &str,
     v: &Value,
     row: impl FnOnce() -> CallRow,
@@ -623,7 +635,7 @@ fn kimi(
         "subagent.spawned" => {
             let at = |a: &str| hints::id(&format!("{sid}/{a}"));
             let by = id_at(v, "/parentAgentId").unwrap_or_else(|| name.to_string());
-            spawns.insert(at(&id_at(v, "/subagentId")?)?, at(&by)?);
+            spawns.insert(at(&id_at(v, "/subagentId")?)?, (at(&by)?, time));
         }
         _ => {}
     }

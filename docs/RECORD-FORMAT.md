@@ -583,7 +583,9 @@ an open frame is no error.
 | `tokens` | `merged`, `native` and `wire` (each the five token keys), `native_partial` (a thread is `resumed`, so its `native_tokens` are left out of `native`), `calls_without_usage` and `calls_without_usage_by_status` |
 
 A call counts once: a native record with a wire twin is not counted again, and `usage_from` (`wire`
-or `native`) says which leg gave its numbers. Each `calls.jsonl` line has the keys `k` (`call`,
+or `native`) says which leg gave its numbers. A native record timed before the entry's first PART
+is an earlier entry's, since a `continue` reads each session file again from its start: it is no
+row here, and a spawn line timed so names no child. Each `calls.jsonl` line has the keys `k` (`call`,
 `warmup`, `interrupt` or `other`, a POST to a listed host), `leg` (`wire` or `native`), `entry`,
 `boot`, `sid`, `msg` (WebSocket message number), `t0` and `t1` (wall times), `host`, `host_kind`
 (`provider`, `gateway`, `vendor` or `other`), `shape` (`responses`, `anthropic`, `chat` or `gemini`,
