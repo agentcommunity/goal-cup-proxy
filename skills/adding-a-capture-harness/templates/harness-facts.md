@@ -5,19 +5,15 @@ Public disclosure: <yes / partly — say what is withheld>
 Status: <shipped connector | core ready, connector pending | facts only>
 
 <!-- Delete this comment when you fill the sheet. Worked example: docs/harnesses/codex-cli.md.
-Status, pick one:
-- shipped connector: connectors/<id>.toml is on main, or is added by the same PR as this sheet.
-- core ready, connector pending: no closed rule of docs/CONNECTOR-SCHEMA.md#load-checks needs a core change, but no connector yet.
-- facts only: a core change is needed first, or a key fact is unknown; the sheet is the whole
-  contribution for now.
-Section 8 lives only in this sheet: the PR description links the sheet, it does not repeat it.
-Rules: docs/harnesses/README.md. -->
+Status: one of the three in docs/harnesses/README.md#how-to-write-one, which holds the rules.
+Section 8 lives only in this sheet: the PR description links the sheet, it does not repeat it. -->
 
 ## 1. Run one prompt, in chat mode first
 Chat mode is the only mode: the command that opens the harness's chat in a terminal (no
 argument is best), how the participant types the prompt, how to quit, and the flag that reopens
 the most recent session. A harness with no chat mode in a terminal cannot be captured: say so here
-and set `Status: facts only`.
+and set `Status: facts only`. One that answers once and waits fits: after the prompt the participant
+may type "keep going" (docs/RULES.md).
 
 ## 2. Install and record a version
 How to install a given version; where the binary lands; how to print the version.
@@ -37,9 +33,9 @@ where the id first appears (stdout init event, stderr line, file name, preassign
 
 ## 5. Auth
 Subscription login vs API key; env var names; where credentials are stored per OS; any file derived
-from the key (fingerprints, owner files). Chat mode passes no key: say how the sign-in is kept in
-the harness's own config home (a login command, or the macOS Keychain). A key read only from an
-environment variable does not fit chat mode. Say yes or no: does the harness have a variable that
+from the key (fingerprints, owner files). Say how the key reaches the harness: a login or a key
+file in its config home, or an environment variable the participant exports; all three fit
+(docs/HARNESS-ONBOARDING.md#check-first). Say yes or no: does the harness have a variable that
 moves its config and login (like `CODEX_HOME`)? Yes: the connector shares that config home. No:
 the connector's `home` map points `HOME` into the isolated home so the sign-in lasts.
 
@@ -54,7 +50,8 @@ whether a switch inside a session (a `/model` command) rewrites it. That is
 the connector's `host_hints` row, and no provider list is needed. Only for a harness that can
 reach one fixed service: its host, and whether `connectors/model-hosts.toml` lists it. Say yes or no: does it honour `HTTPS_PROXY` on its own? goalcup always sets
 `NODE_USE_ENV_PROXY=1` for Node; any other switch a harness needs goes in the connector's `env`. Without a
-working proxy path the run records no model traffic. Telemetry and update hosts; SSE / WebSocket? Any base-URL override variables (Goal
+working proxy path the run records no model traffic. Telemetry and update hosts, and the switch that
+turns the update check off ("none" is a fact too); SSE / WebSocket? Any base-URL override variables (Goal
 Cup never sets them).
 
 ## 7. Process model
@@ -71,17 +68,10 @@ lives in, and the values that mean so (source or measurement). It becomes
 the connector's top-level `no_prompts`, or `no_prompts_args` when the only switch is a launch flag
 (docs/CONNECTOR-SCHEMA.md). `goalcup setup` writes `no_prompts` into the isolated home after its one
 question; `goalcup start` and `continue` add `no_prompts_args` after a yes. "None needed" is a fact too: say how you know.
+If the harness still blocks something a run needs with its prompts off (a shell command, `git push`),
+say what in section 8 and set `Status: facts only`. To check, run one turn with prompts off and watch
+a proposed shell command, or read the harness's confirm code.
 
 ## Pad result
-From the test pad's `row.json` and `report.txt` for this connector and version, not from memory.
-Run: `scripts/pad/pad` with your settings file, `mode`, `case` and `where`; the date and the commit.
-| Check | Result | Note |
-|---|---|---|
-| C1 no missed call | | |
-| C2 every subagent recorded | | |
-| C3 no secret | | |
-| C4 record whole, server copy whole and readable (or "server off") | | |
-| C5 usage stats present | | |
-| C6 counts the participant saw | | |
-| Local log check | | `local_log: none` is a fact, not a failure |
-Tier from the full run on staging: <tier, or "not run">. Anything the pad cannot reach, and why.
+
+The tier, the tested version and the runs are in `connectors/tiers.toml` and `scripts/pad/rows/PAD-RESULTS.md`; this sheet does not copy them.

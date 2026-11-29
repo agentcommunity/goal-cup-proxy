@@ -1,9 +1,8 @@
 # Scripts
 
 What is here, who runs it, and whether the gate or CI runs it. "The gate" is
-`sh scripts/gate.sh fast|full` ([README](../README.md#the-gate)). CI is `.github/workflows/ci.yml`:
-one job, `check`, that runs `sh scripts/gate.sh fast` on every pull request into `main` and every
-push to `main`. "Release CI" is `.github/workflows/release.yml`, which runs
+`sh scripts/gate.sh fast|full`, and CI is `.github/workflows/ci.yml`: what each runs is in
+[README](../README.md#the-gate). "Release CI" is `.github/workflows/release.yml`, which runs
 on a tag. "By hand" means nothing runs it for you. The header of each script has its options.
 
 | Script | What it does | Who | Run by |
@@ -26,7 +25,7 @@ it copies each model key from `~/.pad-keys/<key name>` (mode 0600, outside the c
 - `pad <settings file>` (a file from `runs/`): walks the steps of one run, a limit on each, always cleans up, prints one table. Exit 0 every row PASS, 1 any FAIL, 3 any INCONCLUSIVE.
 - `pad-run <run dir> <step>`: the half that runs inside the box, one step at a time. It prints no key.
 - `check.py <run folder>`: reads the JSON a run left, maps it to checks C1 to C6, writes `row.json` and `report.txt`. It never runs `goalcup-verify`.
-- `table`: gathers the `row.json` files into `connectors/tiers.toml`, `pad-rows.jsonl` and `PAD-RESULTS.md` (both in `scripts/pad/rows/`). `table --release-check <commit>` exits 0 only when the release rows hold for that commit and nothing in `GUARDED` (what the core rows ran; see `table`) has changed since theirs; another connector, the contributor skill or the Worker source does not count. `release.sh tag` runs it first.
+- `table`: lays each `row.json` under `pad-out/` over the committed rows in `pad-rows.jsonl` (a re-checked row replaces its copy; the rest are kept), then writes `connectors/tiers.toml`, `pad-rows.jsonl` and `PAD-RESULTS.md` (both in `scripts/pad/rows/`). `table --release-check <commit>` exits 0 only when the release rows hold for that commit and nothing in `GUARDED` (what the core rows ran; see `table`) has changed since theirs; another connector, the contributor skill or the Worker source does not count. `release.sh tag` runs it first.
 - `sbx.mjs` is the one place that talks to the sandbox service; `pad.toml`, `harnesses/`, `prompts/`, `runs/` and `image` are its data.
 
 ## Tests of the scripts

@@ -15,7 +15,10 @@ A harness runs in `$GOALCUP_HOME/homes/<id>`, `<id>` the connector id, never in
 a home's lock (`<home>.goalcup.lock`); a second start on the same home is refused.
 
 Where a connector's `home` sets `HOME` (Amp), goalcup writes `$HOME/.profile` putting the handed `PATH` back
-after a login shell resets it.
+after a login shell resets it. The agent's git then finds no global config of the participant's (unless they
+exported `GIT_CONFIG_GLOBAL`), so no `user.name` or `user.email`: in a real run the push block has the agent set
+them in the repository; in a practice run nothing sets them, so git uses what it can detect, or the commit fails
+until the agent sets them.
 
 ## `goalcup setup`
 
@@ -85,6 +88,8 @@ From `connectors/*.toml`. "Prompts" is the `no_prompts` rows, or the launch flag
 that `goalcup start` and `continue` add after setup's yes; "Update" the `update_off` rows (an env
 switch in `env` is set at launch instead). A blank Prompts means the harness does not ask: Amp,
 Cline, Goose and OpenClaw (the facts sheet says how far that is known), and setup asks them no question.
+A blank Update means the connector turns no update check off; the sheet's section 6 says whether the harness
+has a switch.
 
 | Id | Home variable | Prompts (file: key = value, or launch flag) | Update |
 |---|---|---|---|

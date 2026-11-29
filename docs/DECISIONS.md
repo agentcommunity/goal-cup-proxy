@@ -111,7 +111,7 @@ Update this table in the same PR as any entry it lists.
 | D66 | partly superseded | D84 (the `goalcup mcp` tool is removed); pull-only `goalcup time-left` and the seal refusal (D85) stand |
 | D67 | superseded | D86 (default, PRD-00 question 2) |
 | D68 | superseded | D84 (the connector contract freeze is removed) |
-| D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup) |
+| D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup), and in part PRD-00 question 2 (the harness gets the participant's whole environment, which replaces the environment clause) |
 | D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode) |
 | D71 | partly superseded | D84 (the `--dev` clause; the 0.6.1 clause that keeps the hidden `goalcup git-credential` and the `github.json` loader; the clause that reads and ignores an old `prep.json` holding `work_root`), D75 (the daemon restart in the run secrets clause), D76 (the v5 `seal.json` field) |
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
@@ -658,6 +658,7 @@ Hermes runs however the participant set it up, as Codex does (D39, D57).
   scan (`key-scan.txt`), no secret-aware tee and no keyed-run upload rule: every run uploads
   under the same rules. Redaction of what the harness itself sends (D36, D60, `masked_key`) is
   unchanged.
+  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
 
 This supersedes D40's Hermes clause, D41's seed and key-scan clauses, D43 ruling 2, D49 and D50.
 
@@ -927,6 +928,7 @@ ok." Goal Cup Proxy reads, stores, logs and passes no key, GitHub token included
   `~/.config/git/config`; with both, start says the second is not used); `GH_CONFIG_DIR`, their
   own or `~/.config/gh`; and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, which a Linux
   keyring helper needs. A token variable such as `GH_TOKEN` is not carried.
+  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
 - **What it gives up.** The agent can push to any repository the participant's login can (the
   owner accepts this). A `git config --global` the agent runs writes the participant's real git
   config, which `GIT_CONFIG_GLOBAL` names. A push over SSH is not seen by the recording proxy; the judged commit is

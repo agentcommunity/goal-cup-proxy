@@ -78,7 +78,7 @@ command could not do its job.
 
 | Command | What it does |
 |---|---|
-| `goalcup setup [--harness <ID>] [--yes] [--record-host <HOST>]` | Pick your harness, sign in to it once, check this machine. `--yes` asks nothing and opens nothing. `--record-host` adds a model host goalcup records. |
+| `goalcup setup [--harness <ID>] [--yes] [--record-host <HOST>]` | Pick your harness, sign in to it once, check this machine. `--harness` takes an id, the program's name, or a connector file (a path with `/` or ending in `.toml`, loaded with every check). `--yes` asks nothing and opens nothing. `--record-host` adds a model host goalcup records. |
 | `goalcup start [--harness <ID>] [--practice \| --test] [--repo <OWNER/NAME>] [--prompt <FILE>] [--connector <FILE>] [--hosts <FILE>]` | Start a run: open your harness in the current folder and record it. A real run needs `--repo`. `--test` is for organizers. `--connector` and `--hosts` load a file, for practice and test runs; `continue` needs the same files again. All three are hidden from `--help`. |
 | `goalcup continue [<RUN>] [--connector <FILE>] [--hosts <FILE>]` | Start your agent again in the same run, on the machine that started it, after it stopped early. |
 | `goalcup recover [<RUN>]` | Restart recording in place when `status` says recording stopped and your agent still runs; the agent is not restarted. |
@@ -161,7 +161,8 @@ the run.
 
 ## Add a harness
 
-A harness is data, not code, and the test pad is the one way to add it: follow the
+A harness is data, not code. The test pad is the one way a harness gets a tier; a facts sheet
+alone is also a complete contribution. Follow the
 [adding-a-capture-harness skill](skills/adding-a-capture-harness/SKILL.md) or
 [CONTRIBUTING](CONTRIBUTING.md#adding-a-harness). The harnesses that exist are in
 [docs/harnesses/README.md](docs/harnesses/README.md).
