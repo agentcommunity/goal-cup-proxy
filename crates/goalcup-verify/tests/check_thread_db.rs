@@ -194,10 +194,15 @@ fn goose_parent_comes_from_its_database_through_the_wal() {
     }
 }
 
-/// A newer copy that does not open (a mask starred its database header) falls back to the older
-/// one.
+/// The newest copy that opens gives the parents: a newer copy that does not open (a mask starred
+/// its database header) falls back to the one before it, not to the oldest, which names no parent.
 #[test]
-fn a_newer_copy_that_does_not_open_falls_back_to_the_older_one() {
+fn the_newest_copy_that_opens_gives_the_parents() {
+    let oldest = db(
+        "sessions.db",
+        false,
+        &[(GOOSE_ROOT, None), (GOOSE_KID, None)],
+    );
     let rows = [(GOOSE_ROOT, None), (GOOSE_KID, Some(GOOSE_ROOT))];
     let files = db("sessions.db", false, &rows);
     let mut broken = files.clone();
@@ -206,9 +211,10 @@ fn a_newer_copy_that_does_not_open_falls_back_to_the_older_one() {
         "thread-db-newer-broken",
         "goose-cli",
         "sessions",
-        &files,
+        &oldest,
         |e| {
-            copy(e, "sessions", "0.1", &broken);
+            copy(e, "sessions", "0.1", &files);
+            copy(e, "sessions", "0.2", &broken);
             chat(e, &[("agent-session-id", GOOSE_ROOT)]);
             chat(e, &[("agent-session-id", GOOSE_KID)]);
         },
