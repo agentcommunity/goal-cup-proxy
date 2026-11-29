@@ -1,0 +1,24 @@
+# OpenHands CLI; facts in docs/harnesses/openhands-cli.md (source: PyPI openhands 1.16.0 with openhands-sdk 1.21.0, read
+# 29 Nov 2026, and the installed build run offline). OPENHANDS_PERSISTENCE_DIR moves agent_settings.json, mcp.json,
+# cloud/ and conversations/ (openhands_cli/locations.py); cli_config.json reads PERSISTENCE_DIR instead
+# (openhands_cli/stores/cli_settings.py), so both point at {home}.
+id = "openhands-cli"
+name = "OpenHands CLI"
+program = "openhands"
+checked = "1.16.0"
+# --resume --last: the newest conversation in the home (openhands_cli/entrypoint.py handle_resume_logic).
+resume = ["--resume", "--last"]
+home = { OPENHANDS_PERSISTENCE_DIR = "{home}", PERSISTENCE_DIR = "{home}" }
+# The settings screen saves the provider's address at llm.base_url; the condenser keeps its own LLM.
+host_hints = [
+  { file = "{home}/agent_settings.json", key = "llm.base_url" },
+  { file = "{home}/agent_settings.json", key = "condenser.llm.base_url" },
+]
+# agent_settings.json holds the LLM key in clear; cloud/api_key.txt the OpenHands Cloud key; mcp.json may hold MCP tokens.
+secret_files = ["{home}/agent_settings.json", "{home}/cloud/api_key.txt", "{home}/mcp.json"]
+# One JSON file per event, written once; task subagents write theirs under <conversation>/subagents/<id>/events/.
+# base_state.json is not copied: its secret registry is redacted, not needed for the record.
+native = [{ name = "events", root = "{home}/conversations", pattern = "**/events/event-*.json", form = "snapshot" }]
+# The only approval switch is a launch flag; the TUI default is always-ask (openhands --help).
+no_prompts_args = ["--always-approve"]
+first_screen = "On a new home OpenHands opens its settings screen first: pick your provider, model and key there and save, then type your prompt."

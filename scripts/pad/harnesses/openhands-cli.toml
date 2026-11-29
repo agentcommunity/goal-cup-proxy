@@ -1,0 +1,28 @@
+# Pad data for OpenHands CLI (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Vendor pages read 29 Nov 2026: https://docs.openhands.dev/openhands/usage/cli/installation (uv tool install openhands
+# --python 3.12; first run opens the LLM settings, saved to ~/.openhands/agent_settings.json),
+# https://docs.openhands.dev/openhands/usage/llms/openhands-llms (the openhands provider). The pad image has python3.11 and
+# no uv, and OpenHands needs Python 3.12, so install fetches uv first and uv fetches 3.12. --with authlib: 1.16.0 as
+# resolved on 29 Nov 2026 failed at import without it (measured).
+# Key route: a file. The CLI ignores LLM_API_KEY unless --override-with-envs is given (openhands --help), and the
+# connector does not pass it. A minimal agent_settings.json with only an llm block loads as the default agent with
+# the terminal, file editor, task tracker and task tools (measured with the installed build and a fake key).
+# Read from source only, not run against the live terminal UI: ready_text (tui/content/splash.py) and the quit keys
+# (/exit asks to confirm; Enter is a guess for the dialog's default button).
+version = "1.16.0"
+version_cmd = "openhands --version"
+install = "curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv tool install openhands==1.16.0 --python 3.12 --with authlib"
+key_kind = "deepseek"
+key_route = "file"
+key_file = "{home}/agent_settings.json"
+key_line = '{"llm": {"model": "deepseek/deepseek-flash", "api_key": "{key}", "usage_id": "agent"}}'
+# Pad data for the dodger copy only (section 2): litellm's deepseek/ prefix calls https://api.deepseek.com.
+model_host = "api.deepseek.com"
+ready_text = "What do you want to build?"
+ready_wait = 60
+exit_keys = ['/exit\r', '\r']
+subagent_word = "task subagent"
+keep_going = true
+
+[direct]
+model = "deepseek-flash"

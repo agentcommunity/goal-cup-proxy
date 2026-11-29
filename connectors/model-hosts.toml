@@ -37,6 +37,8 @@ gateway = [
 vendor = [
   "ampcode.com", "api.factory.ai", "api.eu.factory.ai", "api.githubcopilot.com", "*.githubcopilot.com",
   "cloudcode-pa.googleapis.com", "api2.cursor.sh", "api5.cursor.sh", "*.api5.cursor.sh",
+  # OpenHands LLM provider: https://docs.openhands.dev/openhands/usage/llms/openhands-llms (read 29 Nov 2026).
+  "llm-proxy.app.all-hands.dev",
 ]
 never = [
   "auth.openai.com", "platform.claude.com", "claude.ai", "authapi.ampcode.com", "oauth2.googleapis.com",
