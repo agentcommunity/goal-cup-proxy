@@ -22,10 +22,10 @@ is the participant's project folder.
 | `old_ids` | string list | `[]` | Built-in ids this connector had before. `--harness`, `goalcup continue` and the usage reader take a run that names one as this connector |
 | `checked` | string | none | The build these values were checked on, as `version` parsing reads it (`2.2.2`, no `v`). Named in the line printed when the version cannot be read on a connector with `[[versions]]` rows (no row may match it) |
 | `versions` | list of rows | `[]` | Per-version overrides. A row has `match` (a version spec: `1.x`, `0.22.6`, `>=1.2,<2`), an optional `say` (printed at start, continue and setup, and recorded as a `note` event, `what = "version_note"`), and any of `args`, `resume`, `env`, `unset`, `host_hints`, `secret_files`, `no_prompts`, `no_prompts_args`, `update_off`, `native`, `first_screen`, `before`, `after`. The first row whose `match` holds wins; a list or string replaces the base value, `env` merges key by key, `unset` only adds, `first_screen = ""` clears it. Any other key fails the load, among them `id`, `name`, `program`, `old_ids`, `checked`, `home`, `ca_env`, `ca_settings`, `refuse_if_set`, `mask`, `hint_env`, `end_note`, `skills_dir` and `usage`. The merged connector passes the same checks as the base. An unread version gets the base. Never refuses a run |
-| `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only, as a whole argument: `{workspace}` or a path under it |
+| `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only: an argument with it is `{workspace}` or a path under it, alone or glued to a flag, as `--dir={workspace}/x` (the part before the template holds no `/`) |
 | `resume` | string list | `[]` | Appended to `args` for `goalcup continue`. Template `{workspace}` only, as in `args` |
 | `home` | map, variable to template | empty | Variables pointed into the isolated home; each value starts with `{home}`. The folders are created with mode 0700. Where it sets `HOME`, goalcup also writes `$HOME/.profile`, putting the handed `PATH` back after a login shell resets it: replaced only when goalcup wrote it, else kept with a log line |
-| `env` | map, variable to string | empty | Fixed variables (auto-update switches, daemon modes), set after `home`; `{home}` and `{workspace}` are filled, and no folder is made (a `home` entry makes one). A value with a template is a path from one of them |
+| `env` | map, variable to string | empty | Fixed variables (auto-update switches, daemon modes), set after `home`; `{home}` and `{workspace}` are filled, and no folder is made (a `home` entry makes one). A value with a template is the template or a path under it, alone or glued to a flag, as in `args`. Other braces, such as an inline-JSON value, are passed as written |
 | `ca_env` | string list | `[]` | The harness's own CA variables. Each is pointed at the run CA |
 | `unset` | string list | `[]` | Participant variables removed before launch, for those that beat `HTTPS_PROXY` |
 | `refuse_if_set` | list of `{file, keys}` | `[]` | A value at any of `keys` in `file` refuses the start, naming the file and key, never the value. `null`, `""`, `[]` and `{}` are unset; `false` is a value |
@@ -138,8 +138,10 @@ A parse error names the file and the line; a rule error names the file and the k
   no brace or NUL. A `refuse_if_set` or `host_hints` file and a `secret_files` entry start with
   `{home}` or `{workspace}`; a `no_prompts` or `update_off` file and `skills_dir` start with `{home}`,
   so nothing is written into the participant's project. Each may hold `*` only in its last component.
-  The only templates are `{home}` and `{workspace}`: an `env` value or an `args`, `resume` or
-  `no_prompts_args` item that holds a brace is a path from a template it may use, as above.
+  The only templates are `{home}` and `{workspace}` (a `{word}` in braces): an `env` value or an
+  `args`, `resume` or `no_prompts_args` item names no other, and from the first template it holds
+  on is a path from it, as above, after a prefix with no `/` such as `--dir=`. Other braces are not
+  templates.
 - **No native row reads a key file.** A `native` row whose root and pattern take a `secret_files`
   entry (a `*` in it read as one name) is refused, in the base and in each `[[versions]]` row.
 

@@ -376,15 +376,14 @@ fn safe_message(message: &str) -> String {
 
 /// Whether the code owns `name` (PRD-11 section 3): it removes every `launch::REMOVED` name, sets
 /// the proxy and CA variables, `NODE_USE_ENV_PROXY` and `GIT_TERMINAL_PROMPT`, and at each start
-/// the time-left file and `TMUX_TMPDIR`, never sets the variables that turn TLS checks off, and
-/// leaves `HOME` to `home`. No `env` or `ca_env` entry names one; a `home` key names only `HOME`.
+/// the `SET_AT_START` ones, never sets the variables that turn TLS checks off, and leaves `HOME`
+/// to `home`. No `env` or `ca_env` entry names one; a `home` key names only `HOME`.
 fn code_owned(name: &str) -> bool {
     launch::REMOVED.contains(&name)
+        || crate::cli::start::SET_AT_START.contains(&name)
         || [
             "NODE_USE_ENV_PROXY",
             "GIT_TERMINAL_PROMPT",
-            crate::cli::time_left::FILE_ENV,
-            "TMUX_TMPDIR",
             "HOME",
             "SSL_CERT_DIR",
             "CURL_CA_BUNDLE",
@@ -492,8 +491,9 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
         if !filled_ok(value, &ROOTS) {
             return Err(invalid(
                 format!("env.{name}"),
-                "a value with a template is a path from {home} or {workspace}, with no `.`, `..` \
-                 or empty component and no other template",
+                "the only templates are {home} and {workspace}; a value with one is a path from \
+                 it, after at most a prefix with no `/` such as `--dir=`, with no `.`, `..` or \
+                 empty component",
             ));
         }
     }
@@ -517,8 +517,9 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
             if !filled_ok(arg, &["{workspace}"]) {
                 return Err(invalid(
                     format!("{list}[{i}]"),
-                    "an argument with a template is {workspace} or a path under it, with no `.`, \
-                     `..` or empty component and no other template",
+                    "the only template here is {workspace}; an argument with it is a path from it, \
+                     after at most a prefix with no `/` such as `--dir=`, with no `.`, `..` or \
+                     empty component",
                 ));
             }
         }
@@ -643,8 +644,16 @@ fn under<'a>(path: &'a str, roots: &[&str]) -> Option<&'a str> {
     stays.then_some(rest)
 }
 
-/// A value `launch::fill` fills is plain, with no brace, or a path from one of `roots` that stays
-/// under it.
+/// A value `launch::fill` fills holds no `{word}` template but `roots`, and from the first of them
+/// on is a path that stays under it (`under`), after a prefix with no `/`, such as `--dir=`. Other
+/// braces, as in inline JSON, reach the harness as written.
 fn filled_ok(s: &str, roots: &[&str]) -> bool {
-    !s.contains(['{', '}']) || under(s, roots).is_some()
+    let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    let unknown = s
+        .split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}'))
+        .any(|(w, _)| word(w) && !roots.contains(&format!("{{{w}}}").as_str()));
+    let first = roots.iter().filter_map(|root| s.find(root)).min();
+    !unknown && first.is_none_or(|i| !s[..i].contains('/') && under(&s[i..], roots).is_some())
 }

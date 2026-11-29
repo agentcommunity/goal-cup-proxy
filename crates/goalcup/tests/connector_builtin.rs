@@ -218,10 +218,14 @@ fn connector_data_stays_in_its_home_and_off_the_code_variables() {
     .unwrap();
 }
 
-/// The key a connector file is refused at; the error never quotes `value`, the text refused.
+/// The lines every test connector file starts with.
+const HEAD: &str = "id = \"test-cli\"\nname = \"Test\"\nprogram = \"test\"\n";
+
+/// The key a connector file is refused at; the error never quotes `value`, the text refused,
+/// which is in `body`.
 fn refused_at(body: &str, value: &str) -> String {
-    let head = "id = \"test-cli\"\nname = \"Test\"\nprogram = \"test\"\n";
-    let Err(e) = load_text(&format!("{head}{body}\n")) else {
+    assert!(body.contains(value), "{body}: no {value} in it");
+    let Err(e) = load_text(&format!("{HEAD}{body}\n")) else {
         panic!("{body}: loaded");
     };
     assert!(!e.to_string().contains(value), "{e}");
@@ -255,8 +259,10 @@ fn a_version_row_whose_native_row_reads_a_key_file_is_refused() {
 fn an_unknown_template_is_refused() {
     for (body, key) in [
         ("env = { X = \"{project}/x\" }", "env.X"),
+        ("env = { X = '{\"dir\":\"{project}\"}' }", "env.X"),
         ("home = { X = \"{project}/x\" }", "home.X"),
         ("args = [\"{project}\"]", "args[0]"),
+        ("args = [\"--dir={project}/x\"]", "args[0]"),
         ("skills_dir = \"{project}/skills\"", "skills_dir"),
         (
             "[[versions]]\nmatch = \"1.x\"\nenv = { X = \"{project}\" }",
@@ -267,17 +273,42 @@ fn an_unknown_template_is_refused() {
     }
 }
 
+/// A brace that is no template is the harness's own text, passed as written: an inline-JSON
+/// switch loads, so a harness that takes one stays data (point 7).
+#[test]
+fn an_env_value_with_braces_and_no_template_loads() {
+    let body = r#"env = { X_CONFIG = '{"autoupdate":false}', X_RULES = '{"*":"allow"}' }"#;
+    load_text(&format!("{HEAD}{body}\n")).unwrap();
+}
+
+/// A flag glued to its path, such as `--dir={workspace}/x`, loads: many CLIs take that form.
+#[test]
+fn a_flag_glued_to_a_template_path_loads() {
+    for body in [
+        "args = [\"--dir={workspace}/x\"]",
+        "resume = [\"-C{workspace}\"]",
+        "env = { X = \"--config={home}/c.json\" }",
+    ] {
+        load_text(&format!("{HEAD}{body}\n")).unwrap_or_else(|e| panic!("{body}: {e}"));
+    }
+}
+
 /// A filled value that is a path stays under `{home}` or `{workspace}`: an `env` value or an
 /// argument cannot point the harness at the participant's real folders.
 #[test]
 fn a_filled_path_outside_home_or_workspace_is_refused() {
-    for (body, key) in [
-        ("env = { X = \"{home}/../../.codex\" }", "env.X"),
-        ("env = { X = \"/etc{workspace}\" }", "env.X"),
-        ("args = [\"-C\", \"{workspace}/..\"]", "args[1]"),
-        ("resume = [\"--dir={workspace}/../x\"]", "resume[0]"),
+    for (body, key, value) in [
+        ("env = { X = \"{home}/../../.codex\" }", "env.X", "/../"),
+        ("env = { X = \"/etc{workspace}\" }", "env.X", "/etc"),
+        ("args = [\"--dir=/etc{workspace}\"]", "args[0]", "/etc"),
+        ("args = [\"-C\", \"{workspace}/..\"]", "args[1]", "/.."),
+        (
+            "resume = [\"--dir={workspace}/../x\"]",
+            "resume[0]",
+            "/../x",
+        ),
     ] {
-        assert_eq!(refused_at(body, "/.."), key, "{body}");
+        assert_eq!(refused_at(body, value), key, "{body}");
     }
 }
 
@@ -285,20 +316,34 @@ fn a_filled_path_outside_home_or_workspace_is_refused() {
 /// overwritten or dropped without a word.
 #[test]
 fn a_launch_variable_goalcup_sets_is_refused() {
-    for (body, key) in [
-        ("env = { TMUX_TMPDIR = \"/tmp/t\" }", "env.TMUX_TMPDIR"),
-        ("home = { TMUX_TMPDIR = \"{home}/t\" }", "home.TMUX_TMPDIR"),
-        ("ca_env = [\"TMUX_TMPDIR\"]", "ca_env[0]"),
+    for (body, key, value) in [
+        (
+            "env = { TMUX_TMPDIR = \"/tmp/t\" }",
+            "env.TMUX_TMPDIR",
+            "/tmp/t",
+        ),
+        (
+            "home = { TMUX_TMPDIR = \"{home}/t\" }",
+            "home.TMUX_TMPDIR",
+            "{home}/t",
+        ),
+        ("ca_env = [\"TMUX_TMPDIR\"]", "ca_env[0]", "TMUX_TMPDIR"),
         (
             "env = { GOALCUP_TIME_LEFT_FILE = \"/tmp/t\" }",
             "env.GOALCUP_TIME_LEFT_FILE",
+            "/tmp/t",
         ),
-        ("env = { SSL_CERT_FILE = \"/tmp/t\" }", "env.SSL_CERT_FILE"),
+        (
+            "env = { SSL_CERT_FILE = \"/tmp/t\" }",
+            "env.SSL_CERT_FILE",
+            "/tmp/t",
+        ),
         (
             "[[versions]]\nmatch = \"1.x\"\nenv = { TMUX_TMPDIR = \"/tmp/t\" }",
             "versions[0].env.TMUX_TMPDIR",
+            "/tmp/t",
         ),
     ] {
-        assert_eq!(refused_at(body, "/tmp/t"), key, "{body}");
+        assert_eq!(refused_at(body, value), key, "{body}");
     }
 }
