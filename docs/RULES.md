@@ -293,7 +293,8 @@ disclosure and no-side-channel rules.
   verifier finds secret-shaped text is not rejected: it is flagged for the organizers, and nothing
   removes the secret from it. An uploaded raw record cannot be rewritten. So use a login or account you can
   revoke, keep no unrelated secrets in the workspace or your home folder, and log out of the
-  harness or rotate its login after the event.
+  harness or rotate its login after the event. Goal Cup Proxy does not clean secrets off your machine
+  before the start; a local tool that does is an open [contribution](../CONTRIBUTING.md).
 - **What the evidence covers.** Every request your agent sent to the model service Goal Cup opened is
   captured, model calls and everything else on that service alike; a call that bypasses
   `HTTPS_PROXY` is not. Nor is every byte a tool produced: several harnesses truncate large tool

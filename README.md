@@ -221,6 +221,14 @@ the same points on real harnesses.
 | Format | Pad | `crates/goalcup-format/tests` |
 | All together | Done item 1 | `scripts/gate.sh` |
 
+**What C3 cannot see.** Masking cannot see a secret that the model's reply splits across streamed
+pieces. When every hit is in such a joined streamed reply, the pad records it as a stated loss, and
+C3 still passes with a note. A harness that masks secrets itself before they reach the wire passes
+C3 as "masked upstream", for the kinds its harness file names: Hermes does this for OpenAI and
+GitHub keys. The release table still lists such a row as not confirmed by the owner. On 29 Nov 2026
+the owner ruled that the check stays as it is: it will never be perfect. A local tool that removes
+secrets from the machine before the start is an open contribution.
+
 ### Releasing
 
 The version is written only in the workspace `Cargo.toml`; the steps are in
