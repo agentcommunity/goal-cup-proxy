@@ -235,9 +235,16 @@ const HOUR: u64 = 3600;
 /// Part `segment` of a run (0 for `start`, then one per `continue`), its wall clock starting
 /// `segment` hours after part 1's: `calls` wire calls, then the main agent's file with `main`.
 fn part(name: &str, segment: u64, calls: usize, main: &[Value]) -> PathBuf {
+    part_of(name, segment, calls, &[("main", main)])
+}
+
+/// The same, with the file of each named agent.
+fn part_of(name: &str, segment: u64, calls: usize, agents: &[(&str, &[Value])]) -> PathBuf {
     let mut e = Entry::at(name, WALL0 + segment * HOUR * 1_000_000_000);
     (0..calls).for_each(|_| chat(&mut e));
-    file(&mut e, &path("main"), main);
+    agents
+        .iter()
+        .for_each(|(a, lines)| file(&mut e, &path(a), lines));
     e.count();
     let dir = e.seal();
     let set = |v: &mut Value| {
@@ -286,4 +293,17 @@ fn a_part_whose_log_holds_only_earlier_calls_is_read() {
     let t = call_table(&part("kw-no-new", 1, 0, &eleven(10)));
     assert!(t.readable());
     assert!(rows(&t, Leg::Native).is_empty());
+}
+
+#[test]
+fn a_nested_agent_read_again_keeps_its_parent() {
+    // Part 2 reads part 1's files again: `agent-0`'s old spawn of `agent-1` still gives its parent.
+    let nested = call("agent-1", ms(15), json!({"inputOther": 2, "output": 1}));
+    let agents: [(&str, &[Value]); 3] = [
+        ("main", &eleven(10)),
+        ("agent-0", &kid_lines(true)),
+        ("agent-1", &nested),
+    ];
+    let t = call_table(&part_of("kw-old-nested", 1, 0, &agents));
+    assert_eq!(thread(&t, NESTED).parent.as_deref(), Some(KID));
 }
