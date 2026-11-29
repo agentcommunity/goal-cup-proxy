@@ -19,4 +19,5 @@
       https://github.com/agentcommunity/goal-cup-proxy/blob/main/skills/adding-a-capture-harness/SKILL.md#the-checklist
       No `.rs` file is changed.
 - [ ] The pad's `row.json` meets the bar in the skill's recipe, step 4 (the result is INCONCLUSIVE
-      with the server off). Claim only what passed.
+      with the server off), or this PR says "no row" and why; a maintainer's pad run gives the
+      tier. Claim only what passed.

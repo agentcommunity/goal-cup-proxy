@@ -71,10 +71,12 @@ The `Status:` line takes one of three values:
 
 - **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it. This is source
   inclusion, not a claim that participant binaries are published or event practice is complete.
-- **core ready, connector pending**: no row of the core-change table in
-  [HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md#do-i-need-a-core-change) needs a core change, but no
+- **core ready, connector pending**: no closed rule
+  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md#do-i-need-a-core-change)) needs a core change, but no
   connector exists yet.
-- **facts only**: Goal Cup Proxy needs a core change first, or a key fact is unknown.
+- **facts only**: Goal Cup Proxy needs a core change first, a key fact is unknown, or the harness
+  with its prompts off still blocks something a run needs (shell commands, `git push`; section 8
+  says what). A maintainer decides whether it can take part.
 
 Section 8, "Things Goal Cup cannot isolate", lives only in the sheet. A connector PR links the
 sheet in its description and does not repeat it.
