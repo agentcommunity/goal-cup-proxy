@@ -1158,8 +1158,9 @@ def main(argv):
         pad = row_pad(s, pad)
         missing = [b for b in BINS if not os.access(os.path.join(build_dir(s, pad), b), os.X_OK)]
         if missing:  # before any box: a row never pairs this checkout's connectors with another build
-            raise Usage("no %s in %s: build it with `cargo build --release --locked -p goalcup -p goalcup-verify`, then copy "
-                        "both from target/release there" % (" or ".join(missing), build_dir(s, pad)))
+            raise Usage("no %s in %s: build it with `cargo build --release --locked -p goalcup -p goalcup-verify`, copy both from "
+                        "target/release there and run `git rev-parse HEAD > %s/commit` (a sandbox row run from a Mac needs the "
+                        "Linux x86_64 build instead)" % (" or ".join(missing), build_dir(s, pad), build_dir(s, pad)))
         if not (harness.get("version") and harness.get("version_cmd")):
             raise Usage("scripts/pad/harnesses/%s.toml needs version and version_cmd" % s["harness"])
         if s["where"] == "sandbox" and set(s.get("versions") or []) - {harness["version"]}:  # the box has the pin only

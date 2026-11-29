@@ -1,4 +1,4 @@
-# core-claude-code.toml: the core tier rows for claude-code-cli (fault-free full run for direct, gateway and dodger), PRD-12 release check
+# core-claude-code.toml: the Linux tier rows for claude-code-cli (fault-free full run for direct, gateway and dodger)
 harness = "claude-code-cli"
 key = "claude"
 case = "all"
