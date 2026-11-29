@@ -303,13 +303,15 @@ def main(argv):
             new.append(r)
         else:
             print("table: skipped unreadable %s" % p.relative_to(ROOT), file=sys.stderr)
-    # A pad-out/ row replaces each committed row with its key; pad-out/ rows never replace each other. Rows without
-    # entry (a refused start) share a second when a versions list runs its versions together.
+    # A pad-out/ row replaces each committed row with its key; distinct pad-out/ rows never replace each other, and a
+    # byte-identical copy (an old committed-rows/ folder beside its run) counts once. Rows without entry (a refused
+    # start) share a second when a versions list runs its versions together.
     key = lambda r: tuple(str(r.get(k) or "") for k in ("connector", "case", "started", "entry", "harness_version", "os",
                                                          "mode", "variant"))
+    line = lambda r: json.dumps(r, sort_keys=True, separators=(",", ":"))
+    new = list({line(r): r for r in new}.values())
     over = set(map(key, new))
     rows = [r for r in rows if key(r) not in over] + new
-    line = lambda r: json.dumps(r, sort_keys=True, separators=(",", ":"))
     # The file's order is the order the release check reads, so rows with the same started give the same tiers.
     rows = sorted(rows, key=lambda r: (str(r.get("connector") or ""), str(r.get("case") or ""), started(r), line(r)))
     tiers, text = render_all(rows)

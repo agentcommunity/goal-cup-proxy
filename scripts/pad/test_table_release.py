@@ -255,6 +255,14 @@ class TiersDiff(Repo):
         self.main()
         self.assertCountEqual(self.committed(), old[1:] + [rechecked, new, twin])
 
+    def test_main_writes_one_line_for_a_row_found_twice_under_pad_out(self):  # an old committed-rows/ copy beside its run
+        self.repo(green_rows(), tiers_text=False)
+        old = self.committed()
+        new = dict(old[0], started="2026-11-04T10:00:00Z")
+        self.pad_out(**{"run": new, "committed-rows/0": new})
+        self.main()
+        self.assertCountEqual(self.committed(), old + [new])
+
     def test_main_writes_the_tiers_the_release_check_renders(self):  # same-second rows: file order, not folder order
         self.repo(green_rows(), tiers_text=False)
         passed = dict(self.committed()[2], started="2026-11-04T10:00:00Z")  # codex-cli direct full
