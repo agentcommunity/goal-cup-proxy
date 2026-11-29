@@ -425,3 +425,19 @@ fn a_missing_row_with_a_redirect_names_the_variable() {
          recorded; model requests still are."
     );
 }
+
+/// A session row with no file yet is named only while the part has written no session file at
+/// all: once one is written, the line goes.
+#[test]
+fn a_missing_row_is_no_loss_once_a_session_file_is_written() {
+    let line = text::native_missing("transcript", "Agent");
+    for (files, shown) in [(0, true), (1, false)] {
+        let st = with(
+            Mode::Recording,
+            json!({"notes": [{"what": "native_missing", "row": "transcript"}],
+                "written": {"native_files": files}}),
+        );
+        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
+        assert_eq!(lines.contains(&line), shown, "{files} files: {lines:#?}");
+    }
+}

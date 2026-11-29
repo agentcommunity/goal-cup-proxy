@@ -37,13 +37,14 @@ fn show(p: Value) -> String {
 
 /// Rule 1: the "nothing was lost" claim with no loss, and never with any one, whose line takes its
 /// place. An unlisted tunnel is not a loss, but with no model request written the claim is never
-/// made.
+/// made. A note's line is a loss, but a missing session row is not once a session file was written.
 #[test]
 fn nothing_lost_only_without_any_loss() {
     let tunnel = |listed: Value| {
         json!({"written": {"tunnel_hosts": {"t.example.org":
             {"conns": 2, "up": 5, "down": 9, "listed": listed}}}})
     };
+    let missing = json!({"what": "native_missing", "row": "transcript"});
     let clean_lines = show(json!({})).lines().count();
     #[rustfmt::skip]
     let cases = [
@@ -60,6 +61,10 @@ fn nothing_lost_only_without_any_loss() {
         ("fail-closed byte", json!({"written": {"mask_failclosed_bytes": 1}}), true),
         ("cut file", json!({"cut_files": {"files": 1, "bytes": 10}}), true),
         ("after-seal bytes", json!({"after_seal": {"bytes": 1}}), true),
+        ("loss note", json!({"notes": [{"what": "local_model", "host": "127.0.0.1:11434"}]}), true),
+        ("missing row, no session file", json!({"notes": [missing],
+            "written": {"native_files": 0, "native_bytes": 0}}), true),
+        ("missing row, session files written", json!({"notes": [missing]}), false),
     ];
     for (kind, p, lost) in cases {
         let out = show(p);

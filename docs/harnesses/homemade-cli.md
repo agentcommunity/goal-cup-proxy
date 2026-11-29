@@ -120,6 +120,6 @@ go unnoticed.
 Run `goalcup setup --harness homemade --yes`, then `goalcup start --practice` in an empty folder.
 `--yes` skips the sign-in step, which would open your loop once with no recording; there is nothing
 to sign in to. Type a message. After a few minutes of work, run `goalcup status` in another
-terminal: it counts model requests, and its `Session files:` count is above 0. To check a
-paste, put two short paragraphs in a file outside the folder, run
+terminal: it counts model requests, and its `Session files in this part:` count is above 0. To
+check a paste, put two short paragraphs in a file outside the folder, run
 `goalcup start --practice --prompt <that file>` and paste: your loop must answer once.
