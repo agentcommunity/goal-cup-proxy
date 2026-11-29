@@ -2,9 +2,9 @@
 # Builds the pad image (PRD-12 section 10): one Vercel Sandbox snapshot from the base node22 runtime
 # (Amazon Linux 2023, user vercel-sandbox) with the pad's tools and every harness in harnesses/*.toml at
 # its pinned version, installed as the non-root user (Claude Code refuses bypass mode as root).
-# No key, no goalcup build, no sign-in ever enters it. Writes the snapshot id to image.id. A harness whose install or
-# version check fails is left out and named in one "left out" line; its own row then fails at setup
-# ("<id> not installed") or records the version it found.
+# No key, no goalcup build, no sign-in ever enters it. Writes the snapshot id to image.id. A failed install prints its
+# log tail; the version check runs either way, and a harness not at its pin is left out and named in one "left out"
+# line. Its own row then fails at setup ("<id> not installed") or records the version it found.
 # Usage: scripts/pad/image        (Sandbox control only; the build runs in the box)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,16 +37,16 @@ EOF
 {
   echo 'set -euo pipefail'
   echo '[ "$(id -u)" != 0 ] || { echo "image: harnesses must install as the non-root user"; exit 1; }'
-  echo 'cd "$HOME"; left=""'
+  echo 'cd "$HOME"; left=""; log=$(mktemp)'
   echo 'check() { local out; out=$(bash -lc "$2" 2>&1 | head -3) || true; printf "%s: %s\n" "$1" "$(printf "%s" "$out" | head -1)";'
   echo '  printf "%s\n" "$out" | grep -Eq "(^|[^0-9.])v?${3//./\\.}([^0-9.]|\$)" || { echo "image: $1 is not $3"; return 1; }; }'
   for f in "$here"/harnesses/*.toml; do
     h=$(basename "$f" .toml); v=$(field "$f" version); c=$(field "$f" version_cmd); i=$(field "$f" install)
     [ -n "$v" ] && [ -n "$c" ] && [ -n "$i" ] || { echo "image: $h lacks version, version_cmd or install" >&2; exit 1; }
-    printf 'echo "== %s %s"\nif ! ( %s ) > /tmp/pad-install.log 2>&1; then echo "image: %s install failed"; tail -40 /tmp/pad-install.log; left="$left %s"\nelse hash -r; check %q %q %q || left="$left %s"; fi\n' \
-      "$h" "$v" "$i" "$h" "$h" "$h" "$c" "$v" "$h"
+    printf 'echo "== %s %s"\n( %s ) > "$log" 2>&1 || { echo "image: %s install failed"; tail -40 "$log"; }\nhash -r; check %q %q %q || left="$left %s"\n' \
+      "$h" "$v" "$i" "$h" "$h" "$c" "$v" "$h"
   done
-  echo 'rm -f /tmp/pad-install.log'
+  echo 'rm -f "$log"'
   echo '[ -z "$left" ] || echo "image: left out:$left"'
 } > "$tmp/user.sh"
 

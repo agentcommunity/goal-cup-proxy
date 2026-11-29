@@ -1632,30 +1632,46 @@ class HarnessFiles(unittest.TestCase):
 
 
 class Image(unittest.TestCase):
-    """image reads each harness file's version, version_cmd and install with tomllib: inline comments are fine."""
+    """image reads each harness file's version, version_cmd and install with tomllib: inline comments are fine. A fake
+    node plays sbx.mjs (create, exec, snapshot); no box, no network."""
 
-    def test_reads_a_commented_harness_file(self):
+    def image(self, harnesses, exec_):
+        """image on harness files {name: text}; exec_ is the fake node's exec arm ($5 the script, $D the temp dir)."""
         d = self.enterContext(tempfile.TemporaryDirectory())
         here, fake = os.path.join(d, "pad"), os.path.join(d, "bin")
         os.makedirs(os.path.join(here, "harnesses"))
-        shutil.copy(os.path.join(HERE, "image"), here)
-        with open(os.path.join(here, "harnesses", "x-cli.toml"), "w") as f:
-            f.write('version = "1.2.3"   # the pin\nversion_cmd = "x --version"  # prints it\n'
-                    "install = 'npm i -g \"x@1.2.3\"'  # one line\n[direct]  # the vendor\nmodel = \"m\"\n")
         os.makedirs(fake)
-        with open(os.path.join(fake, "node"), "w") as f:  # sbx.mjs: create, exec (keeps each script), snapshot
+        shutil.copy(os.path.join(HERE, "image"), here)
+        for name, text in harnesses.items():
+            with open(os.path.join(here, "harnesses", name + ".toml"), "w") as f:
+                f.write(text)
+        with open(os.path.join(fake, "node"), "w") as f:
             f.write('#!/bin/sh\ncase "$2" in create) echo \'{"name":"b"}\' ;; snapshot) echo \'{"snapshot":"s"}\' ;;\n'
-                    'exec) cat "$5" >> "$PAD_SEEN" ;; esac\n')
+                    "exec) %s ;; esac\n" % exec_)
         os.chmod(os.path.join(fake, "node"), 0o755)
-        seen = os.path.join(d, "seen.sh")
         r = subprocess.run(["bash", os.path.join(here, "image")], capture_output=True, text=True, timeout=60,
-                           env=dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"], PAD_SEEN=seen))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        with open(seen) as f:
+                           env=dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"], D=d))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return d, r.stdout
+
+    def test_reads_a_commented_harness_file(self):
+        d, _ = self.image({"x-cli": 'version = "1.2.3"   # the pin\nversion_cmd = "x --version"  # prints it\n'
+                                    "install = 'npm i -g \"x@1.2.3\"'  # one line\n[direct]  # the vendor\nmodel = \"m\"\n"},
+                          'cat "$5" >> "$D/seen.sh"')  # keeps each script
+        with open(os.path.join(d, "seen.sh")) as f:
             script = f.read()
         self.assertIn('npm i -g "x@1.2.3"', script)
         self.assertIn("check x-cli x\\ --version 1.2.3", script)
 
+    def test_a_harness_not_at_its_pin_is_left_out_and_the_snapshot_still_written(self):
+        files = {n: "version = %r\nversion_cmd = %r\ninstall = %r\n" % t for n, t in {  # (pin, version_cmd, install)
+            "broken": ("2.0.0", "echo none", "echo boom; false"), "flaky": ("1.0.0", "echo 1.0.0", "false"),
+            "ok": ("1.2.3", "echo ok 1.2.3", "true"), "old": ("3.0.0", "echo 2.9.0", "true")}.items()}
+        d, out = self.image(files, 'case " $* " in *" --sudo "*) ;; *) mkdir -p "$D/home"; HOME="$D/home" bash "$5" ;; esac')
+        with open(os.path.join(d, "pad", "image.id")) as f:
+            self.assertEqual(f.read(), "s\n")
+        left = [ln.split(":", 2)[2].split() for ln in out.splitlines() if ln.startswith("image: left out:")]
+        self.assertEqual(left, [["broken", "old"]], out)  # flaky's install failed, but its pin works
 
 class SnippetFill(unittest.TestCase):
     def test_fill_leaves_env_references_alone(self):
