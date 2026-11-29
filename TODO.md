@@ -15,7 +15,7 @@ The build uses each default below until the owner answers.
 4. Rules and judging. Default: yes to all three; a tier does not decide eligibility.
 5. Release order. Answered 26 Nov: the cup release is tagged from `main`, then `MIN_COMPETITION_VERSION` is raised to it and production deployed ([OPERATING](docs/OPERATING.md#dates-and-checklist)).
 6. Run 1's prompt. Default: not committed; without the file, A1 runs the pad's `full` prompt.
-7. Hermes and per-call matching. Default: per call when `state.db` has usable times, else per session.
+7. Hermes and per-call matching. Closed 29 Nov: moot, no release copies `state.db`; Hermes's task logs give parentage only.
 8. Short answers and the build budget. Default: the readings and report lines PRD-00 gives.
 9. The watchdog's jobs. Default: the `start` or `continue` process, as PRD-00 lists.
 10. Left guard class. Default: `[A-Za-z0-9_]`.

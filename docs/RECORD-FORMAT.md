@@ -406,7 +406,7 @@ the exit alone. For a run folder, the worst entry decides. Readers ignore keys t
 | `links` | LINK records read |
 | `checks` | Per check: `id`; `inv` (the invariant number, or null); `result` (`pass`, `skip`, `warn`, `named` or `fail`); `why` (one plain line, empty on a pass); `first` (`o`, `sid` and `wall` of the first finding at the worst level reached, or null; for the legs checks `o` and `sid` are null, `wall` may be, and `first` adds `thread`); `facts` (an object) |
 | `counts` | Recounted from the records: `model_requests` (model requests written, `http_post` plus `ws_up_msgs`), `req_whole`, `req_holes`, `gaps` (a count per reason name seen), `lost_bytes`, `lost_unknown`, `after_stop_bytes`, `mask_failclosed_bytes`, `off_ms`, `tunnels`, `native_files`, `hosts` and `tunnel_hosts` (maps), and `threads` (the length of the `threads` list) |
-| `harness_log` | What the harness's own log gave: `none` (not read, or nothing found), `totals` (a total per session) or `per_call` (one record per call) |
+| `harness_log` | What the harness's own log gave: `none` (not read, or nothing found) or `per_call` (one record per call) |
 | `provider_errors` | `{wire, native}`: for each leg, a count per error code the provider gave (else `http_<status>`, else `error`), one per failed call |
 | `threads` | One item per thread the legs checks compared, else an empty list: `thread` (null for the whole entry), `parent`, `harness` and `wire_ok` (calls), `wire_err`, `result`, and `history`, that thread's verdict from `history_complete` (`pass`, `warn`, `named`, `fail` or `skip`; null when the check named no such thread) |
 | `history` | The facts object of `history_complete`, below (null when the check is not in the list) |
@@ -462,17 +462,15 @@ note, a different host list, `mask_failclosed`, `gap_reason_unknown`, `record_ki
 history from before the record or whose text is missing with nothing to explain it.
 
 **Legs checks** (`legs.rs`): the recorded wire calls against the harness's own log, read from its
-`native_form`, threads and `children`; they name no harness.
+`reason`, threads and `children`; they name no harness.
 
 - `wire_keeps_up`: a model call the harness's own log shows that never reached the wire (a lost
   model call), or a harness that kept calling over 10 minutes after the wire's last call. It
   compares the running totals, and each 30-minute window from a harness call against the wire
   calls in it widened by the 2 minutes each way, so early wire-only calls cannot hide a later
-  loss. It compares call times, so it is `skip` ("no per-call times") when `harness_log` is
-  `totals`; only `threads_match` compares then.
+  loss.
 - `threads_match`: a thread with more calls in the harness log than ok calls on the wire (wire
-  calls above the harness count are no finding; a log that gives only a total per session is
-  compared by that total).
+  calls above the harness count are no finding).
 - `subagents_present`: a subagent the harness's parentage names that has no wire calls and no
   native stream. With `--harness-files`, every listed file must also have a `snapshot` stream or a
   `native` stream whose last END `seen` equals its size; a file with neither is `named` by a GAP on
@@ -485,10 +483,9 @@ over 10 minutes after the wire's last call, counts whatever the number. A findin
 a recorder-down GAP, or a conn GAP of a connection to a model host (a listed provider or gateway,
 or a host the participant or config named) that has an extent and a reason other than
 `after_stop`, covers the loss, from its start to two minutes after its end; `fail` when nothing
-names it. The totals form has no times, so any such cover in the entry names the excess; likewise
-any recorder-down GAP in the entry names a missing subagent. Only a recorder-down GAP covers a
-subagent that has no leg at all: a conn GAP explains wire calls of its own connection, not a
-native stream. A check is `skip` with its reason in `why` where it cannot compare, such as when
+names it. Any recorder-down GAP in the entry names a missing subagent. Only a recorder-down GAP
+covers a subagent that has no leg at all: a conn GAP explains wire calls of its own connection, not
+a native stream. A check is `skip` with its reason in `why` where it cannot compare, such as when
 the harness's own log is not read or could not be read, it holds no calls or no per-call times,
 no call carries a thread id, or (for `subagents_present`) parentage was not read.
 
@@ -557,7 +554,7 @@ entry, a run folder or one part file. It reads the record (the wire: requests, r
 the harness's own session files, kept in it as `native` and `snapshot` streams and read by the
 `start` event's `connector` id (below). A connector with no session reader gives wire calls only:
 `readable` is false and `reason` is `no_reader`. Native readers exist for `codex-cli`,
-`claude-code-cli`, `hermes-cli`, `gemini-cli`, `qwen-cli` and `kimi-code-cli`.
+`claude-code-cli`, `gemini-cli`, `qwen-cli` and `kimi-code-cli`.
 
 The summary is one JSON line on standard output (with `--json`, or without `--out`). `--out <dir>`
 creates the folder and writes `<name>.json`, the same summary, and `<name>.calls.jsonl`, one line
@@ -572,15 +569,14 @@ an open frame is no error.
 |---|---|
 | `v`, `reader`, `run`, `entry`, `connector`, `harness_version`, `sealed` | The summary version (1); the verifier's version; from the `start` event (`harness_version` is the first line of `<harness> --version`, or null); the last PART's entry id; whether a `seal` event was read |
 | `harness_semver`, `version_row`, `native_checked_on` | From the `start` event, the parsed build (or null) and the `match` of the `[[versions]]` row applied (null for the base); from the connector, the build its native reader was last checked on (its `checked` key), or null |
-| `readable`, `reason` | True when the native leg was read; else `reason` is `no_reader`, `snapshot_unreadable` (no database copy opened, even after the WAL repair) or `no_native` (no native call found while the wire had calls, or native streams were read, or a model host was tunnelled), else null |
+| `readable`, `reason` | True when the native leg was read; else `reason` is `no_reader` or `no_native` (no native call found while the wire had calls, or native streams were read, or a model host was tunnelled), else null |
 | `read_error` | True when decoding stopped early |
-| `native_until`, `db_set`, `harness_exited` | For a database copy the native leg was read from (Hermes), else null: the copy's time (native calls after it are not known), its set as `<boot>.<n>`, and whether the harness had exited |
 | `not_on_wire` | Listed hosts the harness reached through a tunnel, so their calls are not on the wire: items `{host, reason, conns}` |
 | `coverage` | `wire_calls`, `native_calls`, then the calls counted once each by join: `matched` (a wire and a native record of the same call), `native_only` (no `ok` wire copy), `wire_only` (no harness entry), `unattributed` (an `ok` wire call of a harness whose wire requests name a thread, with none named); and `joined_by_time`, `repeats_skipped`, `copied_skipped` (native lines skipped as repeats or as a child file's copied parent records), `lines_unread` (session-file lines that are not JSON; blank lines are not counted) |
 | `status` | Wire calls by `ok`, `rate_limited`, `error`, `cancelled`, `unknown` (all five always present), and `not_whole` (a request, reply or message that was cut or has a GAP) |
 | `models` | One item per model name (null when none was said): `model`, `requested` (names asked for, sorted), `calls`, `threads` (a count), `tokens` |
-| `threads` | One item per thread: `id`, `parent`, `depth`, `label`, `wire_calls`, `native_calls`, `native_only`, `native_total` (the harness's own call total, where it keeps one), `native_until`, `native_tokens` (its own per-session token totals, Hermes), `resumed` (the session began before this entry), `matched`, `status` (as above), `tokens`, `models` (name to calls), `effort` (sorted), `first`, `last`, `readable`, `reason` |
-| `tokens` | `merged`, `native` and `wire` (each the five token keys), `native_partial` (a thread is `resumed`, so its `native_tokens` are left out of `native`), `calls_without_usage` and `calls_without_usage_by_status` |
+| `threads` | One item per thread: `id`, `parent`, `depth`, `label`, `wire_calls`, `native_calls`, `native_only`, `matched`, `status` (as above), `tokens`, `models` (name to calls), `effort` (sorted), `first`, `last`, `readable`, `reason` |
+| `tokens` | `merged`, `native` and `wire` (each the five token keys), `calls_without_usage` and `calls_without_usage_by_status` |
 
 A call counts once: a native record with a wire twin is not counted again, and `usage_from` (`wire`
 or `native`) says which leg gave its numbers. A native record timed before the entry's first PART
@@ -622,11 +618,11 @@ per member over the lines of one `message.id`).
 
 The other connectors:
 
-- `hermes-cli`: native `state:state.db*` database copies, `delegation` `task-*.log` files (read by
-  path only) and `delegation-manifest` `manifest.json` snapshots.
+- `hermes-cli`: native `delegation` `task-*.log` files (read by path only) and
+  `delegation-manifest` `manifest.json` snapshots, for parentage only; no native calls.
 - `gemini-cli` and `qwen-cli`: native `chats:**/*.jsonl`. `kimi-code-cli`: native
   `wire:**/agents/<name>/wire.jsonl`, one file per agent.
-  These four join native calls to wire calls by time, a wire call with equal usage first.
+  These three join native calls to wire calls by time, a wire call with equal usage first.
 - `amp-cli`: threads from its thread socket (JSON-RPC frames on the WebSocket); no native leg.
 - `opencode-cli`, `opencode2-cli`, `kilo-cli`: thread and parent from request headers; no native
   reader. `goose-cli`, `crush-cli`: thread from a request header, parent links (ids only) from

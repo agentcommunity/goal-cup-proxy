@@ -1,14 +1,14 @@
 //! Legs (PRD-08 section 3): `wire_keeps_up`, `threads_match` and `subagents_present` over U1's call
 //! table, the provider error counts and the legs part of the coverage line. Integrity's one pass
 //! feeds U1's `Calls` (one table row per call); [`judge`] is pure over the table and the covers,
-//! which honesty collects. It reads `native_form`, threads and `children`, and names no harness.
+//! which honesty collects. It reads `reason`, threads and `children`, and names no harness.
 
 use crate::integrity::{Check, Res};
 use crate::timeline::Streams;
-use crate::usage::{CallRow, CallTable, Kind, Leg, NativeForm, Outcome, Reason, Shape};
+use crate::usage::{CallRow, CallTable, Kind, Leg, Outcome, Reason};
 use goalcup_format::dump::wall;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const MIN: u64 = 60_000_000_000;
 /// A call's wire leg may land this long before or after the harness logged it: the call pairing
@@ -58,7 +58,6 @@ pub struct Out {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Log {
     None,
-    Totals,
     PerCall,
 }
 
@@ -66,38 +65,31 @@ impl Log {
     fn name(self) -> &'static str {
         match self {
             Log::None => "none",
-            Log::Totals => "totals",
             Log::PerCall => "per_call",
         }
     }
 }
 
-/// The table with what both leg checks read: the covers, the thread cut-offs and call counts.
+/// The table with what both leg checks read: the covers and call counts.
 struct Ctx<'a> {
     t: &'a CallTable,
     covers: &'a [Cover],
     log: Log,
-    /// Each thread's `native_until`: its native calls after it are not known, so not compared.
-    until: HashMap<&'a str, u64>,
     native: u64,
     wire: u64,
 }
 
 impl<'a> Ctx<'a> {
     fn new(t: &'a CallTable, covers: &'a [Cover]) -> Self {
-        let log = match (t.readable(), t.native_form) {
-            (false, _) => Log::None,
-            (_, NativeForm::Totals) => Log::Totals,
-            _ => Log::PerCall,
+        let log = if t.readable() {
+            Log::PerCall
+        } else {
+            Log::None
         };
-        let until = (t.threads.iter())
-            .filter_map(|x| Some((x.id.as_str(), x.native_until?)))
-            .collect();
         let mut x = Ctx {
             t,
             covers,
             log,
-            until,
             native: 0,
             wire: 0,
         };
@@ -116,11 +108,6 @@ impl<'a> Ctx<'a> {
             at(r).is_some_and(|t| c.start_wall <= t && t <= c.end_wall.saturating_add(LAG))
         };
         self.covers.iter().any(hit)
-    }
-
-    fn known(&self, r: &CallRow) -> bool {
-        let cut = r.thread.as_deref().and_then(|id| self.until.get(id));
-        at(r).zip(cut).is_none_or(|(x, &c)| x <= c)
     }
 
     /// Why a per-call comparison cannot run, or "". A reader that found nothing while the wire
@@ -155,7 +142,7 @@ pub fn judge(t: &CallTable, covers: &[Cover]) -> (Vec<Check>, Out) {
             line
         },
         covers: covers.to_vec(),
-        timed: (x.calls().filter(|r| r.leg == Leg::Wire || x.known(r)))
+        timed: (x.calls())
             .filter_map(|r| {
                 let native = r.leg == Leg::Native;
                 Some(Timed {
@@ -280,7 +267,7 @@ fn wire_keeps_up(x: &Ctx) -> (Check, String) {
     let (mut h, mut w, mut w_open, mut last_wire) = (Vec::new(), Vec::new(), Vec::new(), None);
     for r in x.calls() {
         if r.leg == Leg::Native {
-            h.extend(at(r).filter(|_| x.known(r)));
+            h.extend(at(r));
         } else {
             last_wire = last_wire.max(at(r));
             let ok = at(r).filter(|_| !r.outcome.is_error());
@@ -289,7 +276,7 @@ fn wire_keeps_up(x: &Ctx) -> (Check, String) {
         }
     }
     let why = match x.unread() {
-        "" if x.log == Log::Totals || h.is_empty() => "no per-call times",
+        "" if h.is_empty() => "no per-call times",
         why => why,
     };
     if !why.is_empty() {
@@ -307,7 +294,7 @@ fn wire_keeps_up(x: &Ctx) -> (Check, String) {
     w.sort_unstable();
     w_open.sort_unstable();
     let mut open: Vec<u64> = (x.calls())
-        .filter(|r| r.leg == Leg::Native && x.known(r) && !x.covered(r))
+        .filter(|r| r.leg == Leg::Native && !x.covered(r))
         .filter_map(at)
         .collect();
     open.sort_unstable();
@@ -363,82 +350,43 @@ struct Acc {
     /// The `ok` wire calls not inside a cover.
     ok_open: u64,
     err: u64,
-    total: Option<u64>,
 }
 
 /// The check and the per-thread rows of the report.
 fn threads_match(x: &Ctx) -> (Check, Vec<Value>) {
     let c = Check::new("threads_match", None, Res::Pass, "");
-    let totals = x.log == Log::Totals;
     let mut by: BTreeMap<&str, Acc> = BTreeMap::new();
-    let (mut threaded, mut chat) = (false, 0u64);
     for r in x.calls() {
         let nat = r.leg == Leg::Native;
-        chat += u64::from(!nat && matches!(r.shape, Some(Shape::Chat | Shape::Anthropic)));
         let Some(a) = r.thread.as_deref().map(|id| by.entry(id).or_default()) else {
             continue;
         };
         a.parent = a.parent.take().or_else(|| r.parent.clone());
-        if nat && x.known(r) {
+        if nat {
             (a.h, a.open) = (a.h + 1, a.open + u64::from(!x.covered(r)));
-        } else if !nat {
-            threaded = true;
-            if r.outcome.is_error() {
-                a.err += 1;
-            } else {
-                (a.ok, a.ok_open) = (a.ok + 1, a.ok_open + u64::from(!x.covered(r)));
-            }
+        } else if r.outcome.is_error() {
+            a.err += 1;
+        } else {
+            (a.ok, a.ok_open) = (a.ok + 1, a.ok_open + u64::from(!x.covered(r)));
         }
     }
     for th in &x.t.threads {
-        let a = if totals {
-            Some(by.entry(&th.id).or_default())
-        } else {
-            by.get_mut(th.id.as_str())
-        };
-        if let Some(a) = a {
-            (a.parent, a.total) = (th.parent.clone().or(a.parent.take()), th.native_total);
+        if let Some(a) = by.get_mut(th.id.as_str()) {
+            a.parent = th.parent.clone().or(a.parent.take());
         }
     }
     let why = match x.unread() {
-        "" if totals && !by.values().any(|a| a.total.is_some()) => "no per-session totals",
         "" if by.is_empty() => "no call carries a thread id",
         why => why,
     };
     if !why.is_empty() {
         return (skip(c, why), Vec::new());
     }
-    if totals && !threaded {
-        // No wire call names a thread: the entry's totals against its chat calls (PRD-09 section 6).
-        let total = by
-            .values()
-            .filter_map(|a| a.total)
-            .fold(0, u64::saturating_add);
-        by = BTreeMap::from([(
-            "",
-            // The key `wire_ok` holds every chat call of the entry here, refused ones included
-            // (PRD-08 section 3.1), and `wire_err` stays 0.
-            Acc {
-                total: Some(total),
-                ok: chat,
-                ok_open: chat,
-                ..Acc::default()
-            },
-        )]);
-    }
-    let any = !x.covers.is_empty();
     let rows: Vec<(Value, Res)> = (by.iter())
         .map(|(id, a)| {
-            // The totals form cannot say when: any cover in the entry names the excess.
-            let tot = a.total.unwrap_or(0);
-            let (h, open) = if totals {
-                (tot, if any { 0 } else { tot })
-            } else {
-                (a.h, a.open)
-            };
-            let res = grade(bad(h, a.ok), bad(open, a.ok_open));
+            let res = grade(bad(a.h, a.ok), bad(a.open, a.ok_open));
             let thread = Some(*id).filter(|i| !i.is_empty());
-            let v = json!({"thread": thread, "parent": a.parent, "harness": h, "wire_ok": a.ok,
+            let v = json!({"thread": thread, "parent": a.parent, "harness": a.h, "wire_ok": a.ok,
                 "wire_err": a.err, "result": res.name(), "history": null});
             (v, res)
         })

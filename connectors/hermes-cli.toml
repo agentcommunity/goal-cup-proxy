@@ -45,9 +45,7 @@ no_prompts = [
 update_off = [{ file = "{home}/config.yaml", key = "updates.check", value = "false" }]
 
 [usage]
-# `state` is a native row of earlier builds, kept so their records still read.
 readers = [
-  { row = "state", file = "state.db*", reader = "hermes-db" },
   { row = "delegation", file = "task-*.log", reader = "hermes-task" },
   { row = "delegation-manifest", file = "manifest.json", reader = "hermes-manifest" },
 ]

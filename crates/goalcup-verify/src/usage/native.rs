@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::hints::{self, Reader};
 use super::shapes::{extra, less, model_name, safe_code};
-use super::sqlite::{Sets, Used};
+use super::sqlite::Sets;
 use super::{CallRow, Ctx, Kind, Leg, Outcome, Reason, Thread, Tokens};
 
 pub(super) struct NativeLeg {
@@ -34,12 +34,6 @@ pub(super) struct NativeLeg {
     pub(super) copied_skipped: u64,
     /// Session file lines that are not JSON.
     pub(super) lines_unread: u64,
-    /// The Hermes rows lack times or counts: the totals form, not per call.
-    pub(super) totals: bool,
-    /// Hermes database copies were recorded and none opened.
-    pub(super) unreadable: bool,
-    /// The Hermes database copy that was read.
-    pub(super) set: Option<Used>,
     /// A thread database's session id to its parent id, as the wire names them (Crush, Goose).
     pub(super) parents: BTreeMap<String, String>,
 }
@@ -64,7 +58,7 @@ pub(super) struct Native {
     gemini: BTreeMap<String, CallRow>,
     /// Claude Code agent id to its session and the last `agentType` a meta snapshot gave.
     agents: BTreeMap<String, (String, Option<String>)>,
-    /// Hermes database copies, or a thread database's (a connector has one or the other).
+    /// A thread database's copies (Crush, Goose).
     sets: Sets,
     /// Hermes delegation task log paths (plain text, never parsed), and the task indexes each
     /// delegation manifest names, by delegation id.
@@ -135,7 +129,7 @@ impl Native {
                     (StreamKind::Snapshot, Some(Reader::ClaudeMeta | Reader::HermesManifest)) => {
                         Src::Snap(file.0, Some(Vec::new()))
                     }
-                    (StreamKind::Snapshot, Some(Reader::HermesDb | Reader::ThreadDb)) => {
+                    (StreamKind::Snapshot, Some(Reader::ThreadDb)) => {
                         return self.sets.open(key(sid), &m);
                     }
                     (
@@ -255,13 +249,8 @@ impl Native {
     /// The native rows, threads and children of the entry. A file that names no thread keeps its
     /// rows, with `thread` `None`, so no native call leaves the count.
     pub(super) fn finish(self, ctx: &Ctx) -> NativeLeg {
-        let (h, parents) = match hints::thread_db(ctx.connector.as_deref()) {
-            Some(spec) => (Default::default(), self.sets.links(&spec)),
-            None => {
-                let h = self.sets.finish(&ctx.entry, ctx.first, ctx.segment > 0);
-                (h.unwrap_or_default(), BTreeMap::new())
-            }
-        };
+        let parents = (hints::thread_db(ctx.connector.as_deref()))
+            .map_or_else(BTreeMap::new, |spec| self.sets.links(&spec));
         let (mut owner, mut threads) = (HashMap::new(), BTreeMap::new());
         let mut kids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let (mut repeats_skipped, mut copied_skipped) = (0, 0);
@@ -407,28 +396,15 @@ impl Native {
         });
         kids.retain(|_, v| !v.is_empty());
         let list = |(k, v): (String, BTreeSet<String>)| (k, v.into_iter().collect());
-        let children = if !owner.is_empty() || hermes {
-            // state.db children are the same subagents under other ids: the task files win.
-            if !hermes {
-                for (k, v) in h.children {
-                    kids.entry(k).or_default().extend(v);
-                }
-            }
-            Some(kids.into_iter().map(list).collect())
-        } else {
-            (!h.threads.is_empty()).then_some(h.children)
-        };
+        let children = (!owner.is_empty() || hermes).then(|| kids.into_iter().map(list).collect());
         NativeLeg {
-            rows: rows.chain(h.rows.into_iter().map(|r| (r, None))).collect(),
+            rows: rows.collect(),
             children,
             task_logs: hermes,
-            threads: threads.into_values().chain(h.threads).collect(),
+            threads: threads.into_values().collect(),
             repeats_skipped,
             copied_skipped,
             lines_unread: self.lines_unread,
-            totals: h.totals,
-            unreadable: h.unreadable,
-            set: h.set,
             parents,
         }
     }

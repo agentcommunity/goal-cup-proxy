@@ -10,21 +10,20 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// A native session format this build reads: Codex `sessions:**/rollout-*.jsonl`, Claude Code
-/// `transcripts:**/*.jsonl`, the `meta:**/*.meta.json` snapshots, and Hermes's `state:state.db*`
-/// database copies (snapshot streams), Gemini CLI's `chats:**/*.jsonl` session files (calls,
-/// threads and parent links), Qwen Code's `chats:**/*.jsonl` session files (threads, links and
-/// calls), Hermes's delegation files: `task-<n>.log` plain-text logs (read by path only, never
-/// parsed) and the `manifest.json` snapshots (delegation id and task indexes), Kimi Code's
-/// `wire:**/agents/<name>/wire.jsonl` agent files (one per agent), and the session database copies
-/// of Crush (`db:crush.db*`) and Goose (`sessions:sessions.db*`), read for ids and parent ids
-/// only, as [`thread_db`] says. `ThreadDb` comes from a `thread_db` row, never from `readers`.
+/// `transcripts:**/*.jsonl`, the `meta:**/*.meta.json` snapshots, Gemini CLI's `chats:**/*.jsonl`
+/// session files (calls, threads and parent links), Qwen Code's `chats:**/*.jsonl` session files
+/// (threads, links and calls), Hermes's delegation files: `task-<n>.log` plain-text logs (read by
+/// path only, never parsed) and the `manifest.json` snapshots (delegation id and task indexes),
+/// Kimi Code's `wire:**/agents/<name>/wire.jsonl` agent files (one per agent), and the session
+/// database copies of Crush (`db:crush.db*`) and Goose (`sessions:sessions.db*`), read for ids and
+/// parent ids only, as [`thread_db`] says. `ThreadDb` comes from a `thread_db` row, never from
+/// `readers`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Reader {
     CodexRollout,
     ClaudeTranscript,
     ClaudeMeta,
-    HermesDb,
     GeminiChat,
     QwenChat,
     HermesTask,
@@ -191,10 +190,19 @@ pub(super) fn thread_rpc(connector: Option<&str>) -> bool {
     usage(connector).is_some_and(|u| u.thread_rpc)
 }
 
-/// True when this build has a native reader for the connector (a `readers` row); a connector
-/// with only wire thread keys keeps [`super::Reason::NoReader`].
+/// True when this build reads native calls for the connector (a `readers` row of a reader that
+/// yields calls); one whose files give only parentage or labels, or with only wire thread keys,
+/// keeps [`super::Reason::NoReader`].
 pub(super) fn reads_native(connector: Option<&str>) -> bool {
-    usage(connector).is_some_and(|u| !u.readers.is_empty())
+    use Reader::*;
+    let calls = [
+        CodexRollout,
+        ClaudeTranscript,
+        GeminiChat,
+        QwenChat,
+        KimiWire,
+    ];
+    usage(connector).is_some_and(|u| u.readers.iter().any(|r| calls.contains(&r.reader)))
 }
 
 /// A session database that gives parent links only, never calls: its table, its id and parent
@@ -302,7 +310,6 @@ mod tests {
             Some(ClaudeTranscript)
         );
         assert_eq!(r("claude-code-cli", "meta:p/a.meta.json"), Some(ClaudeMeta));
-        assert_eq!(r("hermes-cli", "state:state.db-wal"), Some(HermesDb));
         assert_eq!(r("hermes-cli", "delegation:d/task-3.log"), Some(HermesTask));
         assert_eq!(
             r("hermes-cli", "delegation-manifest:d/manifest.json"),
@@ -358,7 +365,6 @@ mod tests {
                 "claude-code-cli",
                 "codex-cli",
                 "gemini-cli",
-                "hermes-cli",
                 "kimi-code-cli",
                 "qwen-cli"
             ]
@@ -419,7 +425,7 @@ join = "time""#
             r#"readers = [{ row = "w", file = "agents/*/wire.jsonl", reader = "kimi-wire" }]"#;
         assert!(bad(&format!("{wire}\njoin = \"time\"")), "a / in file");
         let db = r#"thread_db = { row = "s", file = "s.db*", table = "t", id = "i", parent = "p", xxh3 = false }"#;
-        let read = r#"readers = [{ row = "s", file = "s.db*", reader = "hermes-db" }]"#;
+        let read = r#"readers = [{ row = "s", file = "s*.jsonl", reader = "qwen-chat" }]"#;
         assert!(
             bad(&format!("{read}\n{db}\njoin = \"time\"")),
             "readers and thread_db"
