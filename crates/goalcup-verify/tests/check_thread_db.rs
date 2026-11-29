@@ -81,8 +81,19 @@ fn db(name: &str, wal: bool, rows: &[(&str, Option<&str>)]) -> Vec<(String, Vec<
     out
 }
 
-/// A sealed entry of this connector: its calls, then the database files as snapshot streams of
-/// set `0.0` under the native row `row`.
+/// The database files as snapshot streams of copy `set` under the native row `row`.
+fn copy(e: &mut Entry, row: &str, set: &str, files: &[(String, Vec<u8>)]) {
+    for (file, body) in files {
+        let meta = json!({"path": format!("{row}:{file}"), "gen": 0, "form": "final",
+            "set": set, "harness_exited": true, "size": body.len()});
+        let s = e.open(StreamKind::Snapshot, 0, 0, meta);
+        e.data(s, 0, 0, body);
+        e.end(s, EndReason::Complete, body.len() as u64, Value::Null);
+    }
+}
+
+/// A sealed entry of this connector: its calls, then the database files as copy `0.0` under the
+/// native row `row`.
 fn entry(
     name: &str,
     connector: &str,
@@ -92,13 +103,7 @@ fn entry(
 ) -> PathBuf {
     let mut e = Entry::new(name);
     calls(&mut e);
-    for (file, body) in files {
-        let meta = json!({"path": format!("{row}:{file}"), "gen": 0, "form": "final",
-            "set": "0.0", "harness_exited": true, "size": body.len()});
-        let s = e.open(StreamKind::Snapshot, 0, 0, meta);
-        e.data(s, 0, 0, body);
-        e.end(s, EndReason::Complete, body.len() as u64, Value::Null);
-    }
+    copy(&mut e, row, "0.0", files);
     e.count();
     let dir = e.seal();
     let set = |v: &mut Value| v["connector"] = connector.into();
@@ -187,6 +192,28 @@ fn goose_parent_comes_from_its_database_through_the_wal() {
         linked(&t, GOOSE_ROOT, GOOSE_KID, 3);
         assert!(t.threads.iter().all(|x| x.id != GOOSE_OLD));
     }
+}
+
+/// A newer copy that does not open (a mask starred its database header) falls back to the older
+/// one.
+#[test]
+fn a_newer_copy_that_does_not_open_falls_back_to_the_older_one() {
+    let rows = [(GOOSE_ROOT, None), (GOOSE_KID, Some(GOOSE_ROOT))];
+    let files = db("sessions.db", false, &rows);
+    let mut broken = files.clone();
+    broken[0].1[..16].fill(b'*');
+    let dir = entry(
+        "thread-db-newer-broken",
+        "goose-cli",
+        "sessions",
+        &files,
+        |e| {
+            copy(e, "sessions", "0.1", &broken);
+            chat(e, &[("agent-session-id", GOOSE_ROOT)]);
+            chat(e, &[("agent-session-id", GOOSE_KID)]);
+        },
+    );
+    linked(&call_table(&dir), GOOSE_ROOT, GOOSE_KID, 2);
 }
 
 #[test]
