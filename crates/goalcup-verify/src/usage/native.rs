@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use goalcup_format::dump::parse_wall;
 use goalcup_format::{Record, StreamKind};
 use serde_json::Value;
 
@@ -175,7 +176,7 @@ impl Native {
                             self.lines_unread += 1;
                             continue;
                         };
-                        let at = v["timestamp"].as_str().and_then(ts);
+                        let at = v["timestamp"].as_str().and_then(parse_wall);
                         let row = || {
                             let mut r = CallRow::new(Leg::Native, &ctx.entry, boot, Kind::Call);
                             (r.path, r.wall_start) = (Some(file.0.clone()), at);
@@ -770,33 +771,4 @@ fn file_uuid(path: &str) -> Option<String> {
     let u = stem.get(stem.len().checked_sub(36)?..)?;
     let hex = u.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-');
     (hex && u.matches('-').count() == 4).then(|| u.to_string())
-}
-
-/// An RFC 3339 UTC time (`Z`, optional fraction) as ns since the Unix epoch.
-pub(super) fn ts(s: &str) -> Option<u64> {
-    let num = |x: &str| {
-        x.parse::<i64>()
-            .ok()
-            .filter(|_| x.bytes().all(|c| c.is_ascii_digit()))
-    };
-    let (date, time) = s.strip_suffix('Z')?.split_once('T')?;
-    let (hms, frac) = time.split_once('.').unwrap_or((time, "0"));
-    let f: Option<Vec<i64>> = date.split('-').chain(hms.split(':')).map(num).collect();
-    let [y, m, d, h, mi, se] = f?[..] else {
-        return None;
-    };
-    let ok = (1970..=2200).contains(&y)
-        && (1..=12).contains(&m)
-        && (1..=31).contains(&d)
-        && h < 24
-        && mi < 60
-        && se <= 60;
-    let ns = num(frac).filter(|_| ok && frac.len() <= 9)? * 10i64.pow(9 - frac.len() as u32);
-    // Days from civil (H. Hinnant): years start in March, eras of 400 years.
-    let y = if m <= 2 { y - 1 } else { y };
-    let (era, mp) = (y.div_euclid(400), (m + 9) % 12);
-    let yoe = y - era * 400;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 + d - 1;
-    let secs = (((days - 719_468) * 24 + h) * 60 + mi) * 60 + se;
-    u64::try_from(secs * 1_000_000_000 + ns).ok()
 }

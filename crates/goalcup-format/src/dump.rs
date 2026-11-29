@@ -157,6 +157,42 @@ fn json_or_text(b: &[u8]) -> Value {
     serde_json::from_slice(b).unwrap_or_else(|_| String::from_utf8_lossy(b).into_owned().into())
 }
 
+/// UTC text as [`wall`] writes it (`2026-11-07T10:00:01Z`, up to 9 fraction digits) as Unix
+/// nanoseconds, for the years 1970 to 2200. `None` when it does not parse.
+pub fn parse_wall(t: &str) -> Option<u64> {
+    let digits = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<i64>().ok())?
+    };
+    let num = |at: usize, len: usize| digits(t.get(at..at + len)?);
+    let seps = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')];
+    let frac = match t.get(19..)?.strip_suffix('Z')? {
+        "" => "0",
+        f => f.strip_prefix('.')?,
+    };
+    if !seps.iter().all(|(i, c)| t.as_bytes().get(*i) == Some(c)) || frac.len() > 9 {
+        return None;
+    }
+    let (y, m, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    let (h, mi, s) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    let ok = (1970..=2200).contains(&y)
+        && (1..=12).contains(&m)
+        && (1..=31).contains(&d)
+        && h < 24
+        && mi < 60
+        && s <= 60;
+    let ns = digits(frac).filter(|_| ok)? * 10i64.pow(9 - frac.len() as u32);
+    // Days since 1970-01-01 from the civil date (Howard Hinnant's algorithm): years start in
+    // March, eras of 400 years.
+    let y = if m <= 2 { y - 1 } else { y };
+    let (era, mp) = (y.div_euclid(400), (m + 9) % 12);
+    let yoe = y - era * 400;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 + d - 1;
+    let secs = (((days - 719_468) * 24 + h) * 60 + mi) * 60 + s;
+    u64::try_from(secs * 1_000_000_000 + ns).ok()
+}
+
 /// Unix nanoseconds as UTC text: `2026-11-07T00:00:00Z`, with 3, 6 or 9 fraction digits when
 /// they are not zero.
 pub fn wall(ns: u64) -> String {
