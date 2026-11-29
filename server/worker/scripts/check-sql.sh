@@ -19,10 +19,11 @@
 #   sh server/worker/scripts/check-sql.sh
 #   sh server/worker/scripts/check-sql.sh --find    prints the Postgres folder it would use (gate.sh asks)
 #
-# Needs PostgreSQL's initdb, pg_ctl and psql from one folder: PG_BIN=<dir> when set, else the real folder
-# of the initdb on PATH (a link such as /usr/local/bin/initdb is followed to the folder that holds psql),
-# else the newest /usr/lib/postgresql/*/bin. Exit 2 when there is no initdb. Run as root, the server runs
-# as the postgres user. Exit 0 means every step passed.
+# Needs PostgreSQL's initdb, pg_ctl and psql from one folder: PG_BIN=<dir> when set, else the folder of
+# the initdb on PATH when psql is beside it, else that initdb's real folder (a link such as
+# /usr/local/bin/initdb is followed to the folder that holds psql), else the newest
+# /usr/lib/postgresql/*/bin. Exit 2 when there is no initdb. Run as root, the server runs as the
+# postgres user. Exit 0 means every step passed.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,7 +38,8 @@ port=54329
 
 if [ -z "${PG_BIN:-}" ]; then
   if command -v initdb >/dev/null 2>&1; then
-    PG_BIN=$(dirname "$(readlink -f "$(command -v initdb)")")
+    PG_BIN=$(dirname "$(command -v initdb)")
+    [ -x "$PG_BIN/psql" ] || PG_BIN=$(dirname "$(readlink -f "$(command -v initdb)")")
   else
     PG_BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)
   fi
