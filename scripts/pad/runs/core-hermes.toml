@@ -1,4 +1,4 @@
-# core-hermes.toml: the core tier rows for hermes-cli (fault-free full run for direct, gateway and dodger), PRD-12 release check
+# core-hermes.toml: the Linux tier rows for hermes-cli (fault-free full run for direct, gateway and dodger)
 harness = "hermes-cli"
 key = "deepseek"
 case = "all"

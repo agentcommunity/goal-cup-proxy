@@ -112,7 +112,9 @@ and prints one table; the ladder is `micro`, `cycle` and `full`, and the other f
 failure, 3 inconclusive, 2 a usage error. The staging Worker's address is not in the repo: set `PAD_STAGING_URL` (an `https` address whose first host label contains `staging`) or `staging_url` in an untracked settings file. Model keys are named in `scripts/pad/pad.toml` and read by name
 from the conductor's environment; they and the staging approval and database credentials never enter the
 sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md` (it keeps every committed row: to drop one, delete
-its line in `scripts/pad/rows/pad-rows.jsonl` and run it again), and
+its line in `scripts/pad/rows/pad-rows.jsonl`, and its folder under `pad-out/` on this machine, and run it again; when two rows PRs
+from two machines conflict on the files it writes, take main's copies with `git checkout origin/main -- scripts/pad/rows connectors/tiers.toml`
+and run it again), and
 `scripts/pad/table --release-check <commit>` is the release gate ([Releasing](#releasing)). For the core harnesses it needs a passing `full` row for every build in the harness file's `release_versions` on macOS arm64 (`darwin-arm64`). Design and
 settings: `scripts/pad/pad.toml` and the mode files in `scripts/pad/runs/`.
 
@@ -144,6 +146,16 @@ HEAD into `~/gc-release-build/<sha8>`, checks the new build reaches staging, run
 `scripts/pad/runs/release/` in chains at once, and ends with `scripts/pad/table` and the release check.
 Run it only after the last merge under `GUARDED` in `scripts/pad/table`: a later change there voids the rows.
 If it stops at the reach check, allow that `goalcup` build in Little Snitch (or another network filter) and run it again.
+If a sign-in has expired, run setup with the round build, sign in when the harness opens, quit it, then run `--only signin`:
+
+```sh
+b=~/gc-release-build/<sha8>   # the build release-rows made
+GOALCUP_HOME="${GOALCUP_SIGNIN_HOME:-$HOME/gc-signin/home}" "$b/goalcup" setup --harness claude-code-cli
+GOALCUP_HOME="${GOALCUP_SIGNIN_HOME:-$HOME/gc-signin/home}" "$b/goalcup" setup --harness codex-cli
+```
+
+Keep that home's path: Claude Code on macOS keys its Keychain login by the config folder's path.
+
 The two exec verdicts stay your judgement: it prints the `goalcup-verify dump` commands and where the verdict files go.
 To rerun one chain: `python3 scripts/pad/release-rows --only <chain>` (`--dry-run` lists the chains).
 
@@ -245,8 +257,11 @@ line, fix it or run again, before assuming nothing is new.
 Classify a new build within 2 hours, on the pad (serial, one Mac). Install that exact build on the Mac with the
 `install` line of `scripts/pad/harnesses/<id>.toml`, the version changed (for Hermes, the tag and the `--commit`
 hash). Copy `scripts/pad/runs/micro.toml`, set its `harness` and `key` lines for that harness (`key` names one
-in `scripts/pad/pad.toml`), add `where = "here"`, and run `python3.11 scripts/pad/pad <your copy>`. Without
-`where = "here"` the row runs in the sandbox image, on the build pinned there, not the new one. On the Mac, a row for one installed build sets `versions = ["<v>"]` and `here_path = ["<dir of that install's bin>"]` (absolute, put first on PATH for that run only; example: `scripts/pad/runs/here-hermes-0.22.6.toml`). Amp has no pad key (`key_kind = "none"`): install the build by hand
+in `scripts/pad/pad.toml`), add `where = "here"` and `build = "/Users/<you>/gc-release-build/<sha8>"`, and run `python3.11 scripts/pad/pad <your copy>`.
+That is the release's own build, which `release-rows` left there, written out in full (`build` takes no `~`): on the Mac,
+`pad-out/build` holds the Linux build that sandbox rows push. If the folder is gone: at the release tag,
+`cargo build --release --locked -p goalcup -p goalcup-verify`, copy both from `target/release` into it, and `git rev-parse HEAD > <it>/commit`. Without
+`where = "here"` the row runs in the sandbox image, on the build pinned there, not the new one. On the Mac, a row for one installed build sets `versions = ["<v>"]` and `here_path = ["<dir of that install's bin>"]` (absolute, put first on PATH for that run only; example, with its `build` line: `scripts/pad/runs/here-hermes-0.22.6.toml`). Amp has no pad key (`key_kind = "none"`): install the build by hand
 and run it as in [Amp section 1](harnesses/amp-cli.md#1-run-one-prompt-in-chat-mode-first).
 
 | Outcome | Do |
