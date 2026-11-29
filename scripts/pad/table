@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The pad's table (PRD-12 section 9).
 
-With no row.json under pad-out/, write connectors/tiers.toml from the committed pad-rows.jsonl (the seed if none); with rows, also pad-rows.jsonl and
-PAD-RESULTS.md. `--release-check <commit>` reads only pad-rows.jsonl as committed at <commit>: exit 0 when the release
-rows hold, 1 naming each missing or differing item, 2 on a usage error. Needs Python 3.11 or later; an older python3 re-runs it.
+Lay every row.json under pad-out/ over the committed pad-rows.jsonl by connector, case, started, entry, harness_version,
+os, mode and variant, so a re-checked folder replaces its committed copy, then write connectors/tiers.toml,
+pad-rows.jsonl and PAD-RESULTS.md.
+`--release-check <commit>` reads only pad-rows.jsonl as committed at <commit>: exit 0 when the release rows hold, 1 naming
+each missing or differing item, 2 on a usage error. Needs Python 3.11 or later; an older python3 re-runs it.
 """
 import json, os, re, shutil, subprocess, sys
 from pathlib import Path
@@ -286,7 +288,11 @@ def main(argv):
     if argv:
         print("usage: scripts/pad/table [--release-check <commit>]", file=sys.stderr)
         return 2
-    rows, found = [], sorted(PAD_OUT.rglob("row.json")) if PAD_OUT.is_dir() else []
+    rows, new = [], []  # no committed rows and no pad-out/: the phase 0 seed
+    if (ROOT / ROWS_REL).is_file():
+        rows = [r for r in map(json.loads, filter(str.strip, (ROOT / ROWS_REL).read_text(encoding="utf-8").splitlines()))
+                if isinstance(r, dict)]
+    found = sorted(PAD_OUT.rglob("row.json")) if PAD_OUT.is_dir() else []
     for p in found:
         r = None
         try:
@@ -294,22 +300,26 @@ def main(argv):
         except (OSError, ValueError):
             pass
         if isinstance(r, dict):
-            rows.append(r)
+            new.append(r)
         else:
             print("table: skipped unreadable %s" % p.relative_to(ROOT), file=sys.stderr)
-    committed = not found and (ROOT / ROWS_REL).is_file()  # no pad-out: render the committed rows, rewrite nothing else
-    if committed:
-        rows = [r for r in map(json.loads, (ROOT / ROWS_REL).read_text(encoding="utf-8").splitlines()) if isinstance(r, dict)]
-    tiers, text = render_all(rows)  # neither: the phase 0 seed
+    # A pad-out/ row replaces each committed row with its key; distinct pad-out/ rows never replace each other, and a
+    # byte-identical copy (an old committed-rows/ folder beside its run) counts once. Rows without entry (a refused
+    # start) share a second when a versions list runs its versions together.
+    key = lambda r: tuple(str(r.get(k) or "") for k in ("connector", "case", "started", "entry", "harness_version", "os",
+                                                         "mode", "variant"))
+    line = lambda r: json.dumps(r, sort_keys=True, separators=(",", ":"))
+    new = list({line(r): r for r in new}.values())
+    over = set(map(key, new))
+    rows = [r for r in rows if key(r) not in over] + new
+    # The file's order is the order the release check reads, so rows with the same started give the same tiers.
+    rows = sorted(rows, key=lambda r: (str(r.get("connector") or ""), str(r.get("case") or ""), started(r), line(r)))
+    tiers, text = render_all(rows)
     write(TIERS, text)
-    if found:
-        lines = sorted(((str(r.get("connector") or ""), str(r.get("case") or ""), started(r)),
-                        json.dumps(r, sort_keys=True, separators=(",", ":"))) for r in rows)
-        write(ROOT / ROWS_REL, "".join(line + "\n" for _, line in lines))
-        write(RESULTS, results_md(rows, tiers))
-    print("table: %d of %d rows read; wrote %s%s" % (len(rows), len(found), TIERS.relative_to(ROOT),
-                                                     ", %s, PAD-RESULTS.md" % ROWS_REL if found
-                                                     else " (from %s)" % ROWS_REL if committed else " (seed)"))
+    write(ROOT / ROWS_REL, "".join(line(r) + "\n" for r in rows))
+    write(RESULTS, results_md(rows, tiers))
+    print("table: %d rows, %d row.json under pad-out/; wrote %s, %s, PAD-RESULTS.md" % (
+        len(rows), len(found), TIERS.relative_to(ROOT), ROWS_REL))
     return 0
 
 if __name__ == "__main__":
