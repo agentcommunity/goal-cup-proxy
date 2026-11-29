@@ -133,16 +133,7 @@ impl Native {
                     (StreamKind::Snapshot, Some(Reader::ThreadDb)) => {
                         return self.sets.open(key(sid), &m);
                     }
-                    (
-                        StreamKind::Native,
-                        Some(
-                            r @ (Reader::CodexRollout
-                            | Reader::ClaudeTranscript
-                            | Reader::GeminiChat
-                            | Reader::QwenChat
-                            | Reader::KimiWire),
-                        ),
-                    ) => {
+                    (StreamKind::Native, Some(r)) if r.yields_calls() => {
                         let f = File {
                             codex: r == Reader::CodexRollout,
                             gemini: r == Reader::GeminiChat,

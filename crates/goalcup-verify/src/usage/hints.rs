@@ -33,6 +33,17 @@ pub(super) enum Reader {
     ThreadDb,
 }
 
+impl Reader {
+    /// True for a reader that yields native calls; the others give only parentage or labels.
+    pub(super) fn yields_calls(self) -> bool {
+        use Reader::*;
+        matches!(
+            self,
+            CodexRollout | ClaudeTranscript | GeminiChat | QwenChat | KimiWire
+        )
+    }
+}
+
 /// A connector's `[usage]` table. A `thread` or `parent` key is a request header name (any case),
 /// or a `/`-led JSON pointer into a WebSocket `response.create`; the first key present wins.
 #[derive(Default, Deserialize)]
@@ -187,15 +198,7 @@ pub(super) fn thread_rpc(connector: Option<&str>) -> bool {
 /// yields calls); one whose files give only parentage or labels, or with only wire thread keys,
 /// keeps [`super::Reason::NoReader`].
 pub(super) fn reads_native(connector: Option<&str>) -> bool {
-    use Reader::*;
-    let calls = [
-        CodexRollout,
-        ClaudeTranscript,
-        GeminiChat,
-        QwenChat,
-        KimiWire,
-    ];
-    usage(connector).is_some_and(|u| u.readers.iter().any(|r| calls.contains(&r.reader)))
+    usage(connector).is_some_and(|u| u.readers.iter().any(|r| r.reader.yields_calls()))
 }
 
 /// A session database that gives parent links only, never calls: its table, its id and parent
