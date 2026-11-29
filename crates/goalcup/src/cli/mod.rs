@@ -245,18 +245,6 @@ pub struct ServerJson {
     pub hosts_file: Option<PathBuf>,
     /// The run's parts in the order they started.
     pub entries: Vec<EntryFacts>,
-    /// The last continue call this run sent, saved before it was sent. While its part is still the
-    /// last, the next continue sends the same `session_id`, so a lost reply gets the same part
-    /// back. None in a file an older goalcup wrote.
-    #[serde(default)]
-    pub last_continue: Option<ContinueCall>,
-}
-
-/// A continue call as sent: the part it continued from and the id that makes it repeatable.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ContinueCall {
-    pub previous_entry_id: String,
-    pub session_id: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -356,11 +356,51 @@ fn a_run_whose_time_is_up_is_not_continued() {
     );
     let mut w = World::new(Some(worker.url()));
     w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
-    let before = w.ids();
+    let before = w.server_json();
     let stop = w.prepare().err().expect("refused");
     assert_eq!(stop.code, 1);
-    assert_eq!(w.ids(), before);
+    assert_eq!(w.server_json(), before);
     assert_eq!(w.folders(), 1);
+}
+
+/// A refused continue of an older run leaves the newer run the one a plain `goalcup continue` or
+/// `goalcup status` picks.
+#[test]
+fn a_refused_continue_of_an_older_run_leaves_the_newer_run_the_newest() {
+    let worker = FakeWorker::start();
+    let closed = Some((410, json!({"error": "closed"})));
+    worker.inject(
+        Route::Continue,
+        Inject {
+            answer: closed,
+            ..Inject::default()
+        },
+    );
+    let mut w = World::new(Some(worker.url()));
+    w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
+    let newer = w.gc().join("runs/r00000000000000b2");
+    std::fs::create_dir_all(&newer).unwrap();
+    std::fs::copy(w.run_dir().join("server.json"), newer.join("server.json")).unwrap();
+    let now = std::time::SystemTime::now();
+    for (dir, ago) in [(w.run_dir(), 120), (newer, 60)] {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(dir.join("server.json"));
+        let at = now - std::time::Duration::from_secs(ago);
+        file.unwrap().set_modified(at).unwrap();
+    }
+    let a = Args {
+        run: Some(RUN_ID),
+        connector: Some(&w.connector),
+        hosts: None,
+    };
+    let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
+    let stop = prepare(&a, &w.gc(), &w.project, &vars, &mut Vec::new())
+        .err()
+        .expect("refused");
+    assert_eq!((stop.code, stop.text.as_str()), (1, text::TIME_UP));
+    let picked = goalcup::cli::find(&w.gc(), None).unwrap();
+    assert_eq!(picked.run, "r00000000000000b2");
 }
 
 /// Runs the real `goalcup continue` in `w` against `worker`, which stores the part and drops the
@@ -386,6 +426,8 @@ fn lose_the_reply(w: &World, worker: &FakeWorker) {
         .spawn()
         .unwrap();
     let held = worker.entries().len();
+    // This relies on the client's first retry waiting 5 s (`approve::send`, no `Retry-After`): a
+    // retry would get the part and launch, and this loop sends Ctrl-C within 20 ms of the commit.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while worker.entries().len() == held {
         if let Some(status) = child.try_wait().unwrap() {
@@ -419,16 +461,15 @@ fn a_lost_continue_reply_is_the_same_part_at_the_next_continue() {
     assert_eq!(w.folders(), 2);
 }
 
-/// A copy of the run folder taken before the run went on elsewhere asks with its own id.
+/// A copy of the run folder on another computer, taken before the run went on, asks with its own id.
 #[test]
 fn a_copied_run_folder_that_sends_a_different_id_still_gets_409() {
     let worker = FakeWorker::start();
-    let mut w = World::new(Some(worker.url()));
+    let [mut w, mut copy] = [(); 2].map(|()| World::new(Some(worker.url())));
     w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
-    let copy = w.server_json();
+    copy.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
     drop(w.prepare().unwrap_or_else(|s| panic!("{}", s.text)));
-    std::fs::write(w.run_dir().join("server.json"), &copy).unwrap();
-    let stop = w.prepare().err().expect("refused");
+    let stop = copy.prepare().err().expect("refused");
     assert_eq!((stop.code, stop.text.as_str()), (1, text::ELSEWHERE));
     assert_eq!(worker.entries().len(), 2);
 }

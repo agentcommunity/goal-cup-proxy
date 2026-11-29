@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::approve::{self, Stop};
 use super::start::{self, Part, Ready};
 use super::{
-    ContinueCall, EntryFacts, Server, ServerJson, alive, awake, credential, entry_dir, fail, find,
-    home, log, push, read_json, say, server_json, skill, status_json, text, watchdog_alive,
+    EntryFacts, Server, ServerJson, alive, awake, credential, entry_dir, fail, find, home, log,
+    push, read_json, say, server_json, skill, status_json, text, watchdog_alive,
 };
 use crate::connector::{self, Env};
 use crate::mask::{Masker, launch_values};
@@ -223,26 +223,24 @@ pub fn prepare(
     }
 
     // Step 2: the server's next part of the same run, or a local one.
-    let mut next: ServerJson = sj.clone();
-    let path = server_json(&found.run_dir);
-    let not_written = |_| Stop {
-        text: text::not_written(&path),
-        code: 3,
-    };
     let (entry, segment, left) = match (&base, secret) {
         (Some(base), Some(secret)) => {
             // The call is saved before it is sent. While the last part is the one it continued,
             // its id is sent again, and the server hands back the part a lost reply carried.
-            let session_id = match &sj.last_continue {
-                Some(c) if c.previous_entry_id == last => c.session_id.clone(),
+            let saved = found.run_dir.join("continue.json");
+            let session_id = match read_json::<ContinueCall>(&saved) {
+                Some(c) if c.previous_entry_id == last => c.session_id,
                 _ => start::session_id(),
             };
-            next.last_continue = Some(ContinueCall {
+            let call = ContinueCall {
                 previous_entry_id: last.clone(),
                 session_id: session_id.clone(),
-            });
-            let bytes = serde_json::to_vec(&next).unwrap_or_default();
-            approve::put(&path, &bytes).map_err(not_written)?;
+            };
+            let bytes = serde_json::to_vec(&call).unwrap_or_default();
+            approve::put(&saved, &bytes).map_err(|_| Stop {
+                text: text::not_written(&saved),
+                code: 3,
+            })?;
             let body = json!({
                 "previous_entry_id": last, "connector_id": connector.id,
                 "connector_sha256": connector.sha256, "workspace": project.to_string_lossy(),
@@ -250,31 +248,9 @@ pub fn prepare(
                 "proxy_version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS,
             });
             let client = ServerClient::new(base, Some(Token::new(secret)));
-            let call = format!("/v1/runs/{}/continue", found.run);
+            let path = format!("/v1/runs/{}/continue", found.run);
             let _ = writeln!(out, "{}", text::ASKING_SERVER);
-            let got: Next = approve::send(&client, &call, &body, true).map_err(|e| match e {
-                ServerError::Status { status: 410, .. } => refuse(text::TIME_UP),
-                ServerError::Status { status: 409, .. } => refuse(text::ELSEWHERE),
-                ServerError::Status {
-                    status,
-                    code,
-                    message,
-                    ..
-                } if status < 500 => refuse(text::refused(if message.is_empty() {
-                    &code
-                } else {
-                    &message
-                })),
-                // No answer, or one that could not be read: the part may be stored already.
-                e => Stop {
-                    text: format!(
-                        "{} Nothing was started. {}",
-                        text::server_unreachable(&e),
-                        text::CONTINUE_AGAIN
-                    ),
-                    code: 3,
-                },
-            })?;
+            let got: Next = approve::send(&client, &path, &body, true).map_err(not_continued)?;
             if !approve::is_id(&got.entry_id, 'e') {
                 return Err(Stop {
                     text: text::bad_answer(),
@@ -296,6 +272,7 @@ pub fn prepare(
             None,
         ),
     };
+    let mut next: ServerJson = sj.clone();
     next.entries.push(EntryFacts {
         id: entry.clone(),
         harness_version: plan.harness_version.clone(),
@@ -305,7 +282,11 @@ pub fn prepare(
         segment: Some(segment),
     });
     let bytes = serde_json::to_vec(&next).unwrap_or_default();
-    approve::put(&path, &bytes).map_err(not_written)?;
+    let path = server_json(&found.run_dir);
+    approve::put(&path, &bytes).map_err(|_| Stop {
+        text: text::not_written(&path),
+        code: 3,
+    })?;
 
     // Steps 7 to 9 of `start`: the sleep lock, the skill and the launch block.
     let new_dir = entry_dir(home, &found.run, &entry);
@@ -421,4 +402,59 @@ struct Next {
     seconds_left: u64,
     #[serde(default)]
     notes: super::notes::Notes,
+}
+
+/// The last continue call, saved in the run folder's `continue.json` before it is sent: the part it
+/// continued from and the id that makes it repeatable. Not in `server.json`, whose time orders the
+/// runs, so a refused call leaves that file as it was.
+#[derive(Serialize, Deserialize)]
+struct ContinueCall {
+    previous_entry_id: String,
+    session_id: String,
+}
+
+/// The stop for a continue call that got no part.
+fn not_continued(e: ServerError) -> Stop {
+    match e {
+        ServerError::Status { status: 410, .. } => refuse(text::TIME_UP),
+        ServerError::Status { status: 409, .. } => refuse(text::ELSEWHERE),
+        ServerError::Status {
+            status,
+            code,
+            message,
+            ..
+        } if status < 500 && status != 429 => refuse(text::refused(if message.is_empty() {
+            &code
+        } else {
+            &message
+        })),
+        // No answer, one that could not be read (the part may be stored already), or a 429 that
+        // outlasted the retries.
+        e => Stop {
+            text: format!(
+                "{} Nothing was started. {}",
+                text::server_unreachable(&e),
+                text::CONTINUE_AGAIN
+            ),
+            code: 3,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `429` still there when the retries end is no answer yet, like an outage.
+    #[test]
+    fn a_429_after_the_retries_says_to_continue_again() {
+        let stop = not_continued(ServerError::Status {
+            status: 429,
+            code: "rate_limited".to_owned(),
+            message: String::new(),
+            retry_after: None,
+        });
+        assert_eq!(stop.code, 3);
+        assert!(stop.text.contains(text::CONTINUE_AGAIN), "{}", stop.text);
+    }
 }
