@@ -23,7 +23,8 @@ pub(super) struct NativeLeg {
     /// One per native call, with its Claude Code `requestId` (else `None`).
     pub(super) rows: Vec<(CallRow, Option<String>)>,
     /// Every thread a file, a spawn or a meta snapshot names. Readable (reason `None`) only when it
-    /// owns a read session file; the others keep their entry and parent with [`Reason::NoNative`].
+    /// owns a read session file; the others keep their entry and parent with [`Reason::NoNative`],
+    /// or [`Reason::NoReader`] when the connector has no call reader, as the entry says.
     pub(super) threads: Vec<Thread>,
     /// `Some` when any session file named its thread.
     pub(super) children: Option<BTreeMap<String, Vec<String>>>,
@@ -246,8 +247,13 @@ impl Native {
         let (mut owner, mut threads) = (HashMap::new(), BTreeMap::new());
         let mut kids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let (mut repeats_skipped, mut copied_skipped) = (0, 0);
+        let unread = if hints::reads_native(ctx.connector.as_deref()) {
+            Reason::NoNative
+        } else {
+            Reason::NoReader
+        };
         let named = |id: &String| Thread {
-            reason: Some(Reason::NoNative),
+            reason: Some(unread),
             ..Thread::new(id)
         };
         // Gemini files as (id, parent), and the main chats among them with the 8-hex suffix of
@@ -342,7 +348,7 @@ impl Native {
             kids.entry(session).or_default().insert(id);
         }
         // Hermes: a task log is a readable thread under its delegation (depth 1); a task only a
-        // manifest names is a child with no thread of its own (created below, `NoNative`).
+        // manifest names is a child with no thread of its own (created below, not readable).
         let hermes = !self.tasks.is_empty() || !self.manifests.is_empty();
         let task_id = |d: &str, n: u64| format!("{d}/task-{n}");
         for path in &self.tasks {
