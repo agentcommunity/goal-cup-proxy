@@ -157,7 +157,7 @@ pub fn problems(st: &Status, state: &State, cx: &Ctx<'_>) -> Vec<String> {
             _ => {}
         }
     }
-    for line in text::note_lines(&st.notes, cx.name, w.counts.native_files) {
+    for line in text::note_lines(&st.notes, cx.name, w.counts.native_files, false) {
         add(line);
     }
     for (host, t) in &w.counts.tunnel_hosts {

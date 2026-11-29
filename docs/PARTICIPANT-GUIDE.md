@@ -447,8 +447,8 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
 - **Requests to model hosts written**, by host. With none: "No model request was written."
 - **Nothing was lost.** is the second line only when a model request was written and there was no
   gap, no off time, no tunnel to a model host, no byte hidden for lack of time, no cut file, no
-  byte after the stop and no note that `goalcup status` lists (a session file never found,
-  recording of one connection stopped, and the like). Otherwise each loss has its line with
+  byte after the stop and no note of a loss that `goalcup status` lists (a session file never
+  found, recording of one connection stopped, and the like). Otherwise each loss has its line with
   numbers: requests with missing parts, bytes not recorded, gaps of unknown size, recording off,
   files still growing at the end, bytes that programs the agent started sent after the part ended,
   and programs still running at the end (which `goalcup` did not stop).

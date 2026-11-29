@@ -671,15 +671,19 @@ pub fn native_other_device(path: &str, name: &str) -> String {
     )
 }
 
-pub fn long_tunnel(host: &str, minutes: Option<u64>, up: u64) -> String {
+/// With `ended`, the part has ended: no advice to seal it.
+pub fn long_tunnel(host: &str, minutes: Option<u64>, up: u64, ended: bool) -> String {
     let what = minutes.map_or_else(
         || format!("received {} from your agent", size_words(up)),
         |m| format!("streamed data for {}", plural(m, "minute", "minutes")),
     );
+    let now = match ended {
+        true => ".",
+        false => ": to start one now, run goalcup seal, then goalcup continue.",
+    };
     format!(
         "{PROBLEM} {host} {what} and was not recorded. If it is a model service, run: goalcup \
-         setup --record-host {host}. goalcup records it from the next part: to start one now, run \
-         goalcup seal, then goalcup continue."
+         setup --record-host {host}. goalcup records it from the next part{now}"
     )
 }
 
@@ -747,13 +751,22 @@ fn note_str<'a>(n: &'a Value, key: &str) -> Option<&'a str> {
     n.get(key).and_then(Value::as_str)
 }
 
-/// The line of each note (section 4), each once: what `goalcup status` lists and the end screen
-/// counts as lost. A missing session row is no loss once the part wrote any session file.
-pub fn note_lines(notes: &[Value], name: &str, native_files: u64) -> Vec<String> {
+/// The notes the end screen leaves out: they lose nothing, or (`ca_refused`) its tunnel line
+/// already names the loss.
+const NOT_END_LOSSES: &[&str] = &["fd_limit", "harness_changed", "version_note", "ca_refused"];
+
+/// The line of each note (section 4), each once: what `goalcup status` lists. With `ended` (the
+/// end screen), only the losses, worded for a part that has ended. A missing session row is no
+/// loss once the part wrote any session file.
+pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in notes {
         let host = note_str(n, "host");
-        let line = match note_str(n, "what") {
+        let what = note_str(n, "what");
+        if ended && what.is_some_and(|w| NOT_END_LOSSES.contains(&w)) {
+            continue;
+        }
+        let line = match what {
             Some("native_missing") if native_files > 0 => continue,
             Some("native_missing") => {
                 let row = note_str(n, "row").unwrap_or("session");
@@ -770,7 +783,8 @@ pub fn note_lines(notes: &[Value], name: &str, native_files: u64) -> Vec<String>
                 let num = |k: &str| n.get(k).and_then(Value::as_u64);
                 let minutes =
                     (note_str(n, "why") == Some("stream")).then(|| num("secs").unwrap_or(0) / 60);
-                long_tunnel(host.unwrap_or("a host"), minutes, num("up").unwrap_or(0))
+                let up = num("up").unwrap_or(0);
+                long_tunnel(host.unwrap_or("a host"), minutes, up, ended)
             }
             Some("ca_refused") => listed_tunnel(host.unwrap_or("a host"), "tls_refused"),
             Some("parse_stopped") => {

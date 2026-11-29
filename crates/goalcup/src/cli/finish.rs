@@ -154,7 +154,7 @@ pub fn screen(
     if let Some(a) = st.after_seal.as_ref().filter(|a| a.bytes > 0) {
         loss(&mut body, text::after_seal(name, a.bytes, &a.hosts));
     }
-    for line in text::note_lines(&st.notes, name, c.native_files) {
+    for line in text::note_lines(&st.notes, name, c.native_files, true) {
         loss(&mut body, line);
     }
     if let Some(o) = st.outlived.as_ref().filter(|o| o.count > 0) {

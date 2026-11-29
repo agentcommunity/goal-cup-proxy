@@ -128,8 +128,8 @@ fn every_note_gives_its_line() {
     for w in [
         text::native_missing("transcript", "Agent"),
         text::native_other_device("data/sessions", "Agent"),
-        text::long_tunnel("stream.example.net", Some(12), 0),
-        text::long_tunnel("up.example.net", None, 3_000_000),
+        text::long_tunnel("stream.example.net", Some(12), 0, false),
+        text::long_tunnel("up.example.net", None, 3_000_000, false),
         text::listed_tunnel("refuses.example.com", "tls_refused"),
         text::parse_stopped(None, Some(T0 - 3000)),
         text::local_model("127.0.0.1:11434"),
@@ -144,7 +144,7 @@ fn every_note_gives_its_line() {
     ] {
         assert!(lines.contains(&w), "missing {w}\nin {lines:#?}");
     }
-    let tunnel = text::long_tunnel("up.example.net", None, 1);
+    let tunnel = text::long_tunnel("up.example.net", None, 1, false);
     let at = |cmd: &str| tunnel.find(cmd).unwrap();
     assert!(at("goalcup seal") < at("goalcup continue"), "{tunnel}");
 }
@@ -341,7 +341,7 @@ fn an_expected_tunnel_is_not_a_problem() {
     let st = with(Mode::Recording, json!({"notes": [plain]}));
     assert_eq!(
         problems(&st, &State::Recording, &cx),
-        vec![text::long_tunnel("t.example.net", None, 3)]
+        vec![text::long_tunnel("t.example.net", None, 3, false)]
     );
 }
 
