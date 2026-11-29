@@ -387,10 +387,12 @@ one connection stopped, a model on this computer, many connections open) need no
 in the project folder, in a terminal you will leave open. It works only on the machine that started
 the run. It needs no new approval, keeps the same deadline, and is a new part of the same run. If
 the last part died with the computer, it closes that part first and says so. It refuses, changing
-nothing, if the last part is still recording, if the agent from the last part still runs, if the
-time is up, if the run was continued somewhere else, or if `--connector` or `--hosts` differs from
-what the first part used. If the earlier parts wrote model requests or session files, it resumes the
-harness's last conversation; if that fails at once it opens a new one. Once an earlier part wrote
+nothing, if the last part is still recording, if the agent from the last part still runs, or if
+`--connector` or `--hosts` differs from what the first part used. It also refuses if the time is up
+or the run was continued somewhere else; then the only change is `continue.json` in the run's
+folder, the id it asked the server with. If it fails on the network, run it again: it asks with the
+same id and picks up the same part. If the earlier parts wrote model requests or session files, it
+resumes the harness's last conversation; if that fails at once it opens a new one. Once an earlier part wrote
 a model request, type only "keep going", as goalcup says, even in a new conversation: do not paste
 the first message or the push lines again ([RULES](RULES.md#one-prompt-then-only-keep-going)). If
 the agent ran the push block's lines, they are saved in the repository's `.git/config`, so a new

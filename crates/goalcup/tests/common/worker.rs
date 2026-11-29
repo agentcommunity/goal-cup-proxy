@@ -1,7 +1,8 @@
 //! The fake Worker (PRD-14 section 5): `docs/UPLOAD-API.md` (seam S5) answered from its own
 //! position, with injected answers; it keeps every chunk body and heartbeat and has no continuity
-//! rules (the full tier runs the real Worker). HTTP/1.1, keep-alive, any Bearer; an entry is made
-//! on first use; ids, the credential and times are fixed test data (`seconds_left` too).
+//! rules (the full tier runs the real Worker), except the continue call's replay. HTTP/1.1,
+//! keep-alive, any Bearer; an entry is made on first use; ids, the credential and times are fixed
+//! test data (`seconds_left` too).
 //!
 //! A heartbeat is kept as the Worker keeps it: a `counts` outside the S5 bound (a flat object of
 //! whole numbers, strings of at most 64 bytes, booleans or `null`, at most 2 KiB serialized) is
@@ -156,6 +157,11 @@ impl FakeWorker {
     pub fn heartbeats(&self) -> Vec<Value> {
         lock(&self.state).heartbeats.clone()
     }
+    /// The ids of the run's parts the fake holds, oldest first.
+    pub fn entries(&self) -> Vec<Value> {
+        let s = lock(&self.state);
+        s.entries.iter().map(|e| e["entry_id"].clone()).collect()
+    }
     /// How many requests of any kind the fake has received.
     pub fn calls(&self) -> usize {
         lock(&self.state).calls
@@ -221,12 +227,13 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) -> Option<()> {
     }
 }
 
-/// The fake's own errors: `404 not_found` for an unknown route or entry, else `400 malformed`.
+/// The fake's own errors: `404 not_found` for an unknown route or entry, `409 conflict` for a
+/// continue after a part that is not the last, else `400 malformed`.
 fn own_error(status: u16) -> Value {
-    let code = if status == 404 {
-        "not_found"
-    } else {
-        "malformed"
+    let code = match status {
+        404 => "not_found",
+        409 => "conflict",
+        _ => "malformed",
     };
     json!({"error": code, "message": format!("The fake Worker answered {status}.")})
 }
@@ -269,11 +276,39 @@ fn answer(req: &Request, state: &Mutex<State>) -> Option<(u16, Option<u64>, Stri
     if let Some((status, body)) = inject.answer {
         return Some((status, inject.retry_after, body.to_string()));
     }
-    let created = matches!(route, Route::Open | Route::Continue);
+    // An open or continue answers 201 when it made the part, 200 when it hands back one it made.
+    let mut s = lock(state);
+    let made = s.entries.len();
+    let body = work(route, req, &segs, q, &mut s);
+    let created = matches!(route, Route::Open | Route::Continue) && s.entries.len() > made;
+    drop(s);
     let ok = if created { 201 } else { 200 };
-    let body = work(route, req, &segs, q, &mut lock(state));
     let (status, body) = body.map_or_else(|e| (e, own_error(e)), |b| (ok, b));
     (!inject.drop_after_commit).then_some((status, inject.retry_after, body.to_string()))
+}
+
+/// The part a continue answers, as the Worker's SQL picks it: the same `session_id` again after
+/// the same `previous_entry_id` gets the part it made then; a continue after the last part gets a
+/// new one; any other is `409`.
+fn continued(entries: &mut Vec<Value>, body: &[u8]) -> Result<String, u16> {
+    let b: Value = serde_json::from_slice(body).map_err(|_| 400u16)?;
+    let (Some(previous), Some(session)) =
+        (b["previous_entry_id"].as_str(), b["session_id"].as_str())
+    else {
+        return Err(400);
+    };
+    entry(entries, previous);
+    let n = entries.len();
+    let (last, before) = (&entries[n - 1], n.checked_sub(2).map(|i| &entries[i]));
+    if last["session_id"] == session && before.is_some_and(|e| e["entry_id"] == previous) {
+        return Ok(last["entry_id"].as_str().unwrap_or_default().to_owned());
+    }
+    if last["entry_id"] != previous {
+        return Err(409);
+    }
+    let id = format!("e{:016x}", n + 1);
+    entry(entries, &id)["session_id"] = session.into();
+    Ok(id)
 }
 
 /// The normal answer of `route`, or the status of a missing or malformed field (`400`).
@@ -288,8 +323,10 @@ fn work(r: Route, req: &Request, segs: &[&str], q: &str, s: &mut State) -> Resul
         Route::DeviceToken => json!({"status": "approved", "purpose": "run",
             "credential": CREDENTIAL, "expires_at": DEADLINE}),
         Route::Open | Route::Continue => {
-            let n = s.entries.len() + 1;
-            let id = format!("e{:016x}", if r == Route::Open { 1 } else { n });
+            let id = match r {
+                Route::Open => format!("e{:016x}", 1),
+                _ => continued(&mut s.entries, &req.body)?,
+            };
             let e = entry(&mut s.entries, &id);
             json!({"run_id": RUN_ID, "entry_id": e["entry_id"], "segment": e["segment"],
                 "official_start": START, "deadline_at": DEADLINE, "seconds_left": left})
