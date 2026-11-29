@@ -128,8 +128,8 @@ fn every_note_gives_its_line() {
     for w in [
         text::native_missing("transcript", "Agent"),
         text::native_other_device("data/sessions", "Agent"),
-        text::long_tunnel("stream.example.net", Some(12), 0),
-        text::long_tunnel("up.example.net", None, 3_000_000),
+        text::long_tunnel("stream.example.net", Some(12), 0, false),
+        text::long_tunnel("up.example.net", None, 3_000_000, false),
         text::listed_tunnel("refuses.example.com", "tls_refused"),
         text::parse_stopped(None, Some(T0 - 3000)),
         text::local_model("127.0.0.1:11434"),
@@ -144,7 +144,7 @@ fn every_note_gives_its_line() {
     ] {
         assert!(lines.contains(&w), "missing {w}\nin {lines:#?}");
     }
-    let tunnel = text::long_tunnel("up.example.net", None, 1);
+    let tunnel = text::long_tunnel("up.example.net", None, 1, false);
     let at = |cmd: &str| tunnel.find(cmd).unwrap();
     assert!(at("goalcup seal") < at("goalcup continue"), "{tunnel}");
 }
@@ -341,7 +341,7 @@ fn an_expected_tunnel_is_not_a_problem() {
     let st = with(Mode::Recording, json!({"notes": [plain]}));
     assert_eq!(
         problems(&st, &State::Recording, &cx),
-        vec![text::long_tunnel("t.example.net", None, 3)]
+        vec![text::long_tunnel("t.example.net", None, 3, false)]
     );
 }
 
@@ -424,4 +424,20 @@ fn a_missing_row_with_a_redirect_names_the_variable() {
          no longer reads CLAUDE_CONFIG_DIR, its sessions go to your usual folder and are not \
          recorded; model requests still are."
     );
+}
+
+/// A session row with no file yet is named only while the part has written no session file at
+/// all: once one is written, the line goes.
+#[test]
+fn a_missing_row_is_no_loss_once_a_session_file_is_written() {
+    let line = text::native_missing("transcript", "Agent");
+    for (files, shown) in [(0, true), (1, false)] {
+        let st = with(
+            Mode::Recording,
+            json!({"notes": [{"what": "native_missing", "row": "transcript"}],
+                "written": {"native_files": files}}),
+        );
+        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
+        assert_eq!(lines.contains(&line), shown, "{files} files: {lines:#?}");
+    }
 }

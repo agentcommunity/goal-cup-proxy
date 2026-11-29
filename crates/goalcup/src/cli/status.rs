@@ -131,10 +131,6 @@ fn at(t: Option<&str>) -> Option<u64> {
     t.and_then(super::unix_of)
 }
 
-fn note_str<'a>(n: &'a Value, key: &str) -> Option<&'a str> {
-    n.get(key).and_then(Value::as_str)
-}
-
 /// One problem or notice line per cause (section 4 table), from the facts `status.json` holds.
 pub fn problems(st: &Status, state: &State, cx: &Ctx<'_>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -161,40 +157,7 @@ pub fn problems(st: &Status, state: &State, cx: &Ctx<'_>) -> Vec<String> {
             _ => {}
         }
     }
-    for n in &st.notes {
-        let host = note_str(n, "host");
-        let line = match note_str(n, "what") {
-            Some("native_missing") => {
-                let row = note_str(n, "row").unwrap_or("session");
-                match note_str(n, "redirect") {
-                    Some(var) => text::native_missing_redirect(row, cx.name, var),
-                    None => text::native_missing(row, cx.name),
-                }
-            }
-            Some("native_other_device") => {
-                text::native_other_device(note_str(n, "path").unwrap_or("a folder"), cx.name)
-            }
-            Some("long_tunnel") if n.get("expected") == Some(&Value::Bool(true)) => continue,
-            Some("long_tunnel") => {
-                let num = |k: &str| n.get(k).and_then(Value::as_u64);
-                let minutes =
-                    (note_str(n, "why") == Some("stream")).then(|| num("secs").unwrap_or(0) / 60);
-                text::long_tunnel(host.unwrap_or("a host"), minutes, num("up").unwrap_or(0))
-            }
-            Some("ca_refused") => text::listed_tunnel(host.unwrap_or("a host"), "tls_refused"),
-            Some("parse_stopped") => {
-                text::parse_stopped(host, note_str(n, "at").and_then(super::unix_of))
-            }
-            Some("version_note") => match note_str(n, "say") {
-                Some(say) => say.to_owned(),
-                None => continue,
-            },
-            Some("local_model") => text::local_model(host.unwrap_or("a local address")),
-            Some("fd_limit") => text::fd_limit(n.get("limit").and_then(Value::as_u64)),
-            Some("harness_changed") => text::harness_changed(cx.name),
-            Some(what) if !goalcup_format::NOTES.contains(&what) => text::unknown_note(what),
-            _ => continue,
-        };
+    for line in text::note_lines(&st.notes, cx.name, w.counts.native_files, false) {
         add(line);
     }
     for (host, t) in &w.counts.tunnel_hosts {
@@ -217,23 +180,6 @@ pub fn problems(st: &Status, state: &State, cx: &Ctx<'_>) -> Vec<String> {
             &text::end_words(d, cx.now),
             cx.run,
         ));
-    }
-    out
-}
-
-/// Hosts the proxy tunnelled on purpose (the `expected` flag on a `long_tunnel` note): plain
-/// information, never a problem, with no advice.
-fn expected_lines(st: &Status) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for n in &st.notes {
-        if note_str(n, "what") == Some("long_tunnel")
-            && n.get("expected") == Some(&Value::Bool(true))
-        {
-            let line = text::expected_tunnel(note_str(n, "host").unwrap_or("a host"));
-            if !out.contains(&line) {
-                out.push(line);
-            }
-        }
     }
     out
 }
@@ -280,7 +226,7 @@ pub fn block(
         w.counts.req_holes,
     ));
     lines.push(format!(
-        "Session files: {}, {}.",
+        "Session files in this part: {}, {}.",
         w.counts.native_files,
         text::size_words(w.counts.native_bytes)
     ));
@@ -292,7 +238,7 @@ pub fn block(
     let end = !cx.recorder && !recover && (st.mode == Mode::Sealed || !cx.watchdog);
     lines.extend(upload.map(|u| text::upload_line(u, cx.now, end)));
     lines.push(text::parts_line(parts));
-    lines.extend(expected_lines(st));
+    lines.extend(text::expected_lines(&st.notes));
     let problems = problems(st, state, cx);
     lines.push(text::problems_head(problems.len()));
     let mut out = String::new();

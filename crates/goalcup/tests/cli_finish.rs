@@ -37,13 +37,15 @@ fn show(p: Value) -> String {
 
 /// Rule 1: the "nothing was lost" claim with no loss, and never with any one, whose line takes its
 /// place. An unlisted tunnel is not a loss, but with no model request written the claim is never
-/// made.
+/// made. A note's line is a loss, but a missing session row is not once a session file was written,
+/// and a note that loses nothing (an update, many connections, a version fallback) is none.
 #[test]
 fn nothing_lost_only_without_any_loss() {
     let tunnel = |listed: Value| {
         json!({"written": {"tunnel_hosts": {"t.example.org":
             {"conns": 2, "up": 5, "down": 9, "listed": listed}}}})
     };
+    let missing = json!({"what": "native_missing", "row": "transcript"});
     let clean_lines = show(json!({})).lines().count();
     #[rustfmt::skip]
     let cases = [
@@ -60,12 +62,42 @@ fn nothing_lost_only_without_any_loss() {
         ("fail-closed byte", json!({"written": {"mask_failclosed_bytes": 1}}), true),
         ("cut file", json!({"cut_files": {"files": 1, "bytes": 10}}), true),
         ("after-seal bytes", json!({"after_seal": {"bytes": 1}}), true),
+        ("loss note", json!({"notes": [{"what": "local_model", "host": "127.0.0.1:11434"}]}), true),
+        ("missing row, no session file", json!({"notes": [missing],
+            "written": {"native_files": 0, "native_bytes": 0}}), true),
+        ("missing row, session files written", json!({"notes": [missing]}), false),
+        ("harness changed", json!({"notes": [{"what": "harness_changed"}]}), false),
+        ("many connections", json!({"notes": [{"what": "fd_limit", "limit": 256}]}), false),
+        ("version fallback", json!({"notes": [{"what": "version_note", "say": "Old rules."}]}),
+            false),
     ];
     for (kind, p, lost) in cases {
         let out = show(p);
         assert_eq!(out.contains(text::NOTHING_LOST), !lost, "{kind}");
         assert!(out.lines().count() >= clean_lines, "{kind} has no line");
     }
+}
+
+/// A part that has ended is never told to end it: a long tunnel's line names the host, with no
+/// `goalcup seal`.
+#[test]
+fn an_ended_part_is_never_told_to_seal() {
+    let note = json!({"what": "long_tunnel", "host": "t.example.org", "why": "stream",
+        "secs": 600, "up": 10});
+    let out = show(json!({"notes": [note]}));
+    assert!(out.contains("t.example.org"), "{out}");
+    assert!(!out.contains("goalcup seal"), "{out}");
+}
+
+/// A host that refused the recorder is named once: its tunnel line, not its note again.
+#[test]
+fn a_refused_host_is_named_once() {
+    let out = show(
+        json!({"notes": [{"what": "ca_refused", "host": "t.example.org"}],
+        "written": {"tunnel_hosts": {"t.example.org":
+            {"conns": 2, "up": 5, "down": 9, "listed": "tls_refused"}}}}),
+    );
+    assert_eq!(out.matches("t.example.org").count(), 1, "{out}");
 }
 
 /// The printed counts and hosts are the fixture's, tunnels largest first with a listed host on its

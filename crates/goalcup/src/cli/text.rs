@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use super::RunMode;
 use super::status::State;
 use crate::connector::Refusal;
@@ -602,7 +604,7 @@ pub fn harness_line(name: &str, alive: bool, exit: Option<Exit>, started: bool) 
 
 pub fn written_line(requests: u64, hosts: &[(&str, u64)], whole: u64, holes: u64) -> String {
     let mut line = format!(
-        "Written so far: {}",
+        "Written in this part: {}",
         plural(
             requests,
             "request to model hosts",
@@ -669,15 +671,19 @@ pub fn native_other_device(path: &str, name: &str) -> String {
     )
 }
 
-pub fn long_tunnel(host: &str, minutes: Option<u64>, up: u64) -> String {
+/// With `ended`, the part has ended: no advice to seal it.
+pub fn long_tunnel(host: &str, minutes: Option<u64>, up: u64, ended: bool) -> String {
     let what = minutes.map_or_else(
         || format!("received {} from your agent", size_words(up)),
         |m| format!("streamed data for {}", plural(m, "minute", "minutes")),
     );
+    let now = match ended {
+        true => ".",
+        false => ": to start one now, run goalcup seal, then goalcup continue.",
+    };
     format!(
         "{PROBLEM} {host} {what} and was not recorded. If it is a model service, run: goalcup \
-         setup --record-host {host}. goalcup records it from the next part: to start one now, run \
-         goalcup seal, then goalcup continue."
+         setup --record-host {host}. goalcup records it from the next part{now}"
     )
 }
 
@@ -739,6 +745,83 @@ pub fn fail_closed(bytes: u64) -> String {
 
 pub fn unknown_note(what: &str) -> String {
     format!("goalcup noted: {what}.")
+}
+
+fn note_str<'a>(n: &'a Value, key: &str) -> Option<&'a str> {
+    n.get(key).and_then(Value::as_str)
+}
+
+/// The notes the end screen leaves out: they lose nothing, or (`ca_refused`) its tunnel line
+/// already names the loss.
+const NOT_END_LOSSES: &[&str] = &["fd_limit", "harness_changed", "version_note", "ca_refused"];
+
+/// The line of each note (section 4), each once: what `goalcup status` lists. With `ended` (the
+/// end screen), only the losses, worded for a part that has ended. A missing session row is no
+/// loss once the part wrote any session file.
+pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in notes {
+        let host = note_str(n, "host");
+        let what = note_str(n, "what");
+        if ended && what.is_some_and(|w| NOT_END_LOSSES.contains(&w)) {
+            continue;
+        }
+        let line = match what {
+            Some("native_missing") if native_files > 0 => continue,
+            Some("native_missing") => {
+                let row = note_str(n, "row").unwrap_or("session");
+                match note_str(n, "redirect") {
+                    Some(var) => native_missing_redirect(row, name, var),
+                    None => native_missing(row, name),
+                }
+            }
+            Some("native_other_device") => {
+                native_other_device(note_str(n, "path").unwrap_or("a folder"), name)
+            }
+            Some("long_tunnel") if n.get("expected") == Some(&Value::Bool(true)) => continue,
+            Some("long_tunnel") => {
+                let num = |k: &str| n.get(k).and_then(Value::as_u64);
+                let minutes =
+                    (note_str(n, "why") == Some("stream")).then(|| num("secs").unwrap_or(0) / 60);
+                let up = num("up").unwrap_or(0);
+                long_tunnel(host.unwrap_or("a host"), minutes, up, ended)
+            }
+            Some("ca_refused") => listed_tunnel(host.unwrap_or("a host"), "tls_refused"),
+            Some("parse_stopped") => {
+                parse_stopped(host, note_str(n, "at").and_then(super::unix_of))
+            }
+            Some("version_note") => match note_str(n, "say") {
+                Some(say) => say.to_owned(),
+                None => continue,
+            },
+            Some("local_model") => local_model(host.unwrap_or("a local address")),
+            Some("fd_limit") => fd_limit(n.get("limit").and_then(Value::as_u64)),
+            Some("harness_changed") => harness_changed(name),
+            Some(what) if !goalcup_format::NOTES.contains(&what) => unknown_note(what),
+            _ => continue,
+        };
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// Hosts the proxy tunnelled on purpose (the `expected` flag on a `long_tunnel` note): plain
+/// information, never a problem, with no advice.
+pub fn expected_lines(notes: &[Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in notes {
+        if note_str(n, "what") == Some("long_tunnel")
+            && n.get("expected") == Some(&Value::Bool(true))
+        {
+            let line = expected_tunnel(note_str(n, "host").unwrap_or("a host"));
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
 }
 
 pub fn after_seal(name: &str, bytes: u64, hosts: &[String]) -> String {
@@ -824,12 +907,12 @@ pub fn session_files(files: u64, bytes: u64) -> String {
     )
 }
 
-/// `Off: 1 time, 2 min 30 s in total.`
+/// `Off in this part: 1 time, 2 min 30 s in total.`
 pub fn off_line(spans: u64, ms: u64) -> String {
     match (spans, ms) {
-        (0, 0) => "Off: never.".to_owned(),
+        (0, 0) => "Off in this part: never.".to_owned(),
         _ => format!(
-            "Off: {}, {} in total.",
+            "Off in this part: {}, {} in total.",
             plural(spans, "time", "times"),
             span_words(ms)
         ),
@@ -1503,10 +1586,11 @@ mod tests {
         let hosts = [("models.example", 3)];
         assert_eq!(
             written_line(3, &hosts, 3, 0),
-            "Written so far: 3 requests to model hosts (models.example 3)."
+            "Written in this part: 3 requests to model hosts (models.example 3)."
         );
         assert!(
-            written_line(1, &hosts, 1, 0).starts_with("Written so far: 1 request to model hosts")
+            written_line(1, &hosts, 1, 0)
+                .starts_with("Written in this part: 1 request to model hosts")
         );
         assert_eq!(
             requests_written(3, &hosts),

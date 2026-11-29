@@ -323,25 +323,29 @@ Your competition run with Claude Code: recording.
   Ends: Sat 14 Nov, 10:12 CET (09:12 UTC), 95 h 10 min left.
   Claude Code: running.
   Recording: on.
-  Written so far: 905 requests to model hosts (api.anthropic.com 812, openrouter.ai 93); 896 whole, 9 with missing parts.
-  Session files: 43, 48 MB.
-  Off: 1 time, 2 min 30 s in total.
+  Written in this part: 905 requests to model hosts (api.anthropic.com 812, openrouter.ai 93); 896 whole, 9 with missing parts.
+  Session files in this part: 43, 48 MB.
+  Off in this part: 1 time, 2 min 30 s in total.
   Upload: the server holds everything up to 14:02 (1 min ago).
   Parts: 2. Part 1 sealed. Part 2 recording.
   Problems: none.
 ```
 
 - **Ends** is the server's deadline in your time zone and in UTC, with the time left.
-- **Written so far** counts requests to model hosts written to the record, by host; "whole" and "with missing
-  parts" appear when some requests have a hole.
-- **Session files** is how many of the harness's files are in the record, and their size.
-- **Off** is the time recording was off, as a count and a total. Each is a gap in the record.
+- **Written in this part** counts requests to model hosts written to the record, by host; "whole"
+  and "with missing parts" appear when some requests have a hole.
+- **Session files in this part** is how many of the harness's files are in the record, and their
+  size.
+- **Off in this part** is the time recording was off, as a count and a total. Each is a gap in the
+  record.
 - **Upload** says what the server holds ([section 8](#8-the-end)). Uploads go every 5 minutes, and at
   once when 16 MiB wait. A failed send waits 2 seconds, doubling up to 2 minutes, and then tries again.
 - **Parts**: one `start` or `continue` is one part. **Problems** has one line for each cause.
 
 Before any run exists, `status` says "There is no run on this computer yet. First run: goalcup
-setup. Then try: goalcup start --practice". `goalcup status --json` prints the same facts as JSON.
+setup. Then try: goalcup start --practice". `goalcup status --json` prints the raw run files
+(`status.json`, `upload.json`, `server.json`) as JSON; plain `goalcup status` is the screen that
+judges them.
 
 **The recording line** is one of these.
 
@@ -442,11 +446,12 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
   `goalcup continue`. A part that ended without `goalcup` (the computer stopped) says so.
 - **Requests to model hosts written**, by host. With none: "No model request was written."
 - **Nothing was lost.** is the second line only when a model request was written and there was no
-  gap, no off time, no tunnel to a model host, no byte hidden for lack of time, no cut file and no
-  byte after the stop. Otherwise each loss has its line with numbers: requests with missing parts,
-  bytes not recorded, gaps of unknown size, recording off, files still growing at the end, bytes
-  that programs the agent started sent after the part ended, and programs still running at the end
-  (which `goalcup` did not stop).
+  gap, no off time, no tunnel to a model host, no byte hidden for lack of time, no cut file, no
+  byte after the stop and no note of a loss that `goalcup status` lists (a session file never
+  found, recording of one connection stopped, and the like). Otherwise each loss has its line with
+  numbers: requests with missing parts, bytes not recorded, gaps of unknown size, recording off,
+  files still growing at the end, bytes that programs the agent started sent after the part ended,
+  and programs still running at the end (which `goalcup` did not stop).
 - **Passed through unread** lists the hosts the agent connected to that `goalcup` does not decrypt,
   by size, five at most and the rest as "and N more hosts". A host on the model list that was passed
   through is always named on its own line with the reason in words
