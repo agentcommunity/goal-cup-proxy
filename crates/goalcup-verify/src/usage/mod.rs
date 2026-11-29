@@ -108,21 +108,11 @@ pub enum Via {
     Ws,
 }
 
-/// What the native leg gives: per-call rows with times, per-session totals, or none (PRD-08 3.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeForm {
-    PerCall,
-    Totals,
-    None,
-}
-
 /// Why a native leg is not readable (PRD-09 section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     /// No reader for this connector's session format.
     NoReader,
-    /// No database copy opened, even after the WAL repair.
-    SnapshotUnreadable,
     /// A reader found zero native calls while the wire had calls, or while native streams were
     /// read or a model host was named not on the wire.
     NoNative,
@@ -203,18 +193,8 @@ pub struct Thread {
     pub depth: Option<u32>,
     /// Native calls read for this thread.
     pub native_calls: u64,
-    /// The harness's own call total where it keeps one.
-    pub native_total: Option<u64>,
     /// Native calls with no `ok` wire copy.
     pub native_only: u64,
-    /// Native calls after this time (the database copy's time) are not known.
-    pub native_until: Option<u64>,
-    /// The harness's own per-session token totals where it keeps them (Hermes `sessions`); never
-    /// on the call rows, which keep the wire usage.
-    pub native_tokens: Tokens,
-    /// The session began before this entry: `native_tokens` are whole-session values spanning
-    /// earlier entries, kept for the run rollup and left out of this entry's `tokens.native`.
-    pub resumed: bool,
     /// Why the native leg is not readable; `None` means readable.
     pub reason: Option<Reason>,
 }
@@ -233,11 +213,7 @@ impl Thread {
             label: None,
             depth: None,
             native_calls: 0,
-            native_total: None,
             native_only: 0,
-            native_until: None,
-            native_tokens: Tokens::default(),
-            resumed: false,
             reason: Some(Reason::NoReader),
         }
     }
@@ -256,12 +232,6 @@ pub struct CallTable {
     pub task_logs: bool,
     /// Why the native leg is not readable; `None` means readable.
     pub reason: Option<Reason>,
-    pub native_form: NativeForm,
-    /// The database copy the native leg was read from (Hermes): its `set` as `<boot>.<n>`, its
-    /// time (native calls after it are not known) and whether the harness had exited.
-    pub db_set: Option<String>,
-    pub native_until: Option<u64>,
-    pub harness_exited: Option<bool>,
     /// Calls that fell back to the time join.
     pub joined_by_time: u64,
     /// Codex `token_count` repeats skipped (no larger running total; PRD-09 section 4).
@@ -296,10 +266,6 @@ impl Default for CallTable {
             children: None,
             task_logs: false,
             reason: Some(Reason::NoReader),
-            native_form: NativeForm::None,
-            db_set: None,
-            native_until: None,
-            harness_exited: None,
             joined_by_time: 0,
             repeats_skipped: 0,
             copied_skipped: 0,
@@ -346,8 +312,6 @@ struct Ctx {
     version_row: Option<String>,
     sealed: bool,
     boot: u64,
-    /// The `start` event's `segment`: 0 for `start`, then 1, 2 for each `continue`.
-    segment: u64,
     /// The wall ns of the entry's first PART.
     first: Option<u64>,
     /// (wall_ns, mono_ns) of the last PART or LINK of this boot.
@@ -382,7 +346,6 @@ impl Ctx {
     fn start(&mut self, ev: &Value) {
         let label = |k: &str| ev[k].as_str().and_then(hints::id);
         (self.connector, self.run) = (label("connector"), label("run"));
-        self.segment = ev["segment"].as_u64().unwrap_or(0);
         // Printable ASCII, spaces kept: the first line of `<harness> --version` (at most 128
         // bytes), the build parsed from it and the version row applied (at most 64 each).
         let text = |k: &str, max: usize| {
@@ -552,12 +515,11 @@ impl Calls {
         // Zero native calls is not a readable leg when the wire had calls, or when native streams
         // were read (threads) or a model host was named not on the wire.
         let seen = rows.iter().any(ok) || !leg.threads.is_empty() || !base.not_on_wire.is_empty();
-        // A connector with wire ids only has no native reader at all.
-        let none = (!read && seen).then_some(Reason::NoNative);
-        let reason = match leg.unreadable {
-            _ if !hints::reads_native(c) => Some(Reason::NoReader),
-            true => Some(Reason::SnapshotUnreadable),
-            false => none,
+        // A connector with wire ids only, or files that give no calls, has no native reader.
+        let reason = if hints::reads_native(c) {
+            (!read && seen).then_some(Reason::NoNative)
+        } else {
+            Some(Reason::NoReader)
         };
         let mut threads = leg.threads;
         let mut per: HashMap<&str, (u64, u64)> = HashMap::new();
@@ -600,8 +562,6 @@ impl Calls {
             let p = r.thread.as_deref().and_then(|t| parents.get(t));
             r.parent = p.map(|p| (*p).clone());
         }
-        let (db_set, native_until, harness_exited) =
-            (leg.set).map_or((None, None, None), |u| (Some(u.id), u.until, u.exited));
         let children = leg.children.or_else(|| wire_kids(&threads, tasks));
         CallTable {
             rows,
@@ -609,17 +569,6 @@ impl Calls {
             children,
             task_logs: leg.task_logs,
             reason,
-            native_form: reason.map_or(
-                if leg.totals {
-                    NativeForm::Totals
-                } else {
-                    NativeForm::PerCall
-                },
-                |_| NativeForm::None,
-            ),
-            db_set,
-            native_until,
-            harness_exited,
             joined_by_time,
             repeats_skipped: leg.repeats_skipped,
             copied_skipped: leg.copied_skipped,

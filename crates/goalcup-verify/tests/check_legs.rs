@@ -27,21 +27,13 @@ fn tab(id: &str, h: u64, w: u64) -> CallTable {
     let each = legs.iter().flat_map(|&(l, n)| (0..n).map(move |i| (l, i)));
     let rows = each.map(|(l, i)| call(l, id, T0 + i * MIN)).collect();
     let mut t = CallTable::default();
-    (t.rows, t.reason, t.native_form) = (rows, None, NativeForm::PerCall);
+    (t.rows, t.reason) = (rows, None);
     t
 }
 
-fn thread(id: &str, calls: u64, total: Option<u64>) -> Thread {
+fn thread(id: &str) -> Thread {
     let mut t = Thread::new(id);
-    (t.reason, t.native_calls, t.native_total) = (None, calls, total);
-    t
-}
-
-/// Hermes-shaped: `n` wire calls naming no thread; the threads carry the harness totals.
-fn totals(n: u64) -> CallTable {
-    let mut t = tab("", 0, n);
-    t.threads = vec![thread("s1", 0, Some(6)), thread("s2", 0, Some(4))];
-    t.native_form = NativeForm::Totals;
+    t.reason = None;
     t
 }
 
@@ -49,10 +41,7 @@ fn totals(n: u64) -> CallTable {
 fn parent(read: bool, wire: u64) -> CallTable {
     let mut t = tab("k", 0, wire);
     t.children = Some([("p".to_string(), vec!["k".to_string()])].into());
-    t.threads = vec![thread("k", 0, None)]
-        .into_iter()
-        .filter(|_| read)
-        .collect();
+    t.threads = vec![thread("k")].into_iter().filter(|_| read).collect();
     t
 }
 
@@ -83,9 +72,6 @@ fn legs_grade_the_excess_and_a_gap_names_it() {
         (tab("a", 3, 6), None, k, "pass"),
         (tab("b", 2, 0), None, m, "fail"),
         (tab("b", 2, 0), Some((0, 2)), m, "named"),
-        (totals(10), None, m, "pass"),
-        (totals(6), None, m, "fail"),
-        (totals(6), Some((100, 101)), m, "named"),
         (CallTable::default(), None, s, "skip"),
         (parent(false, 0), None, s, "fail"),
         (parent(false, 0), Some((0, 1)), s, "named"),
@@ -97,7 +83,6 @@ fn legs_grade_the_excess_and_a_gap_names_it() {
         (tab("a", 20, 10), Some((0, 9)), m, "fail"),
         (tab("a", 0, 3), None, k, "skip"),
         (tab("a", 0, 3), None, m, "skip"),
-        (totals(3), None, k, "skip"),
     ];
     for (t, cover, id, want) in cases {
         assert_eq!(go(&t, cover, id), want, "{id}");

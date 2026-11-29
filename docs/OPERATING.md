@@ -284,7 +284,9 @@ or the client's own count to the deadline. Fix the server and the runs catch up.
 **A bug in goalcup during the event.** The owner finds the open runs it hits by `tracer_version` on each run's
 newest row in `goal_cup_tracer.entries` (a read-only SELECT; no API shows it). Fix it on `main` and
 release as [Releasing](#releasing) says: a change under a `GUARDED` path in `scripts/pad/table` needs the
-[release rows](#release-rows-on-the-mac) again first, about 3 hours on the Mac. Then tell the
+[release rows](#release-rows-on-the-mac) again first, about 3 hours on the Mac. Such a release never
+renames a connector's `native` row that a `[usage]` reader reads, or else keeps the old row in
+`readers`, so the verifier still reads the earlier release's records. Then tell the
 affected participants by email and on the event page: run `goalcup seal` from another terminal,
 install the fixed build with the install line, then `goalcup continue` in the same project folder;
 the deadline stays. A harness whose connector has no `resume` starts a new conversation there and

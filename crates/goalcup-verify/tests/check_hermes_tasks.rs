@@ -125,7 +125,8 @@ fn five_tasks_reopened_across_boots_stay_five() {
 }
 
 /// A dodger row: the model host is pinned, so its one connection is a tunnel and no wire call is
-/// read; the task logs give threads but no calls. The harness log is not readable per call.
+/// read; the task logs give threads but no calls. Hermes has no call reader, so the harness log
+/// is not read, never "could not read".
 #[test]
 fn task_logs_with_no_calls_and_no_wire_call_are_not_readable() {
     let mut e = Entry::new("ht-e");
@@ -145,6 +146,6 @@ fn task_logs_with_no_calls_and_no_wire_call_are_not_readable() {
         "task threads"
     );
     assert_eq!(t.not_on_wire.len(), 1);
-    assert_eq!(t.reason, Some(Reason::NoNative));
+    assert_eq!(t.reason, Some(Reason::NoReader));
     assert_eq!(judge(&t, &[]).1.harness_log, "none");
 }
