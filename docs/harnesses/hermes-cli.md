@@ -1,6 +1,6 @@
 # Hermes Agent harness facts
 
-Connector id: `hermes-cli` · Facts for version: `0.22.5` to `0.22.7` (verified: 0.22.5 and 0.22.6) · Written by: Goal Cup team · Last checked: 2026-11-01
+Connector id: `hermes-cli` · Facts for version: `0.22.5` to `0.22.7` · Written by: Goal Cup team · Last checked: 2026-11-01
 Public disclosure: yes. Facts come from Nous Research's public Hermes docs and source at tag `v0.22.5`, the project's release page, and Goal Cup runs on macOS in October 2026. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/hermes-cli.toml`](../../connectors/hermes-cli.toml))
 Not recorded: Hermes session database: not copied (search index).

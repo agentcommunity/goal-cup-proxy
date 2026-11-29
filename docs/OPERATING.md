@@ -108,7 +108,7 @@ replaced, is left out of public numbers, and its emails go to the operator marke
 The pad answers whether a connector, on this build, against staging, records and uploads a copy the
 server holds whole. `python3.11 scripts/pad/pad scripts/pad/runs/<mode>.toml` runs it in a build sandbox
 and prints one table; the ladder is `micro`, `cycle` and `full`, and the other files in
-`scripts/pad/runs/` are acceptance (`a1` to `a5`), release-check (`core-*`), a template (`mini`) and a fallback (`kill-codex`) rows. Exit 0 means every row passed, 1 a
+`scripts/pad/runs/` are acceptance (`a1` to `a5`), Linux tier rows (`core-claude-code`, `core-codex`), a template (`mini`) and a fallback (`kill-codex`) rows. Exit 0 means every row passed, 1 a
 failure, 3 inconclusive, 2 a usage error. The staging Worker's address is not in the repo: set `PAD_STAGING_URL` (an `https` address whose first host label contains `staging`) or `staging_url` in an untracked settings file. Model keys are named in `scripts/pad/pad.toml` and read by name
 from the conductor's environment; they and the staging approval and database credentials never enter the
 sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md`, and

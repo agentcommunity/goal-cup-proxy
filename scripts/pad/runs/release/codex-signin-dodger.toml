@@ -1,5 +1,5 @@
 # A release row template: scripts/pad/release-rows fills its @...@ placeholders (see that script).
-# Codex on the owner's ChatGPT sign-in (core-codex-signin.toml), no API key.
+# Codex on the owner's ChatGPT sign-in, no API key.
 harness = "codex-cli"
 key = "none"
 case = "dodger"

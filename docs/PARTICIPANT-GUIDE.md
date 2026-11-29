@@ -96,8 +96,8 @@ wider than one leading `*.`; and a sign-in host, which `goalcup` never decrypts.
 ## 4. Your harness: the list and the tiers
 
 [The harness list](harnesses/README.md) has one row for each harness: how it signs in, how it
-reaches its models, where it keeps its sessions, and the one thing to know before you start. Its
-tier column is written from the test pad's results. A tier does not decide whether you may take
+reaches its models, where it keeps its sessions, and the one thing to know before you start. The
+tiers are in [the pad results](../scripts/pad/rows/PAD-RESULTS.md). A tier does not decide whether you may take
 part. The three tiers:
 
 - **Verified.** The test pad ran this harness, at one version on one operating system (a build), with a direct key, and
