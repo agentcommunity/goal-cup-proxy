@@ -375,14 +375,16 @@ fn safe_message(message: &str) -> String {
 }
 
 /// Whether the code owns `name` (PRD-11 section 3): it removes every `launch::REMOVED` name, sets
-/// the proxy and CA variables, `NODE_USE_ENV_PROXY` and `GIT_TERMINAL_PROMPT`, never sets the
-/// variables that turn TLS checks off, and leaves `HOME` to `home`. No `env` or `ca_env` entry names
-/// one; a `home` key names only `HOME`.
+/// the proxy and CA variables, `NODE_USE_ENV_PROXY` and `GIT_TERMINAL_PROMPT`, and at each start
+/// the time-left file and `TMUX_TMPDIR`, never sets the variables that turn TLS checks off, and
+/// leaves `HOME` to `home`. No `env` or `ca_env` entry names one; a `home` key names only `HOME`.
 fn code_owned(name: &str) -> bool {
     launch::REMOVED.contains(&name)
         || [
             "NODE_USE_ENV_PROXY",
             "GIT_TERMINAL_PROMPT",
+            crate::cli::time_left::FILE_ENV,
+            "TMUX_TMPDIR",
             "HOME",
             "SSL_CERT_DIR",
             "CURL_CA_BUNDLE",
@@ -486,6 +488,15 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
     }
 
     // Every path stays under the isolated home or the workspace.
+    for (name, value) in &c.env {
+        if !filled_ok(value, &ROOTS) {
+            return Err(invalid(
+                format!("env.{name}"),
+                "a value with a template is a path from {home} or {workspace}, with no `.`, `..` \
+                 or empty component and no other template",
+            ));
+        }
+    }
     for (name, value) in &c.home {
         if under(value, &["{home}"]).is_none() {
             return Err(invalid(
@@ -503,10 +514,11 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
             if arg.contains("://") {
                 return Err(address(format!("{list}[{i}]")));
             }
-            if !templates_ok(arg) {
+            if !filled_ok(arg, &["{workspace}"]) {
                 return Err(invalid(
                     format!("{list}[{i}]"),
-                    "the only template here is {workspace}",
+                    "an argument with a template is {workspace} or a path under it, with no `.`, \
+                     `..` or empty component and no other template",
                 ));
             }
         }
@@ -551,8 +563,21 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
                 "must start with {home} or {workspace}, with no `.`, `..` or empty component",
             ));
         }
-        if let Err(e) = crate::native::pattern::parse(&row.pattern) {
-            return Err(invalid(format!("native[{i}].pattern"), e.0));
+        let pattern = crate::native::pattern::parse(&row.pattern)
+            .map_err(|e| invalid(format!("native[{i}].pattern"), e.0))?;
+        // Point 4: no row reads a key file; a `*` in a key file stands for one name.
+        let reads = |file: &String| {
+            let file = file.replace('*', "x");
+            let rest = file
+                .strip_prefix(&row.root)
+                .and_then(|r| r.strip_prefix('/'));
+            rest.is_some_and(|rest| pattern.matches(std::path::Path::new(rest)))
+        };
+        if c.secret_files.iter().any(reads) {
+            return Err(invalid(
+                format!("native[{i}]"),
+                "reads a file secret_files names; a native row never reads a key file",
+            ));
         }
     }
     Ok(())
@@ -618,7 +643,8 @@ fn under<'a>(path: &'a str, roots: &[&str]) -> Option<&'a str> {
     stays.then_some(rest)
 }
 
-/// Every brace in `s` is a `{workspace}` template.
-fn templates_ok(s: &str) -> bool {
-    !s.replace("{workspace}", "").contains(['{', '}'])
+/// A value `launch::fill` fills is plain, with no brace, or a path from one of `roots` that stays
+/// under it.
+fn filled_ok(s: &str, roots: &[&str]) -> bool {
+    !s.contains(['{', '}']) || under(s, roots).is_some()
 }
