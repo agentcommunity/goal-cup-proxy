@@ -39,14 +39,14 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 
 | Your harness (sheet §) | Set | Example | Shared code | Guarded by |
 |---|---|---|---|---|
-| Runs as an executable (§2) | `id` = product + `-cli`, `name`, `program`, `checked` (no `v`); a renamed id in `old_ids` | `opencode-cli.toml` | `connector/mod.rs` | `connector_builtin`, `rule_code`, `native_safety` |
+| Runs as an executable (§2) | `id` = product + `-cli`, `name` (a plain name with no `(`: screens print "<name>'s session"), `program`, `checked` (no `v`); a renamed id in `old_ids` | `opencode-cli.toml` | `connector/mod.rs` | `connector_builtin`, `rule_code`, `native_safety`, `cli_commands` (`--help` lists every id) |
 | Opens its chat with a subcommand (§1) | `args` (template `{workspace}` only) | `hermes-cli.toml` `["chat"]` | `connector/launch.rs` | `connector_builtin` |
 | Reopens its latest session with a flag (§1) | `resume` | `hermes-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | A variable moves its config and sign-in (§5) | `home = { <VAR> = "{home}" }` | `copilot-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | No such variable, but it honours `XDG_CONFIG_HOME` and `XDG_DATA_HOME` on every OS (§3, §5) | `home = { XDG_CONFIG_HOME = "{home}/.config", XDG_DATA_HOME = "{home}/.local/share", XDG_STATE_HOME = "{home}/.local/state", XDG_CACHE_HOME = "{home}/.cache" }`; sheet §8: the agent's own tools read their XDG config there too (`git`'s `$XDG_CONFIG_HOME/git/config`, `gh`'s sign-in) | `crush-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | No such variable and no XDG (§5) | `home = { HOME = "{home}" }` plus the four XDG entries above; sheet §8: the agent's `git` finds no global config and `gh` no sign-in | `amp-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | Takes its key by login, key file or variable (§5) | nothing in the connector; the pad file's `key_route` | `scripts/pad/harnesses/hermes-cli.toml` | — | `HarnessFiles` |
-| Keeps keys in files or a database (§5) | `secret_files` | `hermes-cli.toml` | `connector/schema.rs` | `connector_builtin` |
+| Keeps keys in files or a database (§5) | `secret_files`; a database entry ends in `*` | `hermes-cli.toml` | `connector/schema.rs` | `connector_builtin` |
 | Has its own CA variable (§6) | `ca_env` | `codex-cli.toml` `CODEX_CA_CERTIFICATE` | `connector/launch.rs` | `connector_launch` |
 | Ignores `SSL_CERT_FILE`, trusts a CA only per provider entry (§6) | `ca_settings` (maintainer review) | `hermes-cli.toml` | `connector/hints.rs` | `connector_hermes_rows`, `connector_launch` |
 | Node 22.21+ or 24.5+, HTTP through built-in `fetch` or `http` (§6) | nothing: the code sets `NODE_USE_ENV_PROXY=1` ([why](../../docs/harnesses/homemade-cli.md#runtimes-that-miss-the-proxy-or-the-certificate)) | — | `connector/launch.rs` | `connector_launch` |
@@ -63,7 +63,7 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 | Has variables that beat the proxy, switch capture off or move config (§6) | `unset` | `hermes-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | Its config can set a proxy, CA or working folder (§3, §6) | `refuse_if_set = [{ file, keys }]` | `hermes-cli.toml` `.env` | `connector/hints.rs` | `connector_hints` |
 | Updates itself unless a setting says no (§6) | `update_off` | `qwen-cli.toml` | `cli/setup.rs` | `cli_setup`, `connector_launch` |
-| Asks before tools unless a setting / only a flag says no (§10) | `no_prompts` / `no_prompts_args` | `codex-cli.toml` / `gemini-cli.toml` | `cli/setup.rs`, `connector/launch.rs` | `cli_setup` |
+| Asks before tools unless a setting / only a flag says no (§10) | `no_prompts` / `no_prompts_args` | `codex-cli.toml` / `gemini-cli.toml` | `cli/setup.rs`, `cli/mod.rs`, `connector/launch.rs` | `cli_setup`, `cli_start` |
 | Runs a background daemon (§7) | `before`, `after` (args without the program) | `hermes-cli.toml` | `connector/mod.rs` | `connector_builtin` |
 | Shows a first-run screen (§1) | `first_screen` | `hermes-cli.toml` | `cli/start.rs` | `cli_start` |
 | Writes a JSONL file that grows (§4) | `native` row, `form` left out (`append`) | `copilot-cli.toml` | `native/tail.rs` | `native_tail`, `native_safety` |
@@ -74,7 +74,7 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 | Keeps subagent parents in a session database | `[usage] thread_db` | `crush-cli.toml` | `crates/goalcup-verify/src/usage/sqlite.rs` | `usage::hints` |
 | Needs other values on some builds | `[[versions]]` + a `version-lines.tsv` line | `opencode-cli.toml` | `connector/version.rs` | `connector_versions` |
 | Carries a token in its own header or JSON field | `mask` row | `claude-code-cli.toml`, `amp-cli.toml` | `mask/rules.rs` | `mask_rules` |
-| Should get the goal-cup skill | `skills_dir` | `codex-cli.toml` | `cli/start.rs` | `cli_start` |
+| Should get the goal-cup skill | `skills_dir` | `codex-cli.toml` | `cli/skill.rs` | `cli_start` |
 | Needs one line on the end screen | `end_note` | `hermes-cli.toml` | `cli/finish.rs` | `connector_hermes_rows` |
 
 Readers that exist: [the usage table](../../docs/CONNECTOR-SCHEMA.md#the-usage-table). With no `[usage]`
@@ -139,7 +139,7 @@ the harness on `PATH`. Work from the checkout root. A command whose output diffe
    |---|---|---|
    | 3a | `GOALCUP_HOME=$(mktemp -d) GOALCUP_SERVER=off pad-out/build/goalcup setup --harness connectors/<id>.toml --yes` | exit 0, `Ready.` then the practice lines. It reads the file each run: fix and rerun, no rebuild |
    | 3b | `python3 -m unittest scripts/pad/test_pad.py -k HarnessFiles` | `OK` |
-   | 3c | `cargo test --locked --no-fail-fast -p goalcup --test connector_builtin --test connector_versions --test rule_code --test native_safety` | `test result: ok.` for each of the 4 targets |
+   | 3c | `cargo test --locked --no-fail-fast -p goalcup --test connector_builtin --test connector_versions --test rule_code --test native_safety --test connector_launch --test cli_commands` | `test result: ok.` for each of the 6 targets |
    | 3d | `cargo test --locked -p goalcup-verify --lib usage::hints` | `test result: ok.` (it runs `every_builtin_usage_table_parses`) |
    | 3e | `python3 scripts/check-links.py` | exit 0 |
 
@@ -220,7 +220,7 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | `"<file>" sets <key>, ...` at `goalcup start` | a `refuse_if_set` row matched | delete that key from the harness config |
 | `connector_versions`: `<id>: versions[<i>] (<spec>) is picked by no line of crates/goalcup/tests/fixtures/version-lines.tsv` | no fixture line | add the line ([the checklist](#the-checklist)) |
 | `connector_builtin`: `` `<name>` is a name of <id> `` | the id, short id, `program` or an old id clashes | use a longer alias |
-| `rule_code`: `harness and host names are connector data, not core code:` | the id or `program` is a word in a core string | use a longer alias, or say "no alias" in the PR |
+| `rule_code`: `harness and host names are connector data, not core code:` | a connector id, a `program` or a model host from `connectors/model-hosts.toml` is a word in a core string | use a longer alias, or say "no alias" in the PR |
 | `native_safety`: `` <file> names `<word>` `` | the id's first word is a word in `native/*.rs` | use a longer alias |
 | `every_builtin_usage_table_parses` fails | an unknown `[usage]` key or `reader`, `thread` or `parent` without `join`, or both `readers` and `thread_db` | fix the table |
 | `pad: <file>: unknown key <key>` | a pad file key the pad does not read | check [the template](templates/pad-harness.toml) |

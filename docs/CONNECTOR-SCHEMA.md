@@ -50,9 +50,9 @@ A key is dotted (`env.HTTPS_PROXY`); in a hint or refusal key a part may hold `*
 or list index. The last component of a hint or refusal `file` is a pattern: every regular file that
 fits is read, a folder is skipped. Each is read by extension: `.json` and `.jsonc` as JSON with
 comments and trailing commas, `.toml` as TOML, `.yaml` and `.yml` as block YAML, else as `KEY=value`
-lines; a link, a file over 1 MiB or one that cannot be read or parsed is skipped. Settings rows write `.json`, `.toml`, `.yaml` and `.yml` files only (`.jsonc` and `KEY=value`
-are not writable), never through a link, keeping the other keys; there, as in `skills_dir`, a `*` is
-a literal name. `"true"` and `"false"` become the format's boolean, any other value a string. A row
+lines; a link, a file over 1 MiB or one that cannot be read or parsed is skipped. Settings rows
+write `.json`, `.toml`, `.yaml` and `.yml` files only (`.jsonc` and `KEY=value` are not writable),
+never through a link, keeping the other keys; there, as in `skills_dir`, a `*` is a literal name. `"true"` and `"false"` become the format's boolean, any other value a string. A row
 not written is skipped, not a refusal. `goalcup setup --yes` writes the `update_off` and
 `no_prompts` rows and opens nothing; with no terminal and no `--yes`, setup writes nothing and only checks.
 
@@ -204,13 +204,17 @@ host from the participant list or a hint is left out.
 
 ## Loading a file
 
-`goalcup start` takes `--connector <file.toml>` and `--hosts <file.toml>`, with
-the same parser and checks; the `start` event gives `connector_source = "file"`. Both are for practice
-and test runs only: without `--practice` or `--test`, the start refuses before anything is read.
-`continue` takes no file flags: it runs the connector and host list the run's `server.json` names,
-the same files the first entry used, and refuses if the connector file no longer holds that
-connector's id. It appends `resume` to `args` when the run's earlier entries wrote at least one
-model request or session file; if the last entry was itself a resume whose harness exited non-zero within 30 seconds, it starts a new session instead.
+`goalcup start` takes `--connector <file.toml>` and `--hosts <file.toml>`, with the same parser and
+checks; the `start` event gives `connector_source = "file"`. Both flags are hidden from `--help` and
+work only with `--practice` or `--test`: without one, the start refuses before anything is read.
+
+`goalcup continue` takes no file flags. It runs the connector and host list files the run's
+`server.json` names, the same files the first entry used, and refuses before any server call when
+one cannot be read or the connector file does not hold that connector's id.
+
+`continue` appends `resume` to `args` when the run's earlier entries wrote at least one model
+request or session file. If the last entry was itself a resume whose harness exited non-zero within
+30 seconds, it starts a new session instead.
 
 ## Example
 

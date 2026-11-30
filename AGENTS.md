@@ -91,6 +91,16 @@ deleted while the point stands unless it is replaced in the same change by a tes
 prefix that asserts the same promise. Where they are:
 [README](README.md#the-seven-points-and-their-tests).
 
+`crates/goalcup/tests/rule_code.rs` lints the source of all three crates. An exception it lists that
+excuses nothing fails as stale.
+
+| Lint | Fails on |
+|---|---|
+| `one_system_no_harness_or_host_names_in_core` | a string in `crates/goalcup/src` or `crates/goalcup-format/src` that holds a connector id, `program` or model host |
+| `a_set_of_three_or_more_variants_is_an_exhaustive_match` | `matches!` naming 3 or more variants of one enum: write a `match` |
+| `no_pub_field_is_only_written` | a `pub` field no code reads |
+| `a_secret_field_is_never_a_plain_string` | a field named for a secret, token, password or key that is a plain `String` |
+
 ## Done
 
 1. `sh scripts/gate.sh fast` passes. `full` too before a release.
@@ -110,6 +120,7 @@ Every reader of a doc in this repository is an agent. Apply these rules to every
    with its command and expected output. A paragraph is at most 3 lines.
 4. **Exact paths, commands and error strings.** Every path in backticks, from the repository root.
    Every command runs as written from the root. Every failure is quoted as the program prints it.
+   A code span `goalcup <word>` names one of the eight commands (`cli_commands` fails on any other).
 5. **Say the expected output.** After each command: what success prints, and the exit codes.
 6. **No history.** No dates, "owner ruled", "since", "used to", "no longer", "yet", D-numbers or
    PRD, seam or ledger references. A rule's reason is one clause. History lives in
