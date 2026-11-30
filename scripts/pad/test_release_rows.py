@@ -58,6 +58,10 @@ class Templates(unittest.TestCase):
         with self.assertRaises(rr.Refused):
             rr.fill('build = "@NOPE@"\n', {"BUILD": "/b"})
 
+    def test_missing_push_repo_refusal_names_the_variable(self):
+        with self.assertRaisesRegex(rr.Refused, "PAD_PUSH_REPO"):
+            rr.fill('repo = "@PUSH_REPO@"\n', {})
+
     def test_no_personal_path_in_templates(self):
         for p in glob.glob(os.path.join(rr.TEMPLATES, "*.toml")):
             with open(p) as f:

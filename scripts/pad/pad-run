@@ -1144,7 +1144,9 @@ class Run:
             if new:  # the entry goalcup continue started: the same check (and server compare), and its paths in both scans
                 fn = os.path.join("fetched", new[0])
                 more = [new[1]] + [fn] * (on and os.path.isfile(self.path(fn, "rec.gcr.zst")))
-                cmds += [(n + "-new", a) for n, a in pc.verify_cmds(new[1], fn if len(more) > 1 else None) if n.startswith("check")]
+                got_new = len(more) > 1
+                cmds += [(n + "-new", a) for n, a in pc.verify_cmds(new[1], fn if got_new else None,
+                         rec=fn if got_new and self.s.get("keep") is False else None) if n.startswith("check")]
             if self.has("route-drop"):  # check.py: when decode_failed gaps started
                 write(self.path("verify", "gaps.json"), json.dumps(self.dump_lines(rec, "gap")), 0o644)
             self.st["mask_values"] = self.mask_values(rec)  # check.py exact_values
