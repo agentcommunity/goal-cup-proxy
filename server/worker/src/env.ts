@@ -51,8 +51,9 @@ export interface Env {
 
   /**
    * Durable Object namespace (class DeviceLimiter) that rate-limits POST /v1/device and
-   * /v1/device/token per client address (src/ratelimit.ts). Unbound: no limit with
-   * DB_BACKEND=local; every device call answers 500 misconfigured on the Supabase backend.
+   * /v1/device/token per client address or device code, and per member the starts that ask GitHub
+   * and the heartbeats (src/ratelimit.ts). Unbound: no limit with DB_BACKEND=local; those calls
+   * answer 500 misconfigured on the Supabase backend.
    */
   DEVICE_LIMITER?: DurableObjectNamespace;
   /**

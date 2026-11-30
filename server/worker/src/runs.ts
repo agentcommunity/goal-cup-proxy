@@ -7,6 +7,7 @@ import { type EntryRow, type MachineFacts, type RecordingState, type Counts, typ
 import { ApiError, closed, conflict, json, malformed, notFound, tooLarge } from "./errors.ts";
 import { githubHeaders } from "./github.ts";
 import { notesField, pickNotes } from "./notes.ts";
+import { limitMember } from "./ratelimit.ts";
 import {
   REPO_URL,
   addSeconds,
@@ -199,7 +200,9 @@ export async function openRun(ctx: Ctx, auth: Auth, request: Request): Promise<R
   // A practice run judges nothing, so its repository is never asked about: 0.7 practice runs all
   // name one shared repository, and one commit there must not stop every practice start.
   // A test run that names no repository has nothing to ask GitHub about.
+  // Each check spends GitHub calls, so only a start that asks GitHub is counted.
   if (ctx.cfg.githubCheck && auth.mode !== "practice" && repo_url !== "") {
+    await limitMember(ctx.env, "open", auth.member);
     await requirePublicGithubRepo(ctx, repo_url);
     await requireEmptyGithubRepo(ctx, repo_url);
   }
@@ -345,6 +348,7 @@ export const FINAL_RETRY_AFTER = 60;
 // ---- POST /v1/runs/{id}/heartbeat ---------------------------------------------------------
 
 export async function heartbeat(ctx: Ctx, member: string, runId: string, request: Request): Promise<Response> {
+  await limitMember(ctx.env, "beat", member); // before the body: a refused beat reads and stores nothing
   const b = await readJson(request, JSON_BODY_MAX);
   const entry_id = b.entry_id;
   if (!isEntryId(entry_id)) throw malformed("entry_id must be e and 16 lowercase hex digits.");

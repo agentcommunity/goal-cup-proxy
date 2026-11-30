@@ -1,4 +1,4 @@
-// Just enough of an R2 bucket for LocalDb: get/put/delete with the conditional puts it uses, and list.
+// Just enough of an R2 bucket for LocalDb: get/head/put/delete with the conditional puts it uses, a bucket lock, and list.
 
 import { createHash } from "node:crypto";
 
@@ -11,6 +11,8 @@ export class FakeBucket {
   readonly map = new Map<string, Stored>();
   /** The most keys one `list` answers with (R2's is 1000); a test lowers it to make a listing take several pages. */
   pageLimit = 1000;
+  /** Keys under this prefix are under a bucket lock rule: a put over one that exists throws, as R2 does (10069), before any condition is looked at. */
+  locked: string | null = null;
   #n = 0;
 
   async get(key: string) {
@@ -24,6 +26,7 @@ export class FakeBucket {
    */
   async put(key: string, value: string | ReadableStream<Uint8Array>, opts?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string }; sha256?: string }) {
     const cur = this.map.get(key);
+    if (cur !== undefined && this.locked !== null && key.startsWith(this.locked)) throw new Error("put: Object is protected by a bucket lock rule and cannot be overwritten. (10069)");
     const c = opts?.onlyIf;
     if (c?.etagDoesNotMatch === "*" && cur !== undefined) return null;
     if (c?.etagMatches !== undefined && cur?.etag !== c.etagMatches) return null;
@@ -39,6 +42,11 @@ export class FakeBucket {
     const etag = `etag-${++this.#n}`;
     this.map.set(key, { text, etag });
     return { etag };
+  }
+
+  async head(key: string) {
+    const o = this.map.get(key);
+    return o === undefined ? null : { key, etag: o.etag };
   }
 
   async delete(key: string) {

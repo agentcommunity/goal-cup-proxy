@@ -23,7 +23,8 @@ export function githubHeaders(env: Env): Record<string, string> {
  * private, or a transient 404), any other error status, and a failing or incomplete activity API are
  * retried each tick. After it a 404 is kept as `none`, a failing or incomplete activity API falls
  * back to the flagged commit list, and an error status that still comes is kept as `none`, flagged.
- * Only a GitHub that cannot be reached at all is asked again for as long as the cron looks at the run.
+ * A GitHub that cannot be reached at all, or that rate-limits us (403, 429), is asked again for as
+ * long as the cron looks at the run.
  */
 export const GITHUB_GRACE = 3600;
 /** GitHub is first asked this long after `ends_at`, so a push it received just before has reached its activity list. */
@@ -149,12 +150,13 @@ async function fallbackCommit(ctx: Ctx, path: string, branch: string | null, end
 type Judged = { commit: string; detail: FinalCommitDetail };
 
 /**
- * GitHub answered with an error status. After the grace hour it is not going away (a rate limit,
- * 451, a lasting 5xx): `none` is kept, flagged for an organizer. Before it, or when GitHub could not
- * be reached at all, null: ask again next tick.
+ * GitHub answered with an error status. A 403 or 429 is GitHub's rate limit on our token, never an
+ * answer about the repository: asked again next tick, like a GitHub that cannot be reached. After
+ * the grace hour any other status is not going away (451, a lasting 5xx): `none` is kept, flagged
+ * for an organizer. Before it, null: ask again next tick.
  */
 function gaveUp(run: TickRun, graceOver: boolean, failed: number | null, branch: string | null): Judged | null {
-  if (!graceOver || failed === null) return null;
+  if (!graceOver || failed === null || failed === 403 || failed === 429) return null;
   console.error(`final commit ${run.run_id}: GitHub still answers ${failed} an hour after the end; recorded none (head_fallback)`);
   return { commit: "none", detail: { ...NO_FINAL_DETAIL, branch, head_fallback: true } };
 }

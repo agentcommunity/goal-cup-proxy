@@ -23,7 +23,7 @@ has a recording problem or has ended. Recording never waits on the network.
 | Worker `goalcup-ingest` | Every call under `/v1`. Holds no state. Streams chunks into R2. Runs a cron every 5 minutes. |
 | R2 | The chunks, one immutable object each. Private. |
 | Supabase (Postgres) | Runs, entries, chunk index, heartbeats, notices, device requests, credentials (hashes only). The Worker calls one SQL function per step. |
-| `DeviceLimiter` (Durable Object) | Counts device-flow calls per minute. |
+| `DeviceLimiter` (Durable Object) | Counts calls per minute: the device flow per address or code, and per member the starts that ask GitHub and the heartbeats. |
 | Resend | Sends the run emails. |
 | GitHub API | Checks `repo_url` at open; reads the judged commit after the deadline. |
 | Website (another repo) | Owns the database schema and migrations, sign-up, terms, the approval page and the member's address. |
@@ -187,7 +187,7 @@ Secrets (`wrangler secret put <NAME>`; locally in `.dev.vars`):
 | Name | Meaning |
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_KEY` | The project URL, and this environment's own Supabase secret API key (`sb_secret_...`). Any other key kind, including a legacy JWT, is refused (`misconfigured`). The key is sent on `apikey` only, and the Worker logs `key_switch holder=H23 key_fp=<12 hex> key_kind=sb_secret` once per isolate (the first 12 hex of its sha256, never the key). A secret key acts as `service_role`; the Worker's code, not the key, limits it to `public.goal_cup_upload_*`. Not the community-wide service key. |
-| `RATE_LIMIT_KEY` | Random, at least 32 characters: the HMAC key of every rate-limit key. A deployment answers every device call `500 misconfigured` without it. |
+| `RATE_LIMIT_KEY` | Random, at least 32 characters: the HMAC key of every rate-limit key. A deployment answers every device call, checked start and heartbeat `500 misconfigured` without it. |
 | `GITHUB_TOKEN` | Read-only token for public repositories. Required in production and staging: the cron reads each run's judged commit (repository, activity and possibly `commits/HEAD`), and the unauthenticated rate limit is shared by every Worker on Cloudflare's egress addresses. Without it the cron logs `WARNING: GITHUB_TOKEN is not set` and carries on. |
 | `RESEND_API_KEY` | Switches the run emails on. Send-only. |
 | `TEST_APPROVAL_KEY` | **Tests and staging only.** Switches on `POST /v1/device/approve`, which approves a device request as any member. Set anywhere else, every call answers `500 misconfigured`. Unset, the route is `404`. Never set it in production. |
@@ -538,9 +538,10 @@ run as before. Expired device requests stay in the table until it lands.
   wording, uploads come back `502` and the log has `r2-put-unrecognised-error` with the new wording:
   add it to the pattern in `src/chunks.ts`.
 - **Create-only:** a decoy object put at the key of the next valid chunk stayed unchanged when that
-  chunk was uploaded (the Worker answered `200`: an existing key is taken as an earlier attempt). Only
-  production can prove this under the bucket lock, on `traces/goalcup-cup-2026/` after the EVENT_ID
-  switch; that case is still open.
+  chunk was uploaded (the Worker answered `200`: an existing key is taken as an earlier attempt). Under
+  the bucket lock R2 refuses that put with an error (`10069`, `ObjectLockedByBucketPolicy`, in
+  Cloudflare's bucket-lock docs) instead of returning null. The Worker then asks R2 for the key with
+  `head`, finds the object, goes on, and logs `r2-put-already-stored`.
 - A request with Python's default User-Agent is refused by Cloudflare (`error code: 1010`) before it
   reaches the Worker; send a `goalcup/` User-Agent when testing by hand.
 

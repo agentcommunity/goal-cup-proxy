@@ -190,7 +190,9 @@ function parseHeaders(request: Request): ChunkHeaders {
  * Stream the request body into R2 without holding it in memory. R2 hashes what it receives and
  * refuses the object if the hash is not `sha256` (nothing is stored; 422). The put is
  * create-only: if the key exists it holds bytes that earlier passed this same hash check (the hash
- * is in the key), e.g. a previous attempt stored them but its database step failed, so continuing is safe.
+ * is in the key), e.g. a previous attempt stored them but its database step failed. R2 answers that
+ * put with null, or under the bucket lock with an error (10069); either way the object there is kept
+ * and the commit goes on.
  */
 async function storeBody(ctx: Ctx, request: Request, contentLength: number, key: string, sha256: string): Promise<void> {
   // FixedLengthStream gives R2 the length up front and fails the upload if the body is a byte
@@ -214,6 +216,12 @@ async function storeBody(ctx: Ctx, request: Request, contentLength: number, key:
     if (/10037|checksum|did not match/i.test(text)) {
       console.warn(`r2-put-digest-mismatch ${key}: ${text}`);
       throw new ApiError(422, "digest_mismatch", "The body's SHA-256 is not Goalcup-Sha256. Nothing was stored.");
+    }
+    // Under the bucket lock R2 refuses an existing key with an error (10069), not null. The key names
+    // the SHA-256 R2 checked when it first stored the object, so an object there holds these bytes.
+    if ((await ctx.env.TRACES.head(key).catch(() => null)) !== null) {
+      console.warn(`r2-put-already-stored ${key}: ${text}`);
+      return;
     }
     console.error(`r2-put-unrecognised-error ${key}: ${text}`);
     throw new ApiError(502, "upstream_error", "Storage could not keep the chunk right now.");

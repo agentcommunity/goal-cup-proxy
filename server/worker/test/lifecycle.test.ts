@@ -627,3 +627,21 @@ describe("the minimum goalcup version (D70)", () => {
     assert.equal((await r.cont(alice, a.run_id, a.entry_id, "s-two")).status, 201);
   });
 });
+
+describe("a chunk R2 already holds (an earlier attempt whose database step failed)", () => {
+  lifecycle("under the bucket lock the put of an existing key throws: the Worker finds the object, commits, answers 200", async (r) => {
+    const alice = await r.cred("alice");
+    const a = await r.start(alice, "s1");
+    const chunk = makeChunk(a.entry_id, 0, 3, GENESIS, "x");
+    r.bucket.locked = "traces/";
+    const key = `traces/cup/${a.run_id}/${a.entry_id}/${"0".repeat(16)}-${chunk.headers["goalcup-sha256"]}.zst`;
+    r.bucket.map.set(key, { text: "", etag: "earlier" });
+    const put = await r.api.call("PUT", `/v1/runs/${a.run_id}/chunks/0`, { token: alice, body: chunk.body, headers: { ...chunk.headers, "content-length": String(chunk.body.length) } });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    const want = [chunk.length, 3, chunk.head];
+    assert.deepEqual([put.body.offset, put.body.next_seq, put.body.head], want);
+    const got = (await r.get(alice, a.run_id)).body;
+    assert.deepEqual([got.offset, got.next_seq, got.head], want);
+    assert.equal(r.bucket.map.get(key)?.etag, "earlier");
+  });
+});

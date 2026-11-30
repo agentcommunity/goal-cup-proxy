@@ -1,12 +1,17 @@
-// Rate limits on the device flow (POST /v1/device and /v1/device/token), the only calls that
-// carry no credential. Each limit is one Durable Object per (limit, key), counting the calls of the
-// current minute. A key is an HMAC-SHA-256 under the RATE_LIMIT_KEY secret, so neither an object's
+// Rate limits on the device flow (POST /v1/device and /v1/device/token), and per member on the
+// starts that ask GitHub and on heartbeats. Each limit is one Durable Object per (limit, key),
+// counting the calls of the current minute. A key is an HMAC-SHA-256 under the RATE_LIMIT_KEY secret, so neither an object's
 // name nor a log line can be reversed to an address (IPv4 has too few addresses for a plain hash).
 //
 //   start  POST /v1/device, per client address (an IPv6 client by its /64)
 //   poll   POST /v1/device/token, per device code: one goalcup polls one code every 5 seconds
 //          (12 a minute), and people behind one venue or campus NAT each poll their own code
 //   token  POST /v1/device/token, per client address: a high cap against abuse only
+//   open   POST /v1/runs that asks GitHub, per member, 6 a minute: each start spends two calls of the
+//          one GitHub token that every start and every judged commit share (5,000 an hour)
+//   beat   POST /v1/runs/{id}/heartbeat, per member over all its runs, 60 a minute: each one stores a
+//          row in the website's shared database. goalcup beats each entry every 5 minutes, and an
+//          honest member's worst minute (four entries, final heartbeats backing off) is 28
 //
 // Why not Cloudflare's Rate Limiting binding (`[[ratelimits]]`), which this file used until
 // 2026-10-15: it was attached and answered, but its counters stayed local to the machine that
@@ -14,8 +19,8 @@
 // one location against a 120/min limit, and 19 starts against 5/min: all allowed). A Durable Object
 // is one counter per key, so the limit is the limit.
 //
-// The limits are wrangler.toml vars (DEVICE_START_PER_MINUTE, DEVICE_POLL_PER_MINUTE,
-// DEVICE_TOKEN_PER_MINUTE). No limiter bound: a local or test run has no limit; a deployment on the
+// The device-flow limits are wrangler.toml vars (DEVICE_START_PER_MINUTE, DEVICE_POLL_PER_MINUTE,
+// DEVICE_TOKEN_PER_MINUTE); `open` and `beat` are the constants below. No limiter bound: a local or test run has no limit; a deployment on the
 // Supabase backend refuses the call with 500 misconfigured instead of running unlimited, and so
 // does a bound limiter without RATE_LIMIT_KEY (DB_BACKEND=local falls back to a fixed local key).
 
@@ -23,14 +28,22 @@ import type { Env } from "./env.ts";
 import { ApiError } from "./errors.ts";
 import { toHex } from "./util.ts";
 
-export type LimitScope = "start" | "poll" | "token";
+export type LimitScope = "start" | "poll" | "token" | "open" | "beat";
 
 const WINDOW_MS = 60_000;
-const DEFAULT_PER_MINUTE: Record<LimitScope, number> = { start: 120, poll: 30, token: 1200 };
-const VAR: Record<LimitScope, "DEVICE_START_PER_MINUTE" | "DEVICE_POLL_PER_MINUTE" | "DEVICE_TOKEN_PER_MINUTE"> = {
+const DEFAULT_PER_MINUTE: Record<LimitScope, number> = { start: 120, poll: 30, token: 1200, open: 6, beat: 60 };
+const VAR: Partial<Record<LimitScope, "DEVICE_START_PER_MINUTE" | "DEVICE_POLL_PER_MINUTE" | "DEVICE_TOKEN_PER_MINUTE">> = {
   start: "DEVICE_START_PER_MINUTE",
   poll: "DEVICE_POLL_PER_MINUTE",
   token: "DEVICE_TOKEN_PER_MINUTE",
+};
+const BY_ADDRESS = "Too many requests from this address; wait a minute and try again.";
+const REFUSED: Record<LimitScope, string> = {
+  start: BY_ADDRESS,
+  poll: "This sign-in is polled too often; wait a minute and try again.",
+  token: BY_ADDRESS,
+  open: "Too many starts from this account; wait a minute and try again.",
+  beat: "Too many heartbeats from this account; wait a minute and try again.",
 };
 const LOCAL_RATE_LIMIT_KEY = "local-only rate limit key, never a deployment's";
 const MISCONFIGURED = "The rate limiter is not configured; the Worker's log says how.";
@@ -45,11 +58,16 @@ export async function limitDeviceCode(env: Env, deviceCode: string): Promise<voi
   await limit(env, "poll", deviceCode);
 }
 
+/** The per-member limits: `open` for a POST /v1/runs that asks GitHub, `beat` for a heartbeat. */
+export async function limitMember(env: Env, scope: "open" | "beat", member: string): Promise<void> {
+  await limit(env, scope, member);
+}
+
 async function limit(env: Env, scope: LimitScope, value: string): Promise<void> {
   const limiter = env.DEVICE_LIMITER;
   if (limiter === undefined) {
     if ((env.DB_BACKEND ?? "supabase") === "local") return;
-    console.error("misconfigured: the DEVICE_LIMITER Durable Object binding is missing; refusing the device flow rather than running it unlimited");
+    console.error("misconfigured: the DEVICE_LIMITER Durable Object binding is missing; refusing the limited call rather than running it unlimited");
     throw new ApiError(500, "misconfigured", MISCONFIGURED);
   }
   const perMinute = limitOf(env, scope);
@@ -59,18 +77,16 @@ async function limit(env: Env, scope: LimitScope, value: string): Promise<void> 
   const res = await limiter.get(limiter.idFromName(key)).fetch("https://limiter/hit", { method: "POST", body: JSON.stringify({ limit: perMinute }) });
   if (!res.ok) throw new Error(`device limiter answered ${res.status}`);
   const { allowed, retry_after } = (await res.json()) as { allowed: boolean; retry_after: number };
-  if (!allowed) {
-    const message = scope === "poll" ? "This sign-in is polled too often; wait a minute and try again." : "Too many requests from this address; wait a minute and try again.";
-    throw new ApiError(429, "rate_limited", message, { "retry-after": String(retry_after) });
-  }
+  if (!allowed) throw new ApiError(429, "rate_limited", REFUSED[scope], { "retry-after": String(retry_after) });
 }
 
 function limitOf(env: Env, scope: LimitScope): number {
-  const raw = env[VAR[scope]];
+  const name = VAR[scope];
+  const raw = name === undefined ? undefined : env[name];
   if (raw === undefined || raw === "") return DEFAULT_PER_MINUTE[scope];
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
-    console.error(`misconfigured: ${VAR[scope]} must be a positive integer`);
+    console.error(`misconfigured: ${name} must be a positive integer`);
     throw new ApiError(500, "misconfigured", MISCONFIGURED);
   }
   return n;
@@ -114,7 +130,7 @@ export function clientAddress(ip: string | null): string {
 }
 
 /**
- * The Durable Object behind DEVICE_LIMITER: one instance per (call, client address), counting the
+ * The Durable Object behind DEVICE_LIMITER: one instance per (limit, key), counting the
  * calls of a fixed one-minute window in memory. Memory is enough: an instance that goes idle and is
  * evicted has nothing worth remembering, and while a burst lasts the instance stays.
  */
