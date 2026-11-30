@@ -234,7 +234,8 @@ pub(super) fn start(
 }
 
 /// The `start` event (PRD-01 section 11): the one builder for a recorder boot and
-/// `real_for_tests`. `mask_rules` is the list of the masker the mask worker runs.
+/// `real_for_tests`. `mask_rules` is the list of the masker the mask worker runs. Masked as
+/// metadata is, like every other event.
 pub(super) fn start_event(
     f: &StartFacts,
     t: &Typed,
@@ -244,7 +245,7 @@ pub(super) fn start_event(
     resume: bool,
 ) -> Value {
     let wall = |ms: Option<u64>| ms.map(|ms| goalcup_format::dump::wall(ms * 1_000_000));
-    json!({
+    let mut v = json!({
         "ev": "start", "run": f.run, "entry": f.entry, "segment": f.segment,
         "goalcup": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
@@ -256,7 +257,9 @@ pub(super) fn start_event(
         "mask_rules": mask_rules, "mask_values": masker.value_counts(),
         "fd_limit": fd_limit, "keep": f.keep, "deadline": wall(f.deadline),
         "workspace_head": null, "resume": resume,
-    })
+    });
+    masker.mask_meta(&mut v);
+    v
 }
 
 #[cfg(test)]

@@ -186,10 +186,10 @@ impl Counter {
     }
 
     /// Counts one written record. `flags` and `host` matter only for OPEN; no meta is read back,
-    /// since it is masked by then (PRD-05 amendment). `host` is a `conn` stream's host, which the
-    /// mask worker takes from the OPEN meta before `mask_meta` and runs through the masker on its
-    /// own, so COUNT `hosts` equals a recount from the masked OPEN meta and a host holding a
-    /// secret shape never reaches disk. A tunnel is known by `OpenFlags::TUNNEL` alone.
+    /// since it is masked by then (PRD-05 amendment). `host` is a `conn` stream's host as the
+    /// masked OPEN meta holds it, so COUNT `hosts` equals a recount from the masked OPEN meta and
+    /// a host holding a secret shape never reaches disk. A tunnel is known by `OpenFlags::TUNNEL`
+    /// alone.
     pub fn written(&mut self, r: &Record, flags: OpenFlags, host: Option<&str>) {
         let c = &mut self.counts;
         match r {

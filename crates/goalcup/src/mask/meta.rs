@@ -22,7 +22,7 @@ const CREDENTIAL_SCHEMES: [&str; 2] = ["bearer", "basic"];
 const AUTHORITY: &str = ":authority";
 
 /// Keys of the meta object itself (not of an object under it) whose values are never masked.
-const CLEAR_KEYS: [&str; 5] = ["method", "status", "host", "port", "alpn"];
+const CLEAR_KEYS: [&str; 4] = ["method", "status", "port", "alpn"];
 
 /// The connector name rules: `header_prefix` values and `json_field` names, lower-cased.
 #[derive(Debug, Default)]
@@ -488,7 +488,7 @@ mod tests {
         });
         let out = run(meta, &[], &[], &fake);
         assert_eq!(out["method"], "QQQQ");
-        assert_eq!(out["host"], "QQQQ.example");
+        assert_eq!(out["host"], "****.example");
         assert_eq!(
             out["note"],
             json!({"QQQQ": ["see **** here"], "status": "****"})
