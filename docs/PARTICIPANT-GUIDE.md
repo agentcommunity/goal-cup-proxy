@@ -396,8 +396,8 @@ one connection stopped, a model on this computer, many connections open) need no
 `goalcup continue` in the project folder, in a terminal you will leave open. It works only on the
 machine that started the run. It needs no new approval, keeps the same deadline, and is a new part
 of the same run. If the last part died with the computer, it closes that part first and says so. It
-refuses, changing nothing, if the last part is still recording, if the agent from the last part
-still runs, or if `--connector` or `--hosts` differs from what the first part used. It also refuses
+refuses, changing nothing, if the last part is still recording, or if the agent from the last part
+still runs. It also refuses
 if the time is up or the run was continued somewhere else. Then it changes only `continue.json` in
 the run's folder (the id it asked the server with) and, if the last part died, closes that part.
 When the time is up it says to run `goalcup upload`, which sends what the server does not hold yet.

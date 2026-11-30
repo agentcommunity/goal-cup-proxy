@@ -1,7 +1,7 @@
 //! Host hints and refusals from the harness's config files and named variables (PRD-11 sections
 //! 2 and 3). Each format becomes a `serde_json::Value` for one key walker. A linked, oversized,
-//! unreadable or unparsable file is skipped (a memory guard) and named in `unread`; a skipped hint
-//! is a log line naming the file or variable, the key and the reason. No value reaches either.
+//! unreadable or unparsable file is skipped (a memory guard), and so is a hint that adds nothing.
+//! No value reaches the plan.
 
 use std::io::Read;
 use std::net::{IpAddr, ToSocketAddrs};
@@ -15,44 +15,36 @@ use super::hosts::{self, Decision, HostList, Source};
 use super::{CaSettings, Connector, Env, Host, Refusal, SettingRow, launch};
 use crate::native::pattern;
 
-/// Reads one start's hint and refusal files and keeps what PRD-10 shows: each file there but not
-/// read, and the log lines.
+/// Reads one start's hint and refusal files.
 pub(crate) struct Reader<'a> {
     pub(crate) env: &'a Env,
     pub(crate) home: &'a Path,
-    pub(crate) unread: Vec<PathBuf>,
-    pub(crate) log: Vec<String>,
 }
 
 impl Reader<'_> {
     /// The `config` hosts named by `host_hints` keys and `hint_env` variables, and `local_model`
     /// notes. `hosts` already holds every `never` name, so `decide` is the one never test.
-    pub(crate) fn collect(&mut self, c: &Connector, hosts: &HostList) -> (Vec<Host>, Vec<Value>) {
-        // Each value once, with where it came from: file and key, or the variable.
-        let mut values: Vec<(String, String)> = Vec::new();
+    pub(crate) fn collect(&self, c: &Connector, hosts: &HostList) -> (Vec<Host>, Vec<Value>) {
+        // Each value once: from a file and key, or a named variable.
+        let mut values: Vec<String> = Vec::new();
         for row in &c.host_hints {
-            for (doc, file) in self.docs(&row.file) {
-                let from = format!("{}: {}", file.display(), row.key);
+            for (doc, _) in self.docs(&row.file) {
                 let found = at(&doc, &row.key).into_iter().filter_map(Value::as_str);
-                values.extend(found.map(|v| (from.clone(), v.to_string())));
+                values.extend(found.map(str::to_string));
             }
         }
-        let named = c
-            .hint_env
-            .iter()
-            .filter_map(|n| Some((n.clone(), self.env.vars.get(n)?)));
-        values.extend(named.map(|(n, v)| (n, v.clone())));
+        let named = c.hint_env.iter().filter_map(|n| self.env.vars.get(n));
+        values.extend(named.cloned());
         let mut seen = std::collections::HashSet::new();
-        values.retain(|(_, v)| seen.insert(v.clone()));
+        values.retain(|v| seen.insert(v.clone()));
         let (mut found, mut notes) = (Vec::new(), Vec::new());
         let here = |name: &str| {
             let addrs = (name, 443).to_socket_addrs().into_iter().flatten();
             hosts::resolves_only_here(&addrs.map(|a| a.ip()).collect::<Vec<IpAddr>>())
         };
         let never = |h: &Host| hosts.decide(&h.name) == Decision::Never;
-        for (from, value) in &values {
+        for value in &values {
             let Some((https, host, port)) = authority(value) else {
-                self.log.push(format!("{from}: not a URL, skipped"));
                 continue;
             };
             let checked = hosts::check(host, Source::Config);
@@ -62,23 +54,19 @@ impl Reader<'_> {
                 notes.extend((!notes.contains(&note)).then_some(note));
                 continue;
             }
-            let why = match checked {
-                Err(skipped) => skipped.reason,
-                Ok(h) if never(&h) => "a host never decrypted".into(),
-                Ok(_) if !https => "plain http, not https".into(),
-                Ok(h) => {
-                    found.push(h);
-                    continue;
-                }
-            };
-            self.log.push(format!("{from}: {why}, skipped"));
+            if let Ok(h) = checked
+                && https
+                && !never(&h)
+            {
+                found.push(h);
+            }
         }
         (found, notes)
     }
 
     /// The first `refuse_if_set` key holding a value (not null, [] or {}; `false` and "" are values):
     /// file and key, never the value.
-    pub(crate) fn refusal(&mut self, c: &Connector) -> Option<Refusal> {
+    pub(crate) fn refusal(&self, c: &Connector) -> Option<Refusal> {
         let empty = [json!(null), json!([]), json!({})];
         for row in &c.refuse_if_set {
             for (doc, file) in self.docs(&row.file) {
@@ -92,8 +80,8 @@ impl Reader<'_> {
     }
 
     /// Each readable file a `file` template names (its last component a PRD-04 pattern), and its
-    /// path. A file there but not read goes in `unread` once; a folder whose name fits is skipped.
-    fn docs(&mut self, template: &str) -> Vec<(Value, PathBuf)> {
+    /// path. A file there but not read is skipped, and so is a folder whose name fits.
+    fn docs(&self, template: &str) -> Vec<(Value, PathBuf)> {
         let path = PathBuf::from(launch::fill(template, self.home, &self.env.workspace));
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let (Some(dir), Ok(glob)) = (path.parent(), pattern::parse(&name)) else {
@@ -104,15 +92,10 @@ impl Reader<'_> {
         let fits = |p: &PathBuf| p.file_name().is_some_and(|n| glob.matches(Path::new(n)));
         let mut paths: Vec<PathBuf> = entries.map(|e| e.path()).filter(fits).collect();
         paths.sort();
-        let mut out = Vec::new();
-        for path in paths {
-            match read(&path) {
-                Some(doc) => out.push((doc, path)),
-                None if !self.unread.contains(&path) => self.unread.push(path),
-                None => {}
-            }
-        }
-        out
+        paths
+            .into_iter()
+            .filter_map(|path| Some((read(&path)?, path)))
+            .collect()
     }
 }
 

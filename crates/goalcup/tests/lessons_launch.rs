@@ -233,8 +233,6 @@ fn watchdog_world() -> std::process::ExitCode {
         version_notes: vec![],
         version_row: None,
         effective: Default::default(),
-        unread: vec![],
-        log: vec![],
         refusal: None,
     };
     // SAFETY: the helper is a single-purpose process; nothing else reads the environment yet.

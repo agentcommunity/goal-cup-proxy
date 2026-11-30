@@ -387,11 +387,7 @@ fn trust_rows_fall_back_to_the_routes_once() {
         let entry = format!("  goalcup-trust-{name}:\n    base_url: \"{url}\"\n{CA}");
         assert!(text.contains(&entry), "{text}");
     }
-    assert!(
-        plan.log.iter().all(|l| !l.contains("ca_settings")),
-        "{:?}",
-        plan.log
-    );
+    assert!(plan.trust_notes.is_empty(), "{:?}", plan.trust_notes);
     drop(plan);
     // The second start writes nothing: the bytes are equal.
     let (_, again) = trusted(dir.path(), Some(&text));
@@ -449,11 +445,10 @@ fn a_custom_base_url_without_an_entry_gets_one() {
 }
 
 #[test]
-fn trust_rows_skip_a_flow_map_and_log() {
+fn trust_rows_skip_a_flow_map_and_say_so() {
     let dir = tempfile::tempdir().unwrap();
     let (plan, text) = trusted(dir.path(), Some("providers: {}\n"));
-    let skipped = |l: &String| l.starts_with("ca_settings not written: ");
-    assert!(plan.log.iter().any(skipped), "{:?}", plan.log);
+    assert!(!plan.trust_notes.is_empty(), "{:?}", plan.trust_notes);
     assert_eq!(text, "providers: {}\n");
     assert!(plan.refusal.is_none());
 }
@@ -521,11 +516,7 @@ fn an_entry_with_its_own_ca_gets_both_in_one_file() {
     );
     std::fs::write(home.join("config.yaml"), &config).unwrap();
     let plan = finished("hermes-cli", &e, d);
-    assert!(
-        plan.log.iter().all(|l| !l.contains("ca_settings")),
-        "{:?}",
-        plan.log
-    );
+    assert!(plan.trust_notes.is_empty(), "{:?}", plan.trust_notes);
     drop(plan);
     let text = std::fs::read_to_string(home.join("config.yaml")).unwrap();
     let ca = text
@@ -569,11 +560,7 @@ fn an_own_ca_path_from_home_or_relative_is_found() {
         ssl_ca_cert: certs/b.pem\n";
     std::fs::write(home.join("config.yaml"), config).unwrap();
     let plan = finished("hermes-cli", &e, d);
-    assert!(
-        plan.log.iter().all(|l| !l.contains("ca_settings")),
-        "{:?}",
-        plan.log
-    );
+    assert!(plan.trust_notes.is_empty(), "{:?}", plan.trust_notes);
     drop(plan);
     let text = std::fs::read_to_string(home.join("config.yaml")).unwrap();
     let cas: Vec<String> = text

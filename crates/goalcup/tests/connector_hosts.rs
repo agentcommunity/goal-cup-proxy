@@ -72,12 +72,6 @@ fn record_hosts_fill_the_participant_list_and_bad_lines_are_skipped() {
         participant, 2,
         "only the two good lines, never hosts left out"
     );
-    let never = plan
-        .log
-        .iter()
-        .filter(|l| l.contains("record-hosts.txt"))
-        .count();
-    assert_eq!(never, 2, "one line per never host: {:?}", plan.log);
 }
 
 #[test]

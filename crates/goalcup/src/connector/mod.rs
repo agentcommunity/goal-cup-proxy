@@ -145,12 +145,6 @@ pub struct LaunchPlan {
     /// One line for each address `ca_settings` could not give the run CA: shown at start and
     /// continue.
     pub trust_notes: Vec<String>,
-    /// Hint and refusal files there but not read (linked, over 1 MiB, unreadable, unparsable):
-    /// PRD-10 shows one start line for each (section 2) and logs it.
-    pub unread: Vec<PathBuf>,
-    /// Log lines: a hint skipped (file or variable, key, reason), a `never` host left out, a
-    /// setting row not written. They name files, keys and hosts, never a value.
-    pub log: Vec<String>,
     /// A `refuse_if_set` hit or a held lock: file and key, never the value.
     pub refusal: Option<Refusal>,
 }
@@ -357,12 +351,8 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
     // `never` first, so `decide` is the one never test for participant and config hosts.
     let mut hosts = connector.hosts.clone();
     hosts.add_never(&env.server_host);
-    let mut reader = hints::Reader {
-        env,
-        home,
-        unread: Vec::new(),
-        log: hosts.add_participant(&env.goalcup_home),
-    };
+    hosts.add_participant(&env.goalcup_home);
+    let reader = hints::Reader { env, home };
     let (config, mut notes) = reader.collect(c, &hosts);
     let events = version_notes
         .iter()
@@ -370,7 +360,6 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
     notes.extend(events);
     hosts.add_config(config);
     let refusal = lock_refusal.or_else(|| reader.refusal(connector));
-    let (unread, mut log) = (reader.unread, reader.log);
 
     // The `home` variable with the longest filled value that holds the row's root (ties: first).
     let homes: Vec<(&String, PathBuf)> = connector
@@ -400,29 +389,20 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
         .collect(),
     );
 
-    // A row not written is a log line, never a refusal (section 5).
+    // A row not written is skipped, never a refusal (section 5).
     let (mut ca_files, mut missed) = (Vec::new(), Vec::new());
     if free {
-        let skipped = write_settings(home, &c.update_off).into_iter();
-        log.extend(skipped.map(|s| format!("update_off not written: {}", s.reason)));
+        write_settings(home, &c.update_off);
         let trusts = connector.ca_settings.iter();
         for trust in trusts.flat_map(|t| hints::trust_rows(t, home, env, &hosts)) {
-            let skipped = match trust.rows {
-                Ok(rows) => write_settings(home, &rows)
-                    .into_iter()
-                    .map(|s| s.reason)
-                    .collect(),
-                Err(why) => vec![why],
-            };
-            if skipped.is_empty() {
+            let written = trust
+                .rows
+                .is_ok_and(|rows| write_settings(home, &rows).is_empty());
+            if written {
                 ca_files.extend(trust.combine);
             } else if !missed.contains(&trust.url) {
                 missed.push(trust.url);
             }
-            let not = skipped
-                .iter()
-                .map(|r| format!("ca_settings not written: {r}"));
-            log.extend(not);
         }
     }
     // Point 6: the participant hears which address may fail.
@@ -438,14 +418,9 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
     let trust_notes = trust_notes.collect();
     // Where `home` sets `HOME`, a login shell would lose the handed `PATH` (PRD-17 P11).
     let profile = connector.home.get("HOME").zip(harness_env.get("PATH"));
-    if free
-        && let Some((dir, path)) = profile
-        && let Err(e) = launch::write_profile(Path::new(&fill(dir)), path)
-    {
-        log.push(match e.kind() {
-            std::io::ErrorKind::AlreadyExists => "kept a .profile goalcup did not write".into(),
-            kind => format!("could not write .profile: {kind}"),
-        });
+    // A kept `.profile` stays kept.
+    if free && let Some((dir, path)) = profile {
+        let _ = launch::write_profile(Path::new(&fill(dir)), path);
     }
 
     LaunchPlan {
@@ -473,8 +448,6 @@ pub fn plan(connector: &Connector, env: &Env, home: &Path) -> LaunchPlan {
         trust_notes,
         version_row,
         effective,
-        unread,
-        log,
         refusal,
     }
 }
