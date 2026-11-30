@@ -555,7 +555,8 @@ A `404` for the repository is retried each tick for an hour after `ends_at` (a r
 private must not lose the submission), then kept as "no commit" (`none`), as is an empty repository
 (`commits/HEAD` `409`). A `403` or `429` is GitHub's rate limit on the server's token, never an answer
 about the repository: it is asked again each tick for as long as the cron looks at the run, and a run
-still unanswered then has no judged commit, for an organizer to check. Any other error status (`451`,
+still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `403` or `429` sends the run to the
+flagged commit-list fallback; a `200` there is kept, flagged. Any other error status (`451`,
 a `5xx` that does not go away) is retried for the same hour, then kept as `none` with
 `final_head_fallback` set, so it too goes to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
 <path> ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`;
