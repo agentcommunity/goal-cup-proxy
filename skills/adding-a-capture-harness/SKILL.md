@@ -211,7 +211,10 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | C1 INCONCLUSIVE `the record holds fewer than 2 model calls and pinned tunnels` | the harness ignored the proxy, or the prompt never reached it | find its proxy switch (`env`); none: facts only |
 | C2 FAIL | subagent links are wrong | check `[usage]` `parent` or `thread_db` |
 | C3 FAIL | a secret is on disk | `secret_files`, a `mask` row, or a `shapes.tsv` line (core) |
+| C4 FAIL `local checks failed: <ids>` | the verifier failed those checks on the local record | run `goalcup-verify check <run folder>` and fix what each named check says |
 | C5 FAIL `coverage.unattributed <n>` | `join = "thread"`, and some requests lack the header | another `thread` header, or `join = "time"` |
+| C6 FAIL `status.json mode <m>, not sealed` | the harness never quit, so the run never sealed | fix `exit_keys` (and `exit_pause` for a quit that asks to confirm) |
+| C6 FAIL `a status sample showed <n> requests, final <m>` | the live count went down: a core counting bug, not the connector | report it with the run folder |
 | row says `local_log: none` | the `native` root or pattern is wrong, or the `home` variable is not honoured | check sheet §3 and §5 |
 
 ## What needs a maintainer or the owner's Mac
