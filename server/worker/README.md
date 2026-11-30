@@ -563,8 +563,7 @@ run as before. Expired device requests stay in the table until it lands.
 order, each in its own try/catch: `closeRuns`, `recordFinalCommits`, `queueNotices`, `claimNotices`
 (one database call that hands up to 200 due notices to the website's email queue; the database
 writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`)
-and `purgeDevices` (deletes device requests that expired more than a day ago; needs
-the [pending migration](#deploying-a-pending-migration)). All take the time as a parameter. All but
+and `purgeDevices` (deletes device requests that expired more than a day ago). All take the time as a parameter. All but
 `claimNotices` and `purgeDevices` read `Db.runsForTick(now)` (open runs, and runs that ended in the
 last 48 hours). Every notice is decided here, never in a request handler. The constants (20 minutes
 of silence, idle at 3 and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked,

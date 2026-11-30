@@ -310,7 +310,7 @@ export interface CreateDeviceArgs {
  */
 export type DevicePoll =
   | { kind: "pending" }
-  | { kind: "approved"; purpose: DevicePurpose; credential_plain?: string; expires_at?: string }
+  | { kind: "approved"; purpose: DevicePurpose; credential_plain: string; expires_at: string }
   | { kind: "denied" }
   | { kind: "expired" };
 
