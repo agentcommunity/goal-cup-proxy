@@ -462,18 +462,26 @@ impl Calls {
             }
         }
         // Each native call, in time order, takes the earliest unmatched ok wire call that ends
-        // 120 s before to 5 s after it; of its own thread where the wire names threads. A wire
-        // call in that span whose usage equals the native call's goes first.
+        // 120 s before to 5 s after it. Where the wire names threads, it takes one of its own
+        // thread, and the span opens at that thread's previous native call when that is earlier
+        // (for its first call: at the start). Codex writes `token_count` only after the call's
+        // tools ran, however long (rust-v0.165.0 `session/turn.rs`). A wire call in that span
+        // whose usage equals the native call's goes first.
         let mut wires: Vec<usize> = (0..rows.len()).filter(|&w| ok(&rows[w])).collect();
         wires.sort_by_key(|&w| rows[w].wall_end);
         let mut order: Vec<usize> = (0..nat.len()).filter(|&n| pair[n].is_none()).collect();
         order.sort_by_key(|&n| nat[n].0.wall_end);
         let mut joined_by_time = 0;
+        let mut last: HashMap<&str, u64> = HashMap::new();
         for n in order {
             let (nr, Some(t)) = (&nat[n].0, nat[n].0.wall_end) else {
                 continue;
             };
             let lo = t.saturating_sub(120_000_000_000);
+            let lo = match nr.thread.as_deref().filter(|_| per_thread) {
+                Some(th) => last.insert(th, t).map_or(0, |p| p.min(lo)),
+                None => lo,
+            };
             let hi = t.saturating_add(5_000_000_000);
             let early = |&w: &usize| rows[w].wall_end.is_none_or(|e| e < lo);
             let near = |&&w: &&usize| rows[w].wall_end <= Some(hi);

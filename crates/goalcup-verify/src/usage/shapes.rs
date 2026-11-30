@@ -19,6 +19,12 @@ pub fn shape_of(p: &str) -> Option<Shape> {
         ("/chat/completions", Shape::Chat),
         (":generateContent", Shape::Gemini),
         (":streamGenerateContent", Shape::Gemini),
+        // Anthropic on Vertex and on Bedrock (Claude Code with `CLAUDE_CODE_USE_VERTEX` or
+        // `CLAUDE_CODE_USE_BEDROCK`).
+        (":rawPredict", Shape::Anthropic),
+        (":streamRawPredict", Shape::Anthropic),
+        ("/invoke", Shape::Anthropic),
+        ("/invoke-with-response-stream", Shape::Anthropic),
     ]
     .into_iter()
     .find_map(|(end, s)| p.ends_with(end).then_some(s))
@@ -62,7 +68,8 @@ pub fn request(shape: Shape, path: &str, body: Option<&Value>) -> Request {
         Shape::Gemini => {
             let m = path.rsplit_once("models/").map(|(_, m)| m);
             let m = m.and_then(|m| m.split(':').next()).map(Value::from);
-            model_name(m.as_ref())
+            // Code Assist (`v1internal:…`) names it in the body.
+            model_name(m.as_ref()).or_else(|| model_name(body.and_then(|b| b.get("model"))))
         }
         _ => model_name(body.and_then(|b| b.get("model"))),
     };
@@ -187,8 +194,9 @@ impl Reply {
             Shape::Responses => self.responses(v),
             Shape::Anthropic => self.anthropic(v),
             Shape::Chat => self.chunk(v, "model", "id", "usage", "finish_reason", Self::chat),
+            // Code Assist wraps each Gemini reply in `response`.
             Shape::Gemini => self.chunk(
-                v,
+                v.get("response").filter(|r| r.is_object()).unwrap_or(v),
                 "modelVersion",
                 "responseId",
                 "usageMetadata",
