@@ -212,6 +212,42 @@ fn a_refuse_if_set_hit_names_file_and_key_never_the_value() {
     }
 }
 
+/// A workspace OpenClaw's onboarding saves beats `OPENCLAW_WORKSPACE_DIR`, so the start refuses
+/// rather than let the agent work outside the project; a config without one starts (CR3 I1).
+#[test]
+fn an_openclaw_saved_workspace_refuses_the_start() {
+    let onboarded = r#"{"agents":{"defaults":{"workspace":"/fixture/ws"},"entries":{"main":{"name":"main","workspace":"/fixture/ws"}}}}"#;
+    for (text, key) in [
+        (onboarded, Some("agents.defaults.workspace")),
+        (
+            r#"{"agents":{"entries":{"main":{"workspace":"/fixture/ws"}}}}"#,
+            Some("agents.entries.*.workspace"),
+        ),
+        (
+            r#"{"agents":{"list":[{"id":"main","workspace":"/fixture/ws"}]}}"#,
+            Some("agents.list.*.workspace"),
+        ),
+        (
+            r#"{"agents":{"defaults":{"cwd":"/fixture/ws"}}}"#,
+            Some("agents.defaults.cwd"),
+        ),
+        (
+            r#"{"agents":{"defaults":{"model":{"primary":"deepseek/deepseek-flash"}}}}"#,
+            None,
+        ),
+    ] {
+        let (plan, dir) = plan("openclaw-cli", ".openclaw/openclaw.json", text, &[]);
+        let file = dir
+            .path()
+            .join("goalcup/homes/openclaw-cli/.openclaw/openclaw.json");
+        let want = key.map(|k| Refusal::SettingSet {
+            file,
+            key: k.into(),
+        });
+        assert_eq!(plan.refusal, want, "{text}");
+    }
+}
+
 #[test]
 fn false_is_a_value_that_refuses_in_every_format_and_empty_is_unset() {
     let dir = tempfile::tempdir().unwrap();
