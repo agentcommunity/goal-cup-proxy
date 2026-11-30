@@ -1,6 +1,6 @@
 //! PRD-03 acceptance for body decoding (section 7 and the `decoder_window` guard of section 11):
 //! each coding decodes to the plaintext (a gzip header of any length included: no cap of our own),
-//! an unknown coding writes no body byte, and a window that does not fit `Recorder::room()` leaves
+//! an unknown coding writes no body byte, and a window that does not fit `Recorder::wire_room()` leaves
 //! the body undecoded, a flushed brotli stream (the SSE shape) included. The cases PRD-17 owns
 //! (gzip members and a bad CRC, deflate split after byte one, the zstd buffer edge, a corrupt
 //! tail, a bomb) are in `lessons_decode.rs`.
@@ -36,9 +36,15 @@ fn text() -> Vec<u8> {
 /// Feeds `wire` in irregular splits and answers the last step with every piece handed out.
 fn decode(codings: &[&str], wire: &[u8], room: u64) -> (Recorder, Step, Vec<Bytes>) {
     let (rec, _calls) = Recorder::for_tests(room);
+    let (step, pieces) = decode_on(&rec, codings, wire);
+    (rec, step, pieces)
+}
+
+/// [`decode`] on a recorder the caller built.
+fn decode_on(rec: &Recorder, codings: &[&str], wire: &[u8]) -> (Step, Vec<Bytes>) {
     let mut pieces = Vec::new();
     let mut out = |b: Bytes| pieces.push(b);
-    let mut dec = BodyDecoder::new(parse_codings(codings).expect("supported codings"), &rec);
+    let mut dec = BodyDecoder::new(parse_codings(codings).expect("supported codings"), rec);
     let mut step = Step::Ok;
     let (mut rest, mut i) = (wire, 0);
     while !rest.is_empty() && step == Step::Ok {
@@ -54,7 +60,7 @@ fn decode(codings: &[&str], wire: &[u8], room: u64) -> (Recorder, Step, Vec<Byte
     if step == Step::Ok {
         step = dec.finish();
     }
-    (rec, step, pieces)
+    (step, pieces)
 }
 
 fn assert_plain(codings: &[&str], wire: &[u8], plain: &[u8]) {
@@ -126,6 +132,34 @@ fn an_unknown_coding_writes_no_body_byte() {
         panic!("an unknown coding is unsupported");
     };
     assert_eq!(codings, ["br", &long[..32], "a", "b"]);
+}
+
+/// X2-3: past four codings a body is unsupported, so a long list never builds a decoder each.
+#[test]
+fn more_than_four_codings_are_not_decoded() {
+    assert_eq!(
+        parse_codings(&["gzip, gzip, gzip, gzip"]).map(|c| c.len()),
+        Ok(4)
+    );
+    assert_eq!(
+        parse_codings(&["gzip, gzip, gzip, gzip, gzip"]),
+        Err(Unsupported {
+            codings: vec!["gzip".to_string(); 4]
+        })
+    );
+}
+
+/// R03-1: native reads fill `room()` (three quarters of the guard); a decoder window is
+/// checked against the whole guard, the band wire DATA uses, so a br reply still decodes.
+#[test]
+fn a_full_native_band_does_not_refuse_a_window() {
+    let (rec, calls) = Recorder::for_tests(LARGE_ROOM);
+    calls.set_room(0);
+    assert_eq!(rec.room(), 0);
+    let (step, pieces) = decode_on(&rec, &["br"], BR_FLUSHED);
+    assert_eq!(step, Step::Ok);
+    assert!(pieces.concat() == text(), "the br reply is recorded whole");
+    assert_eq!(rec.wire_room(), LARGE_ROOM);
 }
 
 /// The step of a body refused by the `decoder_window` guard, with the room it saw.
