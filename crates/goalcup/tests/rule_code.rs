@@ -527,8 +527,8 @@ fn no_pub_field_is_only_written() {
     check("a pub field nothing reads", hits, FIELDS_ALLOWED);
 }
 
-/// Point 4: a struct or enum field whose name ends in a secret word (secret, token, password,
-/// credential, api_key, private_key) has a type with its own redacting Debug (like
+/// Point 4: a struct or enum field whose name holds a secret word (secret, token, password,
+/// credential as a whole `_`-separated word, or api_key, private_key) has a type with its own redacting Debug (like
 /// `upload::client::Token`), never `String`, `Vec<u8>` or `&str`, so `{:?}`, a panic message or
 /// serde cannot print it. `tokens` is a count and `secret_files` are paths. (file, field, reason);
 /// a stale entry fails.
@@ -543,10 +543,11 @@ fn a_secret_field_is_never_a_plain_string() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let secret = |name: &str| {
         let name = name.to_ascii_lowercase();
-        ["secret", "token", "password", "credential"]
-            .iter()
-            .any(|w| name == *w || name.ends_with(&format!("_{w}")))
-            || ["api_key", "private_key"].iter().any(|w| name.ends_with(w))
+        name != "secret_files"
+            && (name
+                .split('_')
+                .any(|w| ["secret", "token", "password", "credential"].contains(&w))
+                || ["api_key", "private_key"].iter().any(|w| name.contains(w)))
     };
     let plain = |ty: &str| {
         let ty: String = ty.split_whitespace().collect();
