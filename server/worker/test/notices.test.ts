@@ -618,9 +618,9 @@ lifecycle("activity pages that are all after the end never judge a later push's 
   assert.deepEqual([s.final_commit, s.final_head_fallback, s.final_late_push], [SHA, true, true]);
 }, HOUR);
 
-lifecycle("an error status that lasts the grace hour (a rate limit, 451) is kept as none, flagged, and logged", async (r) => {
+lifecycle("a rate limit (403, 429) is asked again however long it lasts; another error status past the grace hour (451) is kept as none, flagged, and logged", async (r) => {
   const runs = [await r.start(await r.cred("alice"), "s1"), await r.start(await r.cred("bob"), "s2")];
-  const statuses = [403, 451];
+  const statuses = [403, 403, 429, 451];
   stubGithub((_n, url) => (url.includes("/repos/") ? json({}, statuses[0]!, { "x-ratelimit-remaining": "0" }) : json({})));
   const logged: string[] = [];
   const warn = mock.method(console, "warn", (...args: unknown[]) => void logged.push(args.map(String).join(" ")));
@@ -633,6 +633,12 @@ lifecycle("an error status that lasts the grace hour (a rate limit, 451) is kept
     statuses.shift();
     r.at(t(3600 + GITHUB_GRACE));
     await r.tick();
+    for (let i = 0; i < 2; i++) {
+      assert.ok(runs.every((x) => (r.storedRun(x.run_id).final_commit ?? null) === null), "a rate limit past the grace hour is asked again");
+      statuses.shift();
+      r.after(5 * MIN);
+      await r.tick();
+    }
   } finally {
     warn.mock.restore();
     err.mock.restore();

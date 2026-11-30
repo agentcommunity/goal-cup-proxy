@@ -1,6 +1,7 @@
 // The device-flow rate limits (src/ratelimit.ts) against the real DeviceLimiter class behind a fake
 // Durable Object namespace: starts per address, polls per device code with a per-address cap, the
-// IPv6 /64 key, the keyed hash, the missing-binding and missing-key refusals, and the health check.
+// IPv6 /64 key, the keyed hash, the missing-binding and missing-key refusals, the health check, and
+// the per-member limits on starts that ask GitHub and on heartbeats.
 
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -9,6 +10,7 @@ import type { Env } from "../src/env.ts";
 import { ApiError } from "../src/errors.ts";
 import worker from "../src/index.ts";
 import { DeviceLimiter, clientAddress, limitAddress, limitDeviceCode } from "../src/ratelimit.ts";
+import { WINDOW, lifecycle } from "./helpers/rig.ts";
 
 const RATE_LIMIT_KEY = "test-rate-limit-key-".padEnd(48, "x");
 
@@ -181,4 +183,64 @@ test("GET /v1/health answers ok without configuration", async () => {
   const res = await worker.fetch(new Request("https://x/v1/health"), {} as Env);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { status: "ok" });
+});
+
+/** A 429 rate_limited reply, as the in-process client returns it. */
+const refused = (r: { status: number; body: { error?: string }; headers: Headers }) =>
+  r.status === 429 && r.body.error === "rate_limited" && Number(r.headers.get("retry-after")) >= 1 && Number(r.headers.get("retry-after")) <= 60;
+
+lifecycle("starts that ask GitHub are limited per account, before GitHub is asked; a practice start is not", async (r) => {
+  Object.assign(r.env, { DEVICE_LIMITER: fakeNamespace().binding });
+  let asked = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => (asked++, new Response("{}", { status: 404 }))) as typeof fetch;
+  try {
+    const alice = await r.cred("alice");
+    for (let i = 0; i < 6; i++) assert.equal((await r.open(alice, "s1")).status, 400); // no such repository
+    const seventh = await r.open(alice, "s1");
+    assert.ok(refused(seventh), JSON.stringify(seventh.body));
+    assert.equal(asked, 6, "the refused start never asked GitHub");
+    assert.equal((await r.open(await r.cred("bob"), "b1")).status, 400);
+    assert.equal((await r.open(await r.cred("alice", "practice"), "p1")).status, 201);
+    r.after(60);
+    assert.equal((await r.open(alice, "s1")).status, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}, { ...WINDOW, GITHUB_CHECK: "on" });
+
+lifecycle("heartbeats are limited per account over all its runs: the 61st in a minute is 429 and stores nothing", async (r) => {
+  Object.assign(r.env, { DEVICE_LIMITER: fakeNamespace().binding });
+  const [main, practice, bob] = [await r.cred("alice"), await r.cred("alice", "practice"), await r.cred("bob")];
+  const a = await r.start(main, "s1");
+  const p = await r.start(practice, "p1");
+  const b = await r.start(bob, "b1");
+  for (let i = 0; i < 40; i++) assert.equal((await r.beat(main, a.run_id, a.entry_id)).status, 200);
+  for (let i = 0; i < 20; i++) assert.equal((await r.beat(practice, p.run_id, p.entry_id)).status, 200);
+  const over = await r.beat(main, a.run_id, a.entry_id);
+  assert.ok(refused(over), JSON.stringify(over.body));
+  assert.equal((r.storedRun(a.run_id).entries as { heartbeat_count: number }[])[0]!.heartbeat_count, 40, "refused before the database");
+  assert.equal((await r.beat(bob, b.run_id, b.entry_id)).status, 200);
+  r.after(60);
+  assert.equal((await r.beat(main, a.run_id, a.entry_id)).status, 200);
+});
+
+lifecycle("an honest member's worst minute (3 practice runs and a competition run, final heartbeats backing off) is never refused", async (r) => {
+  Object.assign(r.env, { DEVICE_LIMITER: fakeNamespace().binding });
+  const entries = [];
+  for (const [mode, session] of [["competition", "c1"], ["practice", "p1"], ["practice", "p2"], ["practice", "p3"]] as const) {
+    const token = await r.cred("alice", mode);
+    entries.push({ token, run: await r.start(token, session) });
+  }
+  // Each entry: its 5-minute beat, a beat on a change of recording state, then the final heartbeat
+  // and its backoff repeats (2, 4, 8, 16 and 30 s): 7 beats, 28 in the minute.
+  let sent = 0;
+  for (const { token, run } of entries) {
+    for (const final of [false, false, true, true, true, true, true]) {
+      const res = await r.beat(token, run.run_id, run.entry_id, { final });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      sent++;
+    }
+  }
+  assert.equal(sent, 28);
 });

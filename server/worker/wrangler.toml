@@ -15,8 +15,8 @@ preview_urls = false
 # Custom domain on the agentcommunity.org zone (wrangler creates its DNS record and certificate).
 routes = [{ pattern = "ingest.agentcommunity.org", custom_domain = true }]
 
-# Rate limits on the device flow (src/ratelimit.ts): one Durable Object per call and hashed client
-# address (an IPv6 client by its /64), counting one-minute windows. It replaced the [[ratelimits]]
+# Rate limits on the device flow, and per member on starts that ask GitHub and on heartbeats
+# (src/ratelimit.ts): one Durable Object per limit and hashed key, counting one-minute windows. It replaced the [[ratelimits]]
 # binding (namespaces 4101-4104), whose counters never tripped across a location's machines.
 [[durable_objects.bindings]]
 name = "DEVICE_LIMITER"

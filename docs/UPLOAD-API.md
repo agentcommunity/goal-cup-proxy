@@ -42,7 +42,7 @@ Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/rece
   | 410 | `closed` | The run closed 24 hours after it ended; the entry is sealed; the chunk goes past what the final heartbeat committed; or the run is over and cannot be continued; a practice run has reached its upload limit. A device request has expired, or its answer was already collected. | backs off and retries; `goalcup upload` gives up and says so; a refused `continue` marks the run over |
   | 413 | `too_large` | A body over its cap. | backs off and retries (a goalcup bug) |
   | 422 | `digest_mismatch` | The body's SHA-256 is not `Goalcup-Sha256`. Nothing was stored. | hashes the range again, then retries |
-  | 429 | `rate_limited` | Too many device-flow calls (the sign-in calls only; authenticated calls are not limited). `Retry-After` says when. | backs off and retries |
+  | 429 | `rate_limited` | Too many calls of one kind: device-flow calls, starts that ask GitHub, or heartbeats (each section gives its limit and the cost it guards). `Retry-After` says when. | backs off and retries |
   | 503 | `maintenance` | The server asks every client to wait (the maintenance switch). `Retry-After` says when. | backs off and retries |
   | 503 | `awaiting_final` | The run is over (`ends_at`), and the entry's final heartbeat has not arrived. | sends the final heartbeat, then retries at once |
   | 405 | `method_not_allowed` | A wrong method on a known path (not part of the contract; `Allow` names the right one). | nothing; goalcup never sends one |
@@ -227,6 +227,11 @@ cases. The check applies to competition runs and to test runs that name a reposi
 of a run that exists is answered before GitHub is asked, and `continue` never asks. A practice run
 skips both GitHub checks, because it judges nothing.
 
+These starts are limited to 6 a minute per account (`429 rate_limited` with `Retry-After`), counted
+before GitHub is asked. Each one spends two calls of the server's one GitHub token, which every start
+and every judged commit share. A retried open of a run that exists and a practice start are not
+counted.
+
 **One competition repository, one member.** A competition open is `403` ("Another member's run in
 this event already uses this repository. Create a new empty public repository and start again.")
 when its `repo_url` is already the repository of another member's competition run in the same event,
@@ -359,6 +364,11 @@ changes, and the final one once the entry is sealed on disk (PRD-06 section 6):
 
 The server stamps its own receive time on each heartbeat, which commits goalcup to that position
 before the bytes arrive. Every heartbeat row is kept, so the off spans can be read in time order.
+
+Heartbeats are limited to 60 a minute per account, over all its runs (`429 rate_limited` with
+`Retry-After`), counted before the body is read: each one stores a row in the website's shared
+database. goalcup beats each entry every 5 minutes; an honest account's busiest minute, with four
+entries sending their final heartbeats, is about 28.
 
 **`recording`.** The client decides it from `counts.mode` and the counts. PRD-06 section 6 owns this
 rule; if this table ever differs, PRD-06 wins.
@@ -543,9 +553,12 @@ So every row with `final_head_fallback` set needs manual review by an organizer 
 
 A `404` for the repository is retried each tick for an hour after `ends_at` (a repository briefly
 private must not lose the submission), then kept as "no commit" (`none`), as is an empty repository
-(`commits/HEAD` `409`). Any other error status (a `403` rate limit, `451`, a `5xx` that does not go
-away) is retried for the same hour, then kept as `none` with `final_head_fallback` set, so it too goes
-to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
+(`commits/HEAD` `409`). A `403` or `429` is GitHub's rate limit on the server's token, never an answer
+about the repository: it is asked again each tick for as long as the cron looks at the run, and a run
+still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `403` or `429` sends the run to the
+flagged commit-list fallback; a `200` there is kept, flagged. Any other error status (`451`,
+a `5xx` that does not go away) is retried for the same hour, then kept as `none` with
+`final_head_fallback` set, so it too goes to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
 <path> ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`;
 an unreachable GitHub keeps nothing and the next tick asks again. Runs that ended more than 48 hours
 ago and are closed are not asked. The final heartbeat's `repo_head` is goalcup's own account of the
