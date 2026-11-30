@@ -65,7 +65,9 @@ Work from the checkout's root.
    harness, so the gate fails (`rule_code`) when your id or `program` is a word core code uses
    (`agent`, `node`, `sh`), and (`native_safety`) when the id's first word is a word in
    `crates/goalcup/src/native/*.rs` (`continue-cli` fails on `continue`). Use the harness's longer
-   alias (Cursor: `cursor-agent`), or say in the PR that it has none.
+   alias (Cursor: `cursor-agent`), or say in the PR that it has none. Its id, the id without
+   `-cli`, its `program` and each `old_ids` entry name no other harness: `connector_builtin`
+   (step 3) fails and names the clash.
 2. **Build** goalcup from your checkout:
    ```sh
    cargo build --release --locked -p goalcup -p goalcup-verify

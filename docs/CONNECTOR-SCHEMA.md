@@ -143,7 +143,7 @@ A parse error names the file and the line; a rule error names the file and the k
   on is a path from it, as above, after a prefix with no `/` such as `--dir=`. Other braces are not
   templates.
 - **No native row reads a key file.** A `native` row whose root and pattern take a `secret_files`
-  entry (a `*` in it read as one name) is refused, in the base and in each `[[versions]]` row.
+  entry (a `*` in it read as any name) is refused, in the base and in each `[[versions]]` row.
 
 ## The host list
 
