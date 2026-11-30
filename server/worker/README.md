@@ -61,10 +61,11 @@ same deadline). How an entry is sealed: [The end of a run](#the-end-of-a-run-as-
 
 **One database for staging and production.** `sql/goal-cup-tracer-upload.sql` is a copy of the
 website's migration; the website repo is the authority. Production and staging each have their own
-Supabase secret key and role, which may run only the `goal_cup_upload_*` functions; row-level
-security is on for every table. Both Workers write the same tables. Runs, run credentials and device
-requests carry a `staging` column, set by the database from the caller's role (a Worker cannot claim
-it), so **every organizer query filters `staging`**.
+Supabase secret key. Both keys act as `service_role`; the Worker's code, not the key, limits each
+Worker to the `goal_cup_upload_*` functions. Row-level security is on for every table. Both Workers
+write the same tables. Runs, run credentials and device requests carry a `staging` column, set by the
+database: the staging Worker sends the header `x-goalcup-deployment: staging` on every call, and
+`goal_cup_tracer.caller_is_staging()` reads it. So **every organizer query filters `staging`**.
 
 **What the server stores about a person.** Hashes of the codes and credential, never the plain
 values. The machine facts sent at open (goalcup sends the operating system and the CPU count; no
@@ -83,8 +84,9 @@ runs it.
 
 **Website database.** The 1.0 Worker needs website migration `20261021100000` (applied 22 Oct 2026),
 which adds `stored_bytes` and `chunk_count`, and `20261127173807` (applied 27 Nov 2026) for the
-cron's purge of expired device requests. No migration is pending. Otherwise the Worker fits the
-tables as they are:
+cron's purge of expired device requests. Pending: `20261201100000`, which tells the staging Worker
+from production; until it is applied, the staging Worker works as production. Otherwise the Worker
+fits the tables as they are:
 
 | 1.0 | How it fits |
 |---|---|
@@ -154,7 +156,7 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `src/db-local.ts` | `wrangler dev` and tests only: JSON state in the R2 bucket under `state/`, atomic by etag |
 | `src/context.ts`, `env.ts`, `errors.ts`, `util.ts` | Configuration, bindings, error types, helpers |
 | `sql/goal-cup-tracer-upload.sql` | Copy of the website's migration that `db-supabase.ts` calls. The website repo is the authority. |
-| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Holds `20261105100000_goal_cup_purge_device_requests.sql` |
+| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Holds `20261201100000_goal_cup_deployment_header.sql` |
 | `scripts/check-sql.sh`, `sql-scenarios.sql` | Applies the mirror (and any pending migration) to a throwaway local Postgres, smoke-calls the new functions, runs the Worker's scenarios, and 8 sessions at once on one chunk and one device pickup |
 | `scripts/delete-test-runs.sh` | Deletes all organizer test runs, rows and R2 objects in the traces and usage buckets ([OPERATING](../../docs/OPERATING.md#test-runs)) |
 | `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `mail`, `device-unit`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
@@ -174,7 +176,7 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | `MIN_COMPETITION_VERSION` | empty (no minimum) | The oldest goalcup (`x.y.z`; the first three numbers of what it sends) that may sign in for, or open, a run in any mode. Older, or a version with no `x.y.z` while a minimum is set, is `403` with the update line. A value with no `x.y.z` in it is malformed (parsing is lenient: the first `x.y.z` counts) and makes those two calls `500 misconfigured`; `continue`, heartbeats and everything else are untouched. `wrangler.toml` sets `1.0.0` in both blocks ([steps to raise it](#set-the-minimum-competition-version)). |
 | `DB_BACKEND` | `supabase` | `supabase` (production) or `local` (`wrangler dev` and tests only). Never set `local` in the deployed `wrangler.toml`. |
 | `APPROVAL_URL` | in `wrangler.toml` | The website page where a member approves a device request, without a query string. `verification_uri_complete` adds `?code=<user code>`. |
-| `STAGING` | off | `on` marks a staging deployment: the only place besides `DB_BACKEND=local` where `TEST_APPROVAL_KEY` may be set. Set only in `[env.staging.vars]`. |
+| `STAGING` | off | `on` marks a staging deployment. Every database call then sends `x-goalcup-deployment: staging`, which the database reads as staging. It is the only place besides `DB_BACKEND=local` where `TEST_APPROVAL_KEY` may be set. Set only in `[env.staging.vars]`. |
 | `GITHUB_CHECK` | off | `on` makes `POST /v1/runs` ask GitHub that `repo_url` is a public repository (`wrangler.toml` sets `on`; `npm run dev` and the tests turn it off). A missing or private repository is `400`; so is a repository that already has a commit (it must be empty when the run opens: `GET /repos/<owner>/<repo>/commits?per_page=1` answers `409` for an empty one); GitHub unreachable, rate-limiting or answering anything else is `502`, which goalcup retries. A practice open never asks: a practice run judges nothing. |
 | `MAINTENANCE`, `MAINTENANCE_RETRY_AFTER` | off, `300` | `on` makes every call answer `503 maintenance` with that `Retry-After`, before authentication and before any body is read. The cron does nothing while it is on. |
 | `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE`, `DEVICE_TOKEN_PER_MINUTE` | `120`, `30`, `1200` | Device-flow limits: starts per client address, polls per device code, polls per client address (abuse cap). |
@@ -514,8 +516,10 @@ There is no rollback to 0.7 after step 5. A bad 1.0 Worker is held with
 ## Deploying a pending migration
 
 A migration in `sql/pending/` is applied by the owner, in the website repo, before the Worker that
-calls it is deployed. Pending now: none (the last one, the purge of expired device requests, was
-applied on 27 Nov 2026 as website migration `20261127173807`).
+calls it is deployed. Pending now: `20261201100000_goal_cup_deployment_header.sql`. Until it is
+applied, the staging Worker works as production. The Worker can be deployed before or after it. No
+Worker change from Tasks 17 or 18 goes to staging until it is applied and staging's test approval
+answers 200.
 
 1. `sh scripts/check-sql.sh` passes: it applies the mirror and the pending file to a throwaway
    Postgres and runs the Worker's scenarios.
