@@ -73,12 +73,6 @@ enum Command {
         /// The run to continue. Defaults to the newest run on this computer.
         #[arg(value_name = "RUN")]
         run: Option<String>,
-        /// The connector file of the run's first part, if it used one.
-        #[arg(long, value_name = "FILE", hide = true)]
-        connector: Option<PathBuf>,
-        /// The host list file of the run's first part, if it used one.
-        #[arg(long, value_name = "FILE", hide = true)]
-        hosts: Option<PathBuf>,
     },
     /// Restart recording when status says recording stopped and your agent still runs.
     Recover {
@@ -198,14 +192,8 @@ fn run(command: Command) -> ExitCode {
             yes,
             record_host,
         } => cli::setup::run(harness.as_deref(), yes, record_host.as_deref()),
-        Command::Continue {
-            run,
-            connector,
-            hosts,
-        } => cli::continue_run::run(&cli::continue_run::Args {
+        Command::Continue { run } => cli::continue_run::run(&cli::continue_run::Args {
             run: run.as_deref(),
-            connector: connector.as_deref(),
-            hosts: hosts.as_deref(),
         }),
         Command::Recover { run } => cli::recover::run(run),
         Command::Status { part, json } => cli::status::run(part, json),

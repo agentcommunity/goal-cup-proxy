@@ -31,8 +31,6 @@ const QUICK_EXIT_SECS: u64 = 30;
 
 pub struct Args<'a> {
     pub run: Option<&'a str>,
-    pub connector: Option<&'a Path>,
-    pub hosts: Option<&'a Path>,
 }
 
 /// `goalcup continue`: the checks and the server call ([`prepare`]), then the hand-over to the
@@ -97,20 +95,6 @@ fn refuse(text: impl Into<String>) -> Stop {
     }
 }
 
-/// A file flag must name what the run's first part used, if anything (`first` is `builtin` or the
-/// absolute path the first part recorded).
-fn same_file(what: &str, given: Option<&Path>, first: Option<&str>) -> Result<(), Stop> {
-    let given = given.map(|p| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
-    match (given, first) {
-        (None, None) => Ok(()),
-        (Some(g), Some(f)) if g.to_string_lossy() == f => Ok(()),
-        (_, first) => Err(refuse(text::file_changed(
-            what,
-            &first.map_or("none".to_owned(), |f| format!("\"{f}\"")),
-        ))),
-    }
-}
-
 /// Everything before the hand-over: the files, the dead part, the resume rule, the plan, the
 /// server call and `server.json`. `home` holds the runs; the run's own `server.json` says which
 /// server to ask.
@@ -149,22 +133,14 @@ pub fn prepare(
         },
         None => None,
     };
-    // The files first: a refusal here has touched nothing.
-    if sj.mode == super::RunMode::Competition && (a.connector.is_some() || a.hosts.is_some()) {
-        return Err(refuse(text::FILE_FLAGS_COMPETE));
-    }
+    // The first part's files, from where it read them: a refusal here has touched nothing.
     let first = (sj.connector.source != "builtin").then_some(sj.connector.source.as_str());
-    same_file("connector file", a.connector, first)?;
-    let hosts = sj.hosts_file.as_ref().map(|p| p.to_string_lossy());
-    same_file("host list", a.hosts, hosts.as_deref())?;
-    let id = a
-        .connector
-        .map_or_else(|| sj.connector.id.clone(), |_| sj.connector.source.clone());
-    let connector = connector::load(&id, a.hosts).map_err(|e| refuse(e.to_string()))?;
+    let connector = connector::load(first.unwrap_or(&sj.connector.id), sj.hosts_file.as_deref())
+        .map_err(|e| refuse(e.to_string()))?;
     if connector.id != sj.connector.id && !connector.old_ids.contains(&sj.connector.id) {
         return Err(refuse(text::file_changed(
-            "connector file",
             &sj.connector.source,
+            &sj.connector.id,
         )));
     }
     let name = sj.connector.name.clone();

@@ -15,6 +15,7 @@ use goalcup::cli::approve::Stop;
 use goalcup::cli::continue_run::{Args, prepare, resume_from_files};
 use goalcup::cli::start::Ready;
 use goalcup::cli::text;
+use goalcup::connector::{Decision, Source};
 use goalcup::pipeline::status::Mode;
 use serde_json::{Value, json};
 
@@ -106,12 +107,8 @@ impl World {
             .count()
     }
 
-    fn go(&self, connector: Option<&PathBuf>, hosts: Option<&PathBuf>) -> Result<Ready, Stop> {
-        let a = Args {
-            run: None,
-            connector: connector.map(PathBuf::as_path),
-            hosts: hosts.map(PathBuf::as_path),
-        };
+    fn prepare(&self) -> Result<Ready, Stop> {
+        let a = Args { run: None };
         let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
         prepare(&a, &self.gc(), &self.project, &vars, &mut Vec::new())
     }
@@ -129,10 +126,6 @@ impl World {
             toml.replace("program = \"true\"", &program),
         )
         .unwrap();
-    }
-
-    fn prepare(&self) -> Result<Ready, Stop> {
-        self.go(Some(&self.connector), None)
     }
 
     fn resume(&self) -> bool {
@@ -215,27 +208,50 @@ fn a_part_whose_recorder_lives_is_left_recording() {
     assert_eq!(w.folders(), 1);
 }
 
+/// A run started with a connector file and a host list continues with no flags, using both files.
 #[test]
-fn a_changed_connector_or_host_file_is_refused_before_any_server_call() {
-    let mut w = World::new(Some(DEAD_SERVER.into()));
+fn the_first_parts_connector_and_host_list_are_used_again() {
+    let worker = FakeWorker::start();
+    next_part(&worker);
+    let mut w = World::new(Some(worker.url()));
     w.part(1, false, Some(World::sealed(json!({"model_requests": 1}))));
-    let other = w.t.home().join("other.toml");
-    std::fs::copy(&w.connector, &other).unwrap();
-    let hosts = w.t.home().join("hosts.txt");
-    std::fs::write(&hosts, "llm.example.com\n").unwrap();
-    let before = w.server_json();
-    let cases = [
-        w.go(Some(&other), None),
-        w.go(None, None),
-        w.go(Some(&w.connector), Some(&hosts)),
-    ];
-    for case in cases {
-        let stop = case.err().expect("refused");
+    let hosts = w.t.home().join("hosts.toml");
+    std::fs::write(&hosts, "provider = [\"llm.example.com\"]\n").unwrap();
+    let mut sj: Value = serde_json::from_slice(&w.server_json()).unwrap();
+    sj["hosts_file"] = json!(hosts.to_string_lossy());
+    put(&w.run_dir(), "server.json", &sj);
+    let ready = w.prepare().unwrap_or_else(|s| panic!("{}", s.text));
+    assert_eq!(ready.plan.connector.id, "tester");
+    assert!(matches!(
+        ready.plan.hosts.decide("llm.example.com"),
+        Decision::Listed {
+            source: Source::Shared,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_changed_connector_file_is_refused_before_any_server_call() {
+    for case in ["other id", "hosts gone"] {
+        let mut w = World::new(Some(DEAD_SERVER.into()));
+        w.part(1, false, Some(World::sealed(json!({"model_requests": 1}))));
+        if case == "other id" {
+            let toml = std::fs::read_to_string(&w.connector).unwrap();
+            let other = toml.replace("id = \"tester\"", "id = \"other\"");
+            std::fs::write(&w.connector, other).unwrap();
+        } else {
+            let mut sj: Value = serde_json::from_slice(&w.server_json()).unwrap();
+            sj["hosts_file"] = json!(w.t.home().join("gone.toml").to_string_lossy());
+            put(&w.run_dir(), "server.json", &sj);
+        }
+        let before = w.server_json();
+        let stop = w.prepare().err().expect("refused");
         // A server call to the dead address would end with code 3.
-        assert_eq!(stop.code, 1, "{}", stop.text);
+        assert_eq!(stop.code, 1, "{case}: {}", stop.text);
+        assert_eq!(w.server_json(), before);
+        assert_eq!(w.folders(), 1);
     }
-    assert_eq!(w.server_json(), before);
-    assert_eq!(w.folders(), 1);
 }
 
 #[test]
@@ -390,11 +406,7 @@ fn a_refused_continue_of_an_older_run_leaves_the_newer_run_the_newest() {
         let at = now - std::time::Duration::from_secs(ago);
         file.unwrap().set_modified(at).unwrap();
     }
-    let a = Args {
-        run: Some(RUN_ID),
-        connector: Some(&w.connector),
-        hosts: None,
-    };
+    let a = Args { run: Some(RUN_ID) };
     let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
     let stop = prepare(&a, &w.gc(), &w.project, &vars, &mut Vec::new())
         .err()
@@ -414,8 +426,7 @@ fn lose_the_reply(w: &World, worker: &FakeWorker) {
     };
     worker.inject(Route::Continue, lost);
     let mut child = Command::new(env!("CARGO_BIN_EXE_goalcup"))
-        .args(["continue", "--connector"])
-        .arg(&w.connector)
+        .arg("continue")
         .current_dir(&w.project)
         .env("GOALCUP_HOME", w.gc())
         .env("HOME", w.t.home())
@@ -504,11 +515,7 @@ fn a_continue_says_it_asks_and_to_ask_again_when_no_answer_came() {
         );
         let mut w = World::new(Some(worker.url()));
         w.part(1, false, Some(World::sealed(json!({"model_requests": 2}))));
-        let a = Args {
-            run: None,
-            connector: Some(&w.connector),
-            hosts: None,
-        };
+        let a = Args { run: None };
         let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
         let mut out = Vec::new();
         let stop = prepare(&a, &w.gc(), &w.project, &vars, &mut out)
@@ -546,11 +553,7 @@ fn printed(w: &World, mode: &str, repo: Option<&str>) -> String {
     let bin = w.t.home().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let vars = [("PATH".to_owned(), bin.display().to_string())].into();
-    let a = Args {
-        run: None,
-        connector: None,
-        hosts: None,
-    };
+    let a = Args { run: None };
     let mut out = Vec::new();
     prepare(&a, &w.gc(), &w.project, &vars, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
     String::from_utf8(out).unwrap()
@@ -614,11 +617,7 @@ fn a_changed_version_at_continue_is_a_note() {
     w.part(1, false, Some(World::sealed(json!({"model_requests": 1}))));
     w.parts[0]["harness_version"] = json!("tester 1.2.3");
     w.save();
-    let a = Args {
-        run: None,
-        connector: Some(&w.connector),
-        hosts: None,
-    };
+    let a = Args { run: None };
     let vars = [("PATH".to_owned(), std::env::var("PATH").unwrap_or_default())].into();
     let mut out = Vec::new();
     let ready =
@@ -696,11 +695,7 @@ fn continue_opencode2(line: &str, written: Value) -> Result<Ready, Stop> {
     let mut sj: Value = serde_json::from_slice(&w.server_json()).unwrap();
     sj["connector"] = json!({"id": "opencode2-cli", "name": "OpenCode", "source": "builtin"});
     put(&w.run_dir(), "server.json", &sj);
-    let a = Args {
-        run: None,
-        connector: None,
-        hosts: None,
-    };
+    let a = Args { run: None };
     let path = format!(
         "{}:{}",
         bin.display(),

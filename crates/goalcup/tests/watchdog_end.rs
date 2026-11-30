@@ -103,8 +103,6 @@ impl Fixture {
             version_notes: Vec::new(),
             version_row: None,
             effective: Default::default(),
-            unread: Vec::new(),
-            log: Vec::new(),
             refusal: None,
         }
     }

@@ -1494,10 +1494,10 @@ pub fn not_closed(run: &str, entry: &str, kind: std::io::ErrorKind) -> String {
     )
 }
 
-pub fn file_changed(what: &str, first: &str) -> String {
+pub fn file_changed(file: &str, id: &str) -> String {
     format!(
-        "This run's first part used {first} as its {what}, and every part must use the same one. \
-         Give that file again, or none if the first part used none."
+        "\"{file}\" no longer holds connector {id}, which this run's first part used. \
+         Put the file back as it was, then run this again."
     )
 }
 

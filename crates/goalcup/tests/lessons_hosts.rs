@@ -58,9 +58,6 @@ fn authority_with_backslash_or_control_is_never_a_host() {
         let plan = hint(value);
         assert!(no_config(&plan), "{value:?}");
         assert!(plan.notes.is_empty(), "{value:?}");
-        assert!(!plan.log.is_empty(), "a skipped hint is noted: {value:?}");
-        let shown = format!("{:?}", plan.log);
-        assert!(!shown.contains("evil"), "never the value: {value:?}");
     }
     // The same input to the one host check (what `--record-host` calls) is refused whole.
     for name in [
@@ -76,7 +73,7 @@ fn authority_with_backslash_or_control_is_never_a_host() {
     // Userinfo is dropped from a hint, and it is not a host name for the check.
     let plan = hint("https://user:pw-secret@api.example.com/v1");
     assert!(listed(&plan, "api.example.com"));
-    assert!(!format!("{:?}{:?}", plan.log, plan.notes).contains("pw-secret"));
+    assert!(!format!("{:?}", plan.notes).contains("pw-secret"));
     let skipped = hosts::check("user:pw-secret@api.example.com", Source::Participant).unwrap_err();
     assert!(!skipped.reason.contains("pw-secret"));
 }

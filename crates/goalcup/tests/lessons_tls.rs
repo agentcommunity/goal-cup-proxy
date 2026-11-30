@@ -345,8 +345,6 @@ fn boot(entry: &Path, mode: &Path) -> std::process::ExitCode {
         version_notes: vec![],
         version_row: None,
         effective: Default::default(),
-        unread: vec![],
-        log: vec![],
         refusal: None,
     };
     // SAFETY: nextest runs each test in its own process, before any thread of it starts.

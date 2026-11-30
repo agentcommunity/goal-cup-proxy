@@ -27,12 +27,12 @@ is the participant's project folder.
 | `versions` | list of rows | `[]` | Per-version overrides: [Harness versions](#harness-versions) |
 | `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only: an argument with it is `{workspace}` or a path under it, alone or glued to a flag, as `--dir={workspace}/x` (the part before the template holds no `/`) |
 | `resume` | string list | `[]` | Appended to `args` for `goalcup continue`. Template `{workspace}` only, as in `args` |
-| `home` | map, variable to template | empty | Variables pointed into the isolated home; each value starts with `{home}`. The folders are created with mode 0700. Where it sets `HOME`, goalcup also writes `$HOME/.profile`, putting the handed `PATH` back after a login shell resets it: replaced only when goalcup wrote it, else kept with a log line |
+| `home` | map, variable to template | empty | Variables pointed into the isolated home; each value starts with `{home}`. The folders are created with mode 0700. Where it sets `HOME`, goalcup also writes `$HOME/.profile`, putting the handed `PATH` back after a login shell resets it: replaced only when goalcup wrote it, else kept |
 | `env` | map, variable to string | empty | Fixed variables (auto-update switches, sandbox switches that would run the CLI again without the proxy, daemon modes), set after `home`; `{home}` and `{workspace}` are filled, and no folder is made (a `home` entry makes one). A value with a template is the template or a path under it, alone or glued to a flag, as in `args`. Other braces, such as an inline-JSON value, are passed as written |
 | `ca_env` | string list | `[]` | The harness's own CA variables. Each is pointed at the run CA |
 | `unset` | string list | `[]` | Participant variables removed before launch, for those that beat `HTTPS_PROXY`, switch capture off, or move config or data out of the home |
 | `refuse_if_set` | list of `{file, keys}` | `[]` | A value at any of `keys` in `file` refuses the start, naming the file and key, never the value. `null`, `[]` and `{}` are unset; `false` and `""` are values (an empty proxy value turns the proxy off) |
-| `host_hints` | list of `{file, key}` | `[]` | Config file keys whose `https` URL values add the host to the `config` list. A value at this computer or on a private network (a loopback, private or link-local address, a `localhost` name, or a name that resolves only here) gives a `local_model` note instead; any other string value that adds nothing is a log line naming the file and key |
+| `host_hints` | list of `{file, key}` | `[]` | Config file keys whose `https` URL values add the host to the `config` list. A value at this computer or on a private network (a loopback, private or link-local address, a `localhost` name, or a name that resolves only here) gives a `local_model` note instead; any other string value adds nothing and is skipped |
 | `hint_env` | string list | `[]` | Participant variables read as `host_hints` values are. Only the names listed |
 | `secret_files` | string list | `[]` | The harness's own key files, a database that holds keys included (end it in `*`, so its `-wal` and `-shm` files are covered). The default build reads none of them for masking, and no `native` row may take one |
 | `before`, `after` | list of string lists | `[]` | Arguments without the program: the watchdog runs `program` followed by each, before launch and after the harness exits |
@@ -50,11 +50,10 @@ A key is dotted (`env.HTTPS_PROXY`); in a hint or refusal key a part may hold `*
 or list index. The last component of a hint or refusal `file` is a pattern: every regular file that
 fits is read, a folder is skipped. Each is read by extension: `.json` and `.jsonc` as JSON with
 comments and trailing commas, `.toml` as TOML, `.yaml` and `.yml` as block YAML, else as `KEY=value`
-lines; a link, a file over 1 MiB or one that cannot be read or parsed is skipped, and the plan names
-it. Settings rows write `.json`, `.toml`, `.yaml` and `.yml` files only (`.jsonc` and `KEY=value`
+lines; a link, a file over 1 MiB or one that cannot be read or parsed is skipped. Settings rows write `.json`, `.toml`, `.yaml` and `.yml` files only (`.jsonc` and `KEY=value`
 are not writable), never through a link, keeping the other keys; there, as in `skills_dir`, a `*` is
 a literal name. `"true"` and `"false"` become the format's boolean, any other value a string. A row
-not written is a log line, not a refusal. `goalcup setup --yes` writes the `update_off` and
+not written is skipped, not a refusal. `goalcup setup --yes` writes the `update_off` and
 `no_prompts` rows and opens nothing; with no terminal and no `--yes`, setup writes nothing and only checks.
 
 ## The usage table
@@ -201,18 +200,17 @@ is lowercased; labels of 1 to 63 letters, digits or `-`, at most 253 characters,
 no trailing dot, no IP literal or numeric spelling of an address, no `localhost` form, no backslash,
 space or control byte, not goalcup's server. `participant` takes an exact name or one `*.` before at
 least two labels, `config` exact names only. A participant line that fails is skipped; a `never`
-host from the participant list or a hint is left out with a log line.
+host from the participant list or a hint is left out.
 
 ## Loading a file
 
-`goalcup start` and `goalcup continue` take `--connector <file.toml>` and `--hosts <file.toml>`, with
+`goalcup start` takes `--connector <file.toml>` and `--hosts <file.toml>`, with
 the same parser and checks; the `start` event gives `connector_source = "file"`. Both are for practice
 and test runs only: without `--practice` or `--test`, the start refuses before anything is read.
-`continue` has no `--practice` or `--test`: its two flags must name the same files, with the same
-connector id, as the run's first entry (none if it used none). A `continue` runs the connector the run's
-`server.json` names, the same one the first entry used. It appends `resume` to `args` when the
-run's earlier entries wrote at least one model request or session file; if the last entry was itself
-a resume whose harness exited non-zero within 30 seconds, it starts a new session instead.
+`continue` takes no file flags: it runs the connector and host list the run's `server.json` names,
+the same files the first entry used, and refuses if the connector file no longer holds that
+connector's id. It appends `resume` to `args` when the run's earlier entries wrote at least one
+model request or session file; if the last entry was itself a resume whose harness exited non-zero within 30 seconds, it starts a new session instead.
 
 ## Example
 
