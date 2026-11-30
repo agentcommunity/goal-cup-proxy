@@ -8,7 +8,7 @@ superseded or retired is retained to explain history and references; follow the 
 Entries are short on purpose. The code and its tests are the detail. D1 to D26 are older decisions
 retained for references; some have been superseded or retired.
 
-From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D87
+From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D88
 first; they replace the clauses the status table names.
 
 ## Owner decisions in force
@@ -116,12 +116,12 @@ Update this table in the same PR as any entry it lists.
 | D67 | superseded | D86 (default, PRD-00 question 2) |
 | D68 | superseded | D84 (the connector contract freeze is removed) |
 | D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup), and in part PRD-00 question 2 (the harness gets the participant's whole environment, which replaces the environment clause) |
-| D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode) |
+| D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode), D88 (the run guard) |
 | D71 | partly superseded | D84 (the `--dev` clause; the 0.6.1 clause that keeps the hidden `goalcup git-credential` and the `github.json` loader; the clause that reads and ignores an old `prep.json` holding `work_root`), D75 (the daemon restart in the run secrets clause), D76 (the v5 `seal.json` field) |
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
 | D73 | partly superseded | D75, D84 (the sentence on the daemon and the control API) |
 | D74 | partly superseded | D81 (the host rule and the tunnel list), D79 (the tunnel list's row cap) |
-| D75 to D87 | current | |
+| D75 to D88 | current | |
 
 ## D1. No API proxy. The harness's own transcript is the evidence.
 
@@ -1459,3 +1459,14 @@ refuses a proxy network instead"). Written down on 29 Nov 2026, after audits rai
 - To support them later, restore the reading of the roots the admin trusts in the System
   keychain from `dc4b1c42` and add the participant's own CA files; never trust every certificate
   in that keychain.
+
+## D88. An install during a run applies from the next part.
+
+*29 Nov 2026, owner (audit finding R21-3).*
+
+`install.sh` has no run guard. Each part pins its binary, so an update changes nothing for the
+part that is recording; it applies from the next `goalcup continue`. D70's guard kept a forced
+update talking to the running daemon. D75 and D84 removed the daemon and its control API, so that
+reason is gone. `--force` is still accepted and does nothing, for install lines from 1.x.
+
+This supersedes D70's "Never update over a run".

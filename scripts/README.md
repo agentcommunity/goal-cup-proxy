@@ -34,6 +34,6 @@ Unit tests with stubs and no network. The gate runs the first three, so CI does 
 
 | Test | Tests |
 |---|---|
-| `test_install.py` | `packaging/install.sh` (the install never breaks a running recording) |
+| `test_install.py` | `packaging/install.sh` (checksum, target, rollback; an install never asks a running goalcup) |
 | `test_fetch_run.py` | `fetch-run.sh` |
 | `pad/test_pad.py` | The pad: key files, no key in any argument or file, pane replacement, cleanup, `check.py` crash rows (Python 3.11 or later) |
