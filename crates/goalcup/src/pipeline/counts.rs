@@ -3,7 +3,7 @@
 use super::OpenFlags;
 use super::clock::Mono;
 use super::status::write_private;
-use goalcup_format::{EndReason, GapReason, IndexLine, Record, StreamKind};
+use goalcup_format::{EndReason, GapReason, IndexLine, Record, StreamKind, tunnel_key};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::btree_map::Entry;
@@ -80,7 +80,9 @@ impl Counts {
             *a = a.saturating_add(*n);
         }
         for (host, t) in &o.tunnel_hosts {
-            let a = self.tunnel_hosts.entry(host.clone()).or_default();
+            let has = self.tunnel_hosts.contains_key(host);
+            let key = tunnel_key(host, has, self.tunnel_hosts.len());
+            let a = self.tunnel_hosts.entry(key.to_string()).or_default();
             a.conns = a.conns.saturating_add(t.conns);
             a.up = a.up.saturating_add(t.up);
             a.down = a.down.saturating_add(t.down);
@@ -205,11 +207,14 @@ impl Counter {
                 };
                 match skind {
                     StreamKind::Conn => {
-                        let host = host.unwrap_or_default().to_string();
+                        let mut host = host.unwrap_or_default().to_string();
                         c.conns += 1;
                         o.tunnel = flags.contains(OpenFlags::TUNNEL);
                         if o.tunnel {
                             c.tunnels += 1;
+                            // A tunnel's `o.host` is its key, so its END and GAP land there too.
+                            let has = c.tunnel_hosts.contains_key(&host);
+                            host = tunnel_key(&host, has, c.tunnel_hosts.len()).to_string();
                             c.tunnel_hosts.entry(host.clone()).or_default().conns += 1;
                         }
                         o.host = Some(host);

@@ -175,6 +175,10 @@ hosts count too.
   frame), sums counters and maps per key, keeps the largest `held_peak` and leaves gauges out. Then,
   for every `recorder_down` GAP in a recovery frame, it adds 1 to `gaps` and `lost_unknown` and the
   gap's length to `off_ms`. The seal's `totals` are this entry total.
+- `tunnel_hosts` names at most 4,096 hosts, in a boot's COUNT and in the entry total, which adds
+  each boot's hosts in key order. A host not yet named by then is summed under the key
+  `other hosts`; its `conn` OPEN still names it. The limit keeps a COUNT under the 16 MiB record
+  body.
 
 ## Links
 
