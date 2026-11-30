@@ -6,6 +6,7 @@
 //! Each test checks the last two through `seal` below. Fake keys are built from pieces.
 
 mod common;
+mod proxy_fixtures;
 
 use bytes::Bytes;
 use common::recorder::{real, records};
@@ -261,6 +262,55 @@ fn the_key_file_goes_and_an_after_stop_host_is_masked() {
     }
     all.extend(std::fs::read(dir.path().join("status.json")).unwrap());
     assert!(!all.windows(key.len()).any(|w| w == key.as_bytes()));
+}
+
+/// Points 4 and 5 (X3-1): a conn whose host is shaped like a key is masked once, in its OPEN,
+/// so the OPEN host and the COUNT key are one string and the verifier's recount (`inv7`) agrees.
+#[test]
+fn a_key_shaped_host_is_masked_in_its_open_and_its_count() {
+    let dir = common::recorder::entry_dir();
+    let rec = real(dir.path());
+    let key = ["sk-", "dashboard-preview-feature-x"].concat();
+    let meta = json!({"host": format!("{key}.vercel.app"), "port": 443, "mode": "tunnel"});
+    let c = rec.open(StreamKind::Conn, 0, 0, 0, OpenFlags::TUNNEL, meta);
+    c.end(
+        rec.now(),
+        EndReason::Complete,
+        Some(json!({"up": 1, "down": 1})),
+    );
+    let recs = seal(&rec, dir.path());
+    let starred = format!("{}.vercel.app", "*".repeat(key.len()));
+    let hosts: Vec<Value> = recs
+        .iter()
+        .filter_map(|r| match r {
+            Record::Open {
+                skind: StreamKind::Conn,
+                meta,
+                ..
+            } => Some(event(meta)["host"].clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hosts, [json!(starred)]);
+    let counted = entry_totals(dir.path()).counts.tunnel_hosts;
+    assert_eq!(counted.keys().collect::<Vec<_>>(), [&starred]);
+    proxy_fixtures::verify_sealed_exits_0(dir.path());
+}
+
+/// Point 4 (R08-1, Review focus 3): a key cut by the wire stop after its prefix is starred, as at
+/// any cut, not released raw as the end of a whole body.
+#[test]
+fn a_key_cut_by_the_wire_stop_is_starred() {
+    let dir = common::recorder::entry_dir();
+    let rec = real(dir.path());
+    let mut req = rec.open(StreamKind::HttpReq, 0, 0, 0, REQ, json!({}));
+    let head = ["{\"k\":\"gh", "p_", &"a".repeat(19)].concat();
+    req.data(rec.now(), Bytes::from(head));
+    rec.stop_wire_for_tests();
+    req.data(rec.now(), Bytes::from_static(b"bcdefghij\"}"));
+    let recs = seal(&rec, dir.path());
+    let (data, _, _) = stream(&recs, req.sid());
+    assert_eq!(data, [&b"{\"k\":\""[..], &[b'*'; 23]].concat());
 }
 
 /// Point 6 (PRD-02 section 11 step 6): a boot that finds its entry already sealed records nothing,

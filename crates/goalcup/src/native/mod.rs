@@ -96,7 +96,7 @@ impl Reader {
             // PRD-11's loader refuses a bad pattern; a row that still fails is named at once.
             let Ok(pattern) = pattern::parse(&s.pattern) else {
                 rec.event(missing_note(s));
-                missing.took(&s.name);
+                missing.took(&rec, &s.name);
                 continue;
             };
             let (name, root) = (s.name.clone(), s.root.clone());
@@ -153,7 +153,7 @@ impl Reader {
             let (row, form) = (&self.rows[f.row], self.forms[f.row]);
             let taken = self.tail.taken(&f.stat);
             if taken {
-                self.missing.took(&row.name);
+                self.missing.took(&self.rec, &row.name);
             }
             if form == Form::Final {
                 self.sets.see(&row.name, &row.root, &f.rel, f.stat, taken);
@@ -224,10 +224,13 @@ fn missing_note(s: &NativeSource) -> Value {
 }
 
 /// Rows that find nothing (section 2): each `warn_missing` row that has taken no file `after` the
-/// first time `requests` was seen above 0 is named once. The reader checks each pass with
-/// `rec.counts().model_requests()`, 5 minutes and `rec.now()`.
+/// first time `requests` was seen above 0 is named once. A named row that then takes a file is
+/// noted found, once. The reader checks each pass with `rec.counts().model_requests()`, 5 minutes
+/// and `rec.now()`.
 pub struct Missing {
     waiting: Vec<Value>,
+    /// The rows named, until each takes a file.
+    named: Vec<Value>,
     first: Option<Mono>,
 }
 
@@ -237,13 +240,19 @@ impl Missing {
         let waiting = warn.map(missing_note).collect();
         Missing {
             waiting,
+            named: Vec::new(),
             first: None,
         }
     }
 
-    /// A file of row `name` was taken: the row is never named.
-    pub fn took(&mut self, name: &str) {
+    /// A file of row `name` was taken: the row is never named, or, named already, it is noted
+    /// found.
+    pub fn took(&mut self, rec: &Recorder, name: &str) {
         self.waiting.retain(|w| w["row"] != name);
+        if let Some(i) = self.named.iter().position(|r| *r == name) {
+            self.named.swap_remove(i);
+            rec.event(json!({"ev": "note", "what": "native_found", "row": name}));
+        }
     }
 
     pub fn check(&mut self, rec: &Recorder, requests: u64, after: Duration, now: Mono) {
@@ -251,7 +260,10 @@ impl Missing {
             self.first.get_or_insert(now);
         }
         if self.first.is_some_and(|f| elapsed(f, now) >= after) {
-            self.waiting.drain(..).for_each(|w| rec.event(w));
+            for w in self.waiting.drain(..) {
+                self.named.push(w["row"].clone());
+                rec.event(w);
+            }
         }
     }
 }

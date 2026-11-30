@@ -78,6 +78,9 @@ pub fn run(a: &Args) -> ExitCode {
     if let Some(t) = crate::proxy::proxy_network(&ctx.vars) {
         return fail(&t);
     }
+    if let Some(t) = crate::proxy::inspected_network() {
+        return fail(&t);
+    }
     match prepare(a, &ctx, &mut std::io::stdout()) {
         Err(stop) => {
             say(&stop.text);
@@ -231,7 +234,7 @@ fn check(a: &Args, c: &Ctx) -> Result<Checked, Stop> {
         goalcup_home: c.home.clone(),
         server_host: c.server.host().unwrap_or_default().to_owned(),
     };
-    let plan = connector::plan(
+    let mut plan = connector::plan(
         &connector,
         &env,
         &super::connector_home(&c.home, &connector),
@@ -242,9 +245,12 @@ fn check(a: &Args, c: &Ctx) -> Result<Checked, Stop> {
     // Step 6, before the approval, so a mask refusal never spends one. Only the shapes and rules
     // can refuse; values are counted and capped by `launch_values`, so none are compiled here.
     let values = launch_values(&c.project, &plan.env);
-    if Masker::new(&plan.mask_rules, Vec::new()).is_err() {
+    let Ok(masker) = Masker::new(&plan.mask_rules, Vec::new()) else {
         return Err(stop(text::mask_refused()));
-    }
+    };
+    // The version line is masked here, once: the run-open body, `server.json` and the start
+    // event all take it from the plan.
+    plan.harness_version = plan.harness_version.map(|v| masker.mask_str(&v));
     Ok(Checked {
         mode,
         prompt,

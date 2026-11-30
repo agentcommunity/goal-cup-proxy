@@ -48,6 +48,12 @@ const KINDS: &[&str] = &[
     "bedrock_key",
     "stripe_webhook_secret",
     "run_credential",
+    "supabase_key",
+    "supabase_key",
+    "cloudflare_token",
+    "cloudflare_token",
+    "cloudflare_token",
+    "nvidia_key",
 ];
 
 #[test]

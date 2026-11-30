@@ -143,7 +143,7 @@ export async function getDb(env: Env): Promise<Db> {
   // Production is the default. `local` must be asked for by name.
   const backend = env.DB_BACKEND ?? "supabase";
   try {
-    if (backend === "supabase") return new SupabaseDb(env.SUPABASE_URL, env.SUPABASE_KEY);
+    if (backend === "supabase") return new SupabaseDb(env.SUPABASE_URL, env.SUPABASE_KEY, env.STAGING === "on");
     if (backend === "local") {
       const cfg = readConfig(env);
       return LocalDb.create(env.TRACES, { closeAfterSeconds: cfg.closeAfterSeconds, startWindow: cfg.startWindow });

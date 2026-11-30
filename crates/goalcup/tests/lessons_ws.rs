@@ -751,8 +751,7 @@ fn server_max_window_bits_10_decodes() {
             &mut Compress::new(Compression::default(), false),
             msg.as_bytes(),
         );
-        ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body))
-            .expect("goes on");
+        ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body));
     }
     ws.end(rec.now(), EndReason::Complete, 0);
     let down = stream(&calls, Dir::Down);
@@ -776,15 +775,13 @@ fn takeover_history_carries_between_messages() {
     let second = first.clone();
     let (mut ws, rec, calls) = open(ROOM, Some(both()));
     let body = deflate_sync(&mut c, first.as_bytes());
-    ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body))
-        .expect("goes on");
+    ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body));
     let body = deflate_sync(&mut c, second.as_bytes());
     assert!(
         body.len() < second.len() / 20,
         "a repeat is a few back-references"
     );
-    ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body))
-        .expect("goes on");
+    ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body));
     ws.end(rec.now(), EndReason::Complete, 0);
 
     let down = stream(&calls, Dir::Down);
@@ -804,18 +801,15 @@ fn bfinal_ends_takeover_history() {
         } else {
             deflate_final(first)
         };
-        ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body))
-            .expect("goes on");
+        ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body));
         // Compressed messages after it cannot be trusted: a loss each, never garbage.
         let mut c = Compress::new(Compression::default(), false);
         for msg in ["{\"after\":1}", "{\"after\":2}"] {
             let body = deflate_sync(&mut c, msg.as_bytes());
-            ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body))
-                .expect("goes on");
+            ws.feed(Dir::Down, rec.now(), &compressed(Dir::Down, &body));
         }
         // A plain message needs no history.
-        ws.feed(Dir::Down, rec.now(), &text(Dir::Down, "plain"))
-            .expect("goes on");
+        ws.feed(Dir::Down, rec.now(), &text(Dir::Down, "plain"));
         ws.end(rec.now(), EndReason::Complete, 0);
         let down = stream(&calls, Dir::Down);
         let got = texts(&calls, down);
@@ -850,8 +844,7 @@ fn bfinal_ends_takeover_history() {
             Dir::Down,
             rec.now(),
             &compressed(Dir::Down, &deflate_final(msg.as_bytes())),
-        )
-        .expect("goes on");
+        );
     }
     ws.end(rec.now(), EndReason::Complete, 0);
     let down = stream(&calls, Dir::Down);
@@ -883,7 +876,7 @@ fn one_byte_reads_decode_the_same() {
         let run = |split: usize| -> Vec<(u8, Vec<u8>)> {
             let (mut ws, rec, calls) = open(ROOM, Some(both()));
             for chunk in wire.chunks(split) {
-                ws.feed(dir, rec.now(), chunk).expect("goes on");
+                ws.feed(dir, rec.now(), chunk);
             }
             ws.end(rec.now(), EndReason::Complete, 0);
             assert!(gap_reasons(&calls, stream(&calls, dir)).is_empty());
@@ -902,7 +895,7 @@ fn one_byte_reads_decode_the_same() {
 }
 
 // W7: a frame that breaks RFC 6455 is a named loss for its message, the next message parses, and
-// nothing panics. A length that cannot be trusted stops parsing for the connection.
+// nothing panics.
 
 #[test]
 fn violations_are_named_and_relaying_goes_on() {
@@ -976,7 +969,7 @@ fn violations_are_named_and_relaying_goes_on() {
         wire.extend(text(dir, "last"));
         // The relay never waits on the parser: every read is taken.
         for chunk in wire.chunks(5) {
-            assert!(ws.feed(dir, rec.now(), chunk).is_ok(), "{name}");
+            ws.feed(dir, rec.now(), chunk);
         }
         ws.end(rec.now(), EndReason::Complete, 0);
         let sid = stream(&calls, dir);
@@ -993,21 +986,31 @@ fn violations_are_named_and_relaying_goes_on() {
         assert_eq!(end_reason(&calls, sid), EndReason::Complete, "{name}");
     }
 
-    // A 64-bit length with its top bit set: the connection stops parsing, both streams say so.
+    // A 64-bit length with its top bit set breaks its own message: the rest of that direction is
+    // its GAP, and the other direction parses on.
     for dir in [Dir::Up, Dir::Down] {
+        let other = if dir == Dir::Up { Dir::Down } else { Dir::Up };
         let (mut ws, rec, calls) = open(ROOM, None);
         let mut wire = text(dir, "first");
         let mut head = vec![0x81, 127 | if dir == Dir::Up { 0x80 } else { 0 }];
         head.extend_from_slice(&(1u64 << 63).to_be_bytes());
         wire.extend(head);
         wire.extend(&[0; 4]);
-        let stopped = ws.feed(dir, rec.now(), &wire);
-        assert!(stopped.is_err(), "{dir:?}");
+        ws.feed(dir, rec.now(), &wire);
+        ws.feed(other, rec.now(), &text(other, "still here"));
         ws.end(rec.now(), EndReason::Complete, 0);
         let sid = stream(&calls, dir);
-        assert_eq!(texts(&calls, sid), ["first"]);
-        assert!(!gap_reasons(&calls, sid).is_empty());
-        assert_eq!(end_reason(&calls, sid), EndReason::DecodeError);
+        assert_eq!(texts(&calls, sid), ["first"], "{dir:?}");
+        assert_eq!(
+            gap_reasons(&calls, sid),
+            [GapReason::DecodeFailed],
+            "{dir:?}"
+        );
+        assert_eq!(end_reason(&calls, sid), EndReason::Interrupted, "{dir:?}");
+        let sid = stream(&calls, other);
+        assert_eq!(texts(&calls, sid), ["still here"], "{dir:?}");
+        assert!(gap_reasons(&calls, sid).is_empty(), "{dir:?}");
+        assert_eq!(end_reason(&calls, sid), EndReason::Complete, "{dir:?}");
     }
 }
 
@@ -1039,8 +1042,7 @@ fn a_long_message_is_offered_before_its_last_frame() {
             Dir::Down,
             rec.now(),
             &frame(last, false, opcode, &chunk, None),
-        )
-        .expect("goes on");
+        );
         if i == 0 {
             // The first frame is in: pieces are out, the message is not finished.
             let (open, fin) = pieces(&calls);
@@ -1070,9 +1072,8 @@ fn eof_mid_message_is_interrupted() {
     ];
     for (name, cut) in cuts {
         let (mut ws, rec, calls) = open(ROOM, None);
-        ws.feed(Dir::Down, rec.now(), &text(Dir::Down, "whole"))
-            .expect("goes on");
-        ws.feed(Dir::Down, rec.now(), &cut).expect("goes on");
+        ws.feed(Dir::Down, rec.now(), &text(Dir::Down, "whole"));
+        ws.feed(Dir::Down, rec.now(), &cut);
         ws.end(rec.now(), EndReason::Complete, 0);
         let (up, down) = (stream(&calls, Dir::Up), stream(&calls, Dir::Down));
         assert_eq!(end_reason(&calls, down), EndReason::Interrupted, "{name}");
@@ -1093,8 +1094,7 @@ fn eof_mid_message_is_interrupted() {
         Dir::Down,
         rec.now(),
         &frame(false, false, 0x1, b"abc", None),
-    )
-    .expect("goes on");
+    );
     ws.end(rec.now(), EndReason::Complete, 0);
     let down = stream(&calls, Dir::Down);
     let kept: Vec<(u8, bool, Vec<u8>)> = calls

@@ -10,7 +10,7 @@ Source words: "docs" is [code.claude.com/docs](https://code.claude.com/docs/en/n
 
 - `claude` with no argument opens the chat. The participant types the prompt; `/exit` quits and prints a `claude --resume <id>` line. `claude --continue` reopens the most recent session of the working folder and appends to the same transcript file (measured). The connector's `resume` is `["--continue"]`.
 - A new folder shows "Is this a project you trust?" with the cursor on "No, exit" (measured). The participant answers it; the connector's `first_screen` line says so.
-- `claude -p "<prompt>"` is the one-shot form; it is not chat mode and is not used. Do not add `--no-session-persistence` or set `CLAUDE_CODE_SKIP_PROMPT_HISTORY`: both stop the transcript ([RULES](../RULES.md)).
+- `claude -p "<prompt>"` is the one-shot form; it is not chat mode and is not used. Do not add `--no-session-persistence`: it stops the transcript ([RULES](../RULES.md)). goalcup unsets `CLAUDE_CODE_SKIP_PROMPT_HISTORY` at launch, which would stop it too.
 
 ## 2. Install and record a version
 

@@ -359,6 +359,7 @@ fn a_run_whose_time_is_up_is_not_continued() {
     let before = w.server_json();
     let stop = w.prepare().err().expect("refused");
     assert_eq!(stop.code, 1);
+    assert!(stop.text.ends_with("run: goalcup upload"), "{}", stop.text);
     assert_eq!(w.server_json(), before);
     assert_eq!(w.folders(), 1);
 }

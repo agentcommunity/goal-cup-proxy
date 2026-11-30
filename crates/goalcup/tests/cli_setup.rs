@@ -409,3 +409,42 @@ fn setup_refuses_a_proxy_network() {
     let (out, all) = setup_env(&home, &fake.path(), &args, &[("HTTPS_PROXY", " ")]);
     assert_eq!(out.status.code(), Some(0), "{all}");
 }
+
+/// A connector file that does not load is named before a network refusal.
+#[test]
+fn setup_names_a_bad_connector_before_the_network() {
+    let _guard = guard();
+    let home = TempHome::new();
+    let args = ["--harness", "/nonexistent/x.toml", "--yes"];
+    let (out, all) = setup_env(&home, "", &args, &[("HTTPS_PROXY", "http://p:8080")]);
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(
+        all.contains("x.toml") && !all.contains("HTTPS_PROXY"),
+        "{all}"
+    );
+}
+
+/// G141: a network that inspects TLS is refused the same way, and setup writes nothing.
+#[test]
+fn setup_refuses_an_inspected_network() {
+    use common::upstream::{Script, Upstream};
+    let _guard = guard();
+    let (home, c) = (TempHome::new(), connector());
+    let fake = Fake::new(&c.program);
+    let host = "api.anthropic.com";
+    let inspector = Upstream::start(Script::ok(b"").with_tls(&[host], &[common::pki::HTTP11]));
+    let to = format!("{host}={}", inspector.addr());
+    let args = ["--harness", c.id.as_str(), "--yes"];
+    let (out, all) = setup_env(
+        &home,
+        &fake.path(),
+        &args,
+        &[("GOALCUP_TEST_UPSTREAM", &to)],
+    );
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(all.contains("inspects encrypted traffic"), "{all}");
+    assert!(
+        !isolated_home(&home.goalcup_home(), &c.id).exists(),
+        "{all}"
+    );
+}

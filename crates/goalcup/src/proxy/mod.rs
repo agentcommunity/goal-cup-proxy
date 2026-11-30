@@ -256,6 +256,47 @@ pub fn proxy_network(vars: &std::collections::BTreeMap<String, String>) -> Optio
     ))
 }
 
+/// How long the TLS-inspection probe may take, name lookup included. Past it the network is not
+/// judged: setup and start wait no longer than this.
+const PROBE_DEADLINE: Duration = Duration::from_secs(5);
+
+/// `goalcup setup` and `goalcup start` refuse a network that inspects TLS (owner, 29 Nov 2026):
+/// the recording proxy trusts none of its certificates, so every model call would pass
+/// unrecorded. One handshake to the first host of `connectors/model-hosts.toml` (no connector
+/// lists its own), port 443, with the upstream roots; a certificate for it that they do not trust
+/// refuses. Any other end (no name, refused, timeout, offline, a captive portal's own certificate)
+/// is `None`: other checks own those. A test build probes only where `GOALCUP_TEST_UPSTREAM` says.
+/// `goalcup continue` does not check, for [`proxy_network`]'s reason.
+pub fn inspected_network() -> Option<String> {
+    let list = toml::from_str::<toml::Table>(crate::connector::builtin::HOSTS).ok()?;
+    let host = list.get("provider")?.get(0)?.as_str()?.to_owned();
+    let hooks = test_hooks();
+    let to = hooks.upstream.get(&host).copied();
+    if cfg!(feature = "test-hooks") && to.is_none() {
+        return None;
+    }
+    let name = ServerName::try_from(host.clone()).ok()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let sock = match to {
+            Some(addr) => std::net::TcpStream::connect(addr),
+            None => std::net::TcpStream::connect((host.as_str(), 443)),
+        };
+        let untrusted = sock.is_ok_and(|mut s| {
+            let _ = s.set_read_timeout(Some(PROBE_DEADLINE));
+            tls::untrusted(&mut s, name, hooks.roots)
+        });
+        let _ = tx.send(untrusted);
+    });
+    rx.recv_timeout(PROBE_DEADLINE).ok()?.then(|| {
+        "Something on this computer or network inspects encrypted traffic, such as company \
+         security software or an antivirus that scans HTTPS. goalcup cannot record your agent's \
+         calls through it. Turn that scanning off, or use another computer or network, then run \
+         this again."
+            .to_owned()
+    })
+}
+
 fn listed(d: Decision) -> Option<(Source, Kind)> {
     match d {
         Decision::Listed { source, kind, .. } => Some((source, kind)),

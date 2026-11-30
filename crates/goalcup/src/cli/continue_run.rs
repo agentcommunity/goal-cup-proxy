@@ -218,9 +218,12 @@ pub fn prepare(
     }
     let values = launch_values(project, &plan.env);
     // Only the shapes and rules can refuse; the values are built once, by the recorder.
-    if Masker::new(&plan.mask_rules, Vec::new()).is_err() {
+    let Ok(masker) = Masker::new(&plan.mask_rules, Vec::new()) else {
         return Err(refuse(text::mask_refused()));
-    }
+    };
+    // The version line is masked here, once: the continue body, `server.json` and the start
+    // event all take it from the plan.
+    plan.harness_version = plan.harness_version.map(|v| masker.mask_str(&v));
 
     // Step 2: the server's next part of the same run, or a local one.
     let (entry, segment, left) = match (&base, secret) {

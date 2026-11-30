@@ -142,6 +142,11 @@ pub async fn wait_records(dir: &std::path::Path, done: impl Fn(&[Record]) -> boo
 /// is exit 1), then its one part file is checked, as the PRD says.
 pub fn verify_exits_0(rec: &Recorder, entry: &std::path::Path) {
     rec.seal_for_tests(entry, goalcup::watchdog::SealReason::SealCommand);
+    verify_sealed_exits_0(entry);
+}
+
+/// [`verify_exits_0`] on an entry the test already sealed.
+pub fn verify_sealed_exits_0(entry: &std::path::Path) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let [part]: [_; 1] = goalcup_format::read::part_files(&entry.join("rec"))
         .expect("part files")

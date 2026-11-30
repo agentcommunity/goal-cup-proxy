@@ -3,7 +3,7 @@
 use super::OpenFlags;
 use super::clock::Mono;
 use super::status::write_private;
-use goalcup_format::{EndReason, GapReason, IndexLine, Record, StreamKind};
+use goalcup_format::{EndReason, GapReason, IndexLine, Record, StreamKind, tunnel_key};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::btree_map::Entry;
@@ -80,7 +80,9 @@ impl Counts {
             *a = a.saturating_add(*n);
         }
         for (host, t) in &o.tunnel_hosts {
-            let a = self.tunnel_hosts.entry(host.clone()).or_default();
+            let has = self.tunnel_hosts.contains_key(host);
+            let key = tunnel_key(host, has, self.tunnel_hosts.len());
+            let a = self.tunnel_hosts.entry(key.to_string()).or_default();
             a.conns = a.conns.saturating_add(t.conns);
             a.up = a.up.saturating_add(t.up);
             a.down = a.down.saturating_add(t.down);
@@ -186,10 +188,10 @@ impl Counter {
     }
 
     /// Counts one written record. `flags` and `host` matter only for OPEN; no meta is read back,
-    /// since it is masked by then (PRD-05 amendment). `host` is a `conn` stream's host, which the
-    /// mask worker takes from the OPEN meta before `mask_meta` and runs through the masker on its
-    /// own, so COUNT `hosts` equals a recount from the masked OPEN meta and a host holding a
-    /// secret shape never reaches disk. A tunnel is known by `OpenFlags::TUNNEL` alone.
+    /// since it is masked by then (PRD-05 amendment). `host` is a `conn` stream's host as the
+    /// masked OPEN meta holds it, so COUNT `hosts` equals a recount from the masked OPEN meta and
+    /// a host holding a secret shape never reaches disk. A tunnel is known by `OpenFlags::TUNNEL`
+    /// alone.
     pub fn written(&mut self, r: &Record, flags: OpenFlags, host: Option<&str>) {
         let c = &mut self.counts;
         match r {
@@ -205,11 +207,14 @@ impl Counter {
                 };
                 match skind {
                     StreamKind::Conn => {
-                        let host = host.unwrap_or_default().to_string();
+                        let mut host = host.unwrap_or_default().to_string();
                         c.conns += 1;
                         o.tunnel = flags.contains(OpenFlags::TUNNEL);
                         if o.tunnel {
                             c.tunnels += 1;
+                            // A tunnel's `o.host` is its key, so its END and GAP land there too.
+                            let has = c.tunnel_hosts.contains_key(&host);
+                            host = tunnel_key(&host, has, c.tunnel_hosts.len()).to_string();
                             c.tunnel_hosts.entry(host.clone()).or_default().conns += 1;
                         }
                         o.host = Some(host);
