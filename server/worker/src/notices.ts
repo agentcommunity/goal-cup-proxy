@@ -1,8 +1,7 @@
 // What the server does on its own, every 5 minutes (the `scheduled` export; wrangler.toml has the
 // cron): close runs that are over, record the judged GitHub commit (src/github.ts) of each run that reached its
-// deadline, queue the run emails into the outbox, and send them (src/mail.ts: each queued row once, through Resend; the
-// database writes the email and picks the address, and gives a staging Worker none). Contract: docs/UPLOAD-API.md,
-// "What the server does on its own".
+// deadline, queue the run emails into the outbox, and hand the due ones to the website's email queue
+// (Db.claimNotices). Contract: docs/UPLOAD-API.md, "What the server does on its own".
 //
 // A silence email goes out only when the server itself was well for the whole silence (`noteTick`).
 //
@@ -12,7 +11,6 @@
 import { type Ctx, makeCtx } from "./context.ts";
 import { type NoticeKind, type TickRun, endsAt, isReplaced, statusAt } from "./db.ts";
 import type { Env } from "./env.ts";
-import { sendNotices } from "./mail.ts";
 import { GITHUB_SETTLE, judgedCommit } from "./github.ts";
 import { addSeconds, formatTime, isTime } from "./util.ts";
 
@@ -205,13 +203,20 @@ export async function runTick(env: Env): Promise<void> {
     return;
   }
   const now = ctx.now();
-  for (const [name, step] of [["closeRuns", closeRuns], ["recordFinalCommits", recordFinalCommits], ["queueNotices", queueNotices], ["sendNotices", sendNotices], ["purgeDevices", purgeDevices]] as const) {
+  for (const [name, step] of [["closeRuns", closeRuns], ["recordFinalCommits", recordFinalCommits], ["queueNotices", queueNotices], ["claimNotices", claimNotices], ["purgeDevices", purgeDevices]] as const) {
     try {
       await step(ctx, now);
     } catch (e) {
       console.error(`tick ${name}: ${message(e)}`);
     }
   }
+}
+
+/** Notices handed off per tick: the most goal_cup_upload_claim_notices takes in one call. */
+const NOTICES_PER_TICK = 200;
+/** Hand the due notices to the website's email queue (one database call). */
+async function claimNotices(ctx: Ctx, now: Date): Promise<void> {
+  return ctx.db.claimNotices(NOTICES_PER_TICK, formatTime(now));
 }
 
 /** Last: housekeeping, so a failure (a Worker deployed before its migration) costs nothing. */

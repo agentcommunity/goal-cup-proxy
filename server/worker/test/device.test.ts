@@ -85,16 +85,6 @@ describe("device flow against wrangler dev", { concurrency: false }, () => {
     assert.equal(run.status, 201, JSON.stringify(run.body));
   });
 
-  test("a login approval carries the account handle once and mints no credential", async () => {
-    const d = await start({ purpose: "login" });
-    assert.deepEqual((await poll(d.device_code)).body, { status: "pending" });
-    assert.equal((await approve(api, d.user_code, "alice")).status, 200);
-    const t = await poll(d.device_code);
-    assert.equal(t.status, 200, JSON.stringify(t.body));
-    assert.deepEqual(t.body, { status: "approved", purpose: "login", account: { handle: "alice" } });
-    assertError(await poll(d.device_code), 410, "closed");
-  });
-
   test("a denied device is 403, on every poll", async () => {
     const d = await start();
     assert.equal((await approve(api, d.user_code, "alice", false)).status, 200);
@@ -107,6 +97,7 @@ describe("device flow against wrangler dev", { concurrency: false }, () => {
 
   test("bad requests", async () => {
     assertError(await api.call("POST", "/v1/device", { json: deviceBody({ purpose: "root" }) }), 400, "malformed");
+    assertError(await api.call("POST", "/v1/device", { json: deviceBody({ purpose: "login" }) }), 400, "malformed");
     assertError(await api.call("POST", "/v1/device", { json: deviceBody({ mode: "dry_run" }) }), 400, "malformed");
     assertError(await api.call("POST", "/v1/device", { json: deviceBody({ connector_id: 5 }) }), 400, "malformed");
     assertError(await api.call("POST", "/v1/device", { json: [] }), 400, "malformed");
@@ -144,7 +135,10 @@ describe("device flow against wrangler dev", { concurrency: false }, () => {
     // Not even a run that does not exist: an unbound credential sees nothing at all.
     assertError(await api.call("GET", "/v1/runs/r0123456789abcdef", { token: unbound }), 404, "not_found");
     // Unknown or malformed: 401.
-    assertError(await api.call("GET", `/v1/runs/${runA.run_id}`, { token: "gcr_" + "0".repeat(64) }), 401, "unauthorized");
+    const unknown = await api.call("GET", `/v1/runs/${runA.run_id}`, { token: "gcr_" + "0".repeat(64) });
+    assertError(unknown, 401, "unauthorized");
+    // 1.0 has no `goalcup login`: the 401 must not send anyone to it.
+    assert.doesNotMatch(JSON.stringify(unknown.body), /goalcup login/);
     assertError(await api.call("GET", `/v1/runs/${runA.run_id}`, { token: "nope" }), 401, "unauthorized");
     assertError(await api.call("GET", `/v1/runs/${runA.run_id}`, {}), 401, "unauthorized");
   });

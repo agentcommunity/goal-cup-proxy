@@ -68,7 +68,7 @@ code is only ever in a request body, never in a URL or a log.
 ### `POST /v1/device`: start a request (no authentication)
 
 ```json
-{"purpose": "login" | "run", "mode": "competition" | "practice" | "test",
+{"purpose": "run", "mode": "competition" | "practice" | "test",
  "connector_id": "codex-cli", "proxy_version": "<goalcup version>"}
 ```
 
@@ -116,7 +116,6 @@ objects) in one go.
 |---|---|---|
 | `202` | `{"status": "pending"}` | Not decided yet. Ask again after `interval` seconds. |
 | `200` | `{"status": "approved", "purpose": "run", "credential": "gcr_<64 hex>", "expires_at": "..."}` | Approved for a run. The credential is minted now, returned this once, and stored hashed. |
-| `200` | `{"status": "approved", "purpose": "login", "account": {"handle": "..."}}` | Approved for a login. No credential exists. |
 | `403` | `forbidden` | The member denied it. Every poll answers `403` until the request expires. |
 | `410` | `closed` | The request expired or never existed, or its answer was already collected. The message: "This sign-in request has expired, or its answer was already collected. If goalcup did not get it, run the command again to start a new sign-in." |
 
@@ -512,11 +511,12 @@ may still upload its wrap-up.
 A cron runs every 5 minutes. It does five things, in this order, and a step that fails is logged
 and does not stop the next: it closes runs that are over (so a run's status is final without any
 call naming it), it records the GitHub commit at each deadline, it queues the run emails in an
-outbox, it sends them, and it deletes
-device requests that expired more than a day ago. A client sees none of this. Each outbox row is sent once through Resend
-(`server/worker/src/mail.ts`); the database writes the email, picks the member's address and checks
-suppression. A staging Worker is never given an address by the database and sends every email to
-its test address. (While the maintenance switch is on the cron does nothing but delete its health
+outbox, it hands the due ones to the website's email queue, and it deletes device requests that
+expired more than a day ago. A client sees none of this. The hand-off is one database call a tick
+(`server/worker/src/notices.ts`) for up to 200 outbox rows, oldest first, and each row is handed
+off once: the database writes the email, picks the member's address and puts it in the website's
+email queue, which applies the site's delivery rules and sends it. A staging Worker's emails all go
+to the test address `delivered@resend.dev`. (While the maintenance switch is on the cron does nothing but delete its health
 marker, since no client can send a heartbeat.)
 
 **The judged commit.** For a competition run that reached its deadline (not a replaced run, not

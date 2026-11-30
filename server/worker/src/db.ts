@@ -290,7 +290,7 @@ export type SealResult =
   | { kind: "sealed" | "already_sealed"; run_status: RunStatus }
   | { kind: "conflict" | "no_final" | "chain_behind" | "closed" | "not_found" };
 
-export type DevicePurpose = "login" | "run";
+export type DevicePurpose = "run";
 
 export interface CreateDeviceArgs {
   device_sha256: string;
@@ -306,12 +306,11 @@ export interface CreateDeviceArgs {
 
 /**
  * What a poll of a device request finds. `approved` is returned once: a run request carries the
- * freshly minted `credential_plain` (stored hashed) and its `expires_at`, a login request the
- * member's `handle`. Every later poll, and any poll at or after `expires_at`, is `expired`.
+ * freshly minted `credential_plain` (stored hashed) and its `expires_at`. Every later poll, and any poll at or after `expires_at`, is `expired`.
  */
 export type DevicePoll =
   | { kind: "pending" }
-  | { kind: "approved"; purpose: DevicePurpose; credential_plain?: string; expires_at?: string; handle?: string }
+  | { kind: "approved"; purpose: DevicePurpose; credential_plain: string; expires_at: string }
   | { kind: "denied" }
   | { kind: "expired" };
 
@@ -376,7 +375,7 @@ export const TICK_LOOKBACK_SECONDS = 48 * 3600;
 export const NOTICE_KINDS = ["started", "silence", "idle_3h", "idle_6h", "recording", "ended", "disk_full"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
-/** One row for the outbox: src/mail.ts sends it, once, with the text and address the database gives. */
+/** One row for the outbox: the database hands it to the website's email queue, once, with the text and address it gives. */
 export interface NoticeArgs {
   run_id: string;
   member_id: string;
@@ -386,22 +385,6 @@ export interface NoticeArgs {
   payload: Record<string, unknown>;
   at: string;
 }
-
-/**
- * A queued notice claimed for sending: the database decided the address (null only for a member it
- * has no account for, such as a synthetic staging member), checked suppression, and wrote the email.
- */
-export interface ClaimedNotice {
-  id: number;
-  kind: NoticeKind;
-  run_id: string;
-  to: string | null;
-  subject: string;
-  text: string;
-}
-
-/** How sending one claimed notice ended: `detail` is the provider's message id, the skip reason, or a short error. */
-export type NoticeOutcome = "sent" | "skipped" | "failed";
 
 export interface Db {
   /** Start a device request. The two hashes must be new. */
@@ -441,12 +424,10 @@ export interface Db {
   /** Delete this deployment's device requests that expired more than a day before `now`. Returns how many. */
   purgeDevices(now: string): Promise<number>;
   /**
-   * Claim up to `limit` unsent notices for the mailer. A claim lasts 15 minutes, so a send that died
-   * is claimed again; suppressed or address-less members are skipped by the database and not returned.
+   * Hand up to `limit` due notices, oldest first, to the website's email queue, in one call. The
+   * database writes each email and picks the address (a staging caller's all go to delivered@resend.dev).
    */
-  claimNotices(limit: number, now: string): Promise<ClaimedNotice[]>;
-  /** Record how sending a claimed notice ended. `to` is the address used (for `sent`). */
-  finishNotice(id: number, outcome: NoticeOutcome, to: string | null, detail: string, now: string): Promise<void>;
+  claimNotices(limit: number, now: string): Promise<void>;
   /**
    * Store the judged commit (a 40-hex sha, or `none`), the time it was decided, and how it was found.
    * The first one stored stays. `detail` left out stores no detail (all null, no fallback).
