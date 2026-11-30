@@ -98,6 +98,13 @@ impl Sender {
             return Step::Idle;
         }
         let Some(pos) = self.pos.clone() else {
+            // Measured before any answer too, from the last confirmed offset, so a server never
+            // reached never reads as holding everything (an upper bound).
+            let at = lock(j).confirmed.as_ref().map_or(0, |c| c.raw);
+            if let Some((end, waiting)) = self.measure(bound, at) {
+                let mut j = lock(j);
+                (j.durable_raw, j.waiting_bytes) = (end, waiting);
+            }
             return self.read_position(clock, j);
         };
         let Some((end, waiting)) = self.measure(bound, pos.offset) else {
