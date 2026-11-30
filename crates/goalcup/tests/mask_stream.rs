@@ -270,6 +270,35 @@ fn a_fail_closed_window_ends_at_the_message() -> Res {
     Ok(())
 }
 
+/// R05-1: a fail-closed window in a one-line body (compact JSON, no `\n`) ends at the first
+/// unit no live candidate reaches, so the newest turn after a 20 KiB run equals `mask_whole`.
+#[test]
+fn a_fail_closed_window_in_a_one_line_body_ends_after_the_run() -> Res {
+    let m = masker()?;
+    let gh = keys()[3].1.clone();
+    let blob = format!("{}-sk-{}", run(B64URL, 64, 72), run(B64URL, 20 * 1024, 73));
+    let input = format!(
+        r#"{{"input":[{{"output":"{blob}"}},{{"role":"user","content":"the newest turn"}},{{"k":"{gh}"}}]}}"#
+    );
+    let tail = input.find(r#"{"role""#).unwrap();
+    let whole = m.mask_whole(input.as_bytes());
+    for piece in [1024, 7, 16 * 1024, 64 * 1024] {
+        let cuts: Vec<usize> = (1..)
+            .map(|i| i * piece)
+            .take_while(|&c| c < input.len())
+            .collect();
+        let got = common::stream_in(&m, StreamKind::HttpReq, input.as_bytes(), &cuts);
+        assert_eq!(got.bytes.len(), input.len(), "piece {piece}");
+        assert_eq!(
+            released_raw(input.as_bytes(), &whole, &got),
+            0,
+            "piece {piece}"
+        );
+        assert!(got.bytes[tail..] == whole.bytes[tail..], "piece {piece}");
+    }
+    Ok(())
+}
+
 /// A `token=` value whose first sixteen units are token units is decided at the first unit
 /// outside `[A-Za-z0-9_\-.]`, so 20 KB of base64 after it streams as the whole record masks
 /// it and never fails closed.
