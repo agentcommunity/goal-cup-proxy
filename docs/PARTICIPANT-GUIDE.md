@@ -24,6 +24,11 @@ It has eight commands: `setup`, `start`, `continue`, `recover`, `status`, `seal`
   Windows drive.
 - A direct internet connection: company proxy networks are not supported, so `goalcup setup` and
   `goalcup start` refuse when `HTTPS_PROXY` or `ALL_PROXY` is set (`goalcup continue` does not).
+  Software that inspects encrypted traffic (Zscaler, Netskope, an antivirus that scans HTTPS) is not
+  supported either: `goalcup setup` and `goalcup start` refuse when a model service's certificate is
+  not one goalcup trusts. Nor is a private certificate authority: a model gateway or other server
+  you trust only through `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` will not connect, and goalcup
+  does not check for that.
 - `git`, and a GitHub account for the competition run.
 - A harness from [the harness list](harnesses/README.md) ([not on it?](harnesses/README.md#not-on-the-list)), or [your own agent loop](harnesses/homemade-cli.md), and the account or API key it uses.
 - An Agent Community account signed up at [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup),
