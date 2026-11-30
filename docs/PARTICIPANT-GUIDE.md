@@ -233,10 +233,9 @@ Do the steps in this order: a token for one repository needs the repository to e
    For goal mode, ask for it in the prompt; never type `/goal` ([RULES](RULES.md#one-prompt-then-only-keep-going)).
 
 **Before you start: the week.** Pause automatic OS updates and restarts for the week (under WSL2,
-those of Windows): every run spans 8 December, Microsoft's monthly update day, and a restart stops
-the agent until you run `goalcup continue`. An editor's terminal (VS Code, Cursor, JetBrains) lives
-only as long as the editor: quitting it, closing its window or restarting it to update stops the
-agent, so start inside `tmux` there, as over SSH. In a container, keep `HOME` (or `GOALCUP_HOME`)
+those of Windows): a restart stops the agent until you run `goalcup continue`. An editor's terminal
+(VS Code, Cursor, JetBrains) lives only as long as the editor: quitting it, closing its window or
+restarting it to update stops the agent, so start inside `tmux` there, as over SSH. In a container, keep `HOME` (or `GOALCUP_HOME`)
 on a named volume and do not use `--rm`: goalcup's folder holds the run's approval, and without it
 the run cannot be continued. GitHub Codespaces, Google Cloud Shell and other hosted dev
 environments stop on their own after an idle time or a quota: use a VM or a server you control.

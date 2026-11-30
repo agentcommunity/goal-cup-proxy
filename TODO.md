@@ -47,7 +47,7 @@ The build uses each default below until the owner answers.
   failing closed past 16 KiB, up to the end of the message
   ([PRD-05](https://github.com/agentcommunity/goal-cup-proxy/blob/archive/docs/plans/2026-10-30-v1.0/PRD-05-masking.md#risks-and-blind-spots), question 10).
 
-## Owner, before 5 Dec
+## Owner, before 23 Jan
 
 - Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)).
 - Website purge migration.
