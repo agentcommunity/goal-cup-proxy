@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 impl Recorder {
-    /// A recorder that collects every S1 call before masking, with `room()` set by the test.
+    /// A recorder that collects every S1 call before masking, with its soft guard and `room()`
+    /// both `room`; [`Calls::set_room`] then moves `room()` alone (the native band).
     pub fn for_tests(room: u64) -> (Recorder, Calls) {
         let calls = Calls::default();
         calls.set_room(room);
-        (Recorder::new(Some(calls.clone())), calls)
+        (Recorder::new(room, Some(calls.clone())), calls)
     }
 
     pub(super) fn collect(&self, call: impl FnOnce() -> Call) {

@@ -190,13 +190,13 @@ impl Worker {
                 mut meta,
                 ..
             } => {
-                let mut host = (kind == StreamKind::Conn)
-                    .then(|| meta.get("host").and_then(Value::as_str))
-                    .flatten()
-                    .map(|h| Value::String(h.to_string()));
                 let source = Source::of(kind, &meta);
-                let ok = host.as_mut().is_none_or(|h| self.mask(h)) & self.mask(&mut meta);
-                let host = host.and_then(|h| h.as_str().map(String::from));
+                let ok = self.mask(&mut meta);
+                // A `conn` stream's host as its masked OPEN meta holds it: COUNT `hosts` and
+                // `tunnel_hosts` and the verifier's recount read the one string.
+                let host = (kind == StreamKind::Conn)
+                    .then(|| meta.get("host").and_then(Value::as_str).map(String::from))
+                    .flatten();
                 let s = stream(&mut self.streams, &self.masker, sid, kind);
                 (s.kind, s.host) = (kind, host.clone());
                 let r = Record::Open {
@@ -425,11 +425,11 @@ impl Worker {
         }
     }
 
-    /// A seal marker. The first finishes every wire stream's masker; the final one every
-    /// stream's, ends each `cut_at_seal` (`seen` where its record ends; later sids first, so a
-    /// request ends before its connection), and masks the `after_stop` tail: the connections that
-    /// carried a byte after the stop, and their hosts. Then the marker goes to the writer behind
-    /// those records.
+    /// A seal marker. The first cuts every wire stream's masker, as a GAP does (held key-shaped
+    /// bytes are starred); the final one every stream's, ends each `cut_at_seal` (`seen` where
+    /// its record ends; later sids first, so a request ends before its connection), and masks
+    /// the `after_stop` tail: the connections that carried a byte after the stop, and their
+    /// hosts. Then the marker goes to the writer behind those records.
     fn mark(&mut self, mut m: Mark, held: u64) {
         let (now, last) = (self.rec.now(), m.last.is_some());
         let wire = |k: StreamKind| {
@@ -451,8 +451,7 @@ impl Worker {
         let mut hosts = HashMap::new();
         for sid in sids {
             let kind = self.stream(sid).kind;
-            let next = self.masker.stream(kind);
-            self.release(sid, now, move |m| std::mem::replace(m, next).finish());
+            self.release(sid, now, |m| m.gap());
             let s = self.stream(sid);
             s.cut = true;
             let (carry, seen) = (std::mem::take(&mut s.owed), s.inp);

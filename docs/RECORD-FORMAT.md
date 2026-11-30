@@ -130,8 +130,8 @@ starts (0 for `sid` 0 and for `conn` streams).
 |---|---|---|
 | 1 | `memory_guard` | A stated memory guard was passed; tail `{"guard", "limit"}` |
 | 2 | `recorder_down` | The recorder was not running, or ran in null mode. Always `sid` 0 |
-| 3 | `unsupported_encoding` | A body coding the proxy cannot decode; tail `codings` |
-| 4 | `decode_failed` | A coding or the framing broke part way. For HTTP/2 this covers a bad framing or preface and frames that arrive after their stream ended. Those late frames are counted in the `conn` GAP of the stop if parsing stopped (for example `memory_guard` after an `hpack_table` stop, or `h2_unsupported`), else in a `decode_failed` `conn` GAP at the close |
+| 3 | `unsupported_encoding` | A body coding the proxy cannot decode, or more than four codings; tail `codings` |
+| 4 | `decode_failed` | A coding or the framing broke part way. For HTTP/2 this covers a bad framing or preface. A frame that arrives after its stream ended is no loss: the receiver discards it too (RFC 9113 section 5.1), so it is in no stream and no GAP |
 | 5 | `source_changed` | A session file changed with bytes still unread |
 | 6 | `tls_refused` | A listed host's client refused the run CA; tunnelled |
 | 7 | `pinned` | A listed host's client pins certificates; tunnelled |
@@ -175,6 +175,10 @@ hosts count too.
   frame), sums counters and maps per key, keeps the largest `held_peak` and leaves gauges out. Then,
   for every `recorder_down` GAP in a recovery frame, it adds 1 to `gaps` and `lost_unknown` and the
   gap's length to `off_ms`. The seal's `totals` are this entry total.
+- `tunnel_hosts` names at most 4,096 hosts, in a boot's COUNT and in the entry total, which adds
+  each boot's hosts in key order. A host not yet named by then is summed under the key
+  `other hosts`; its `conn` OPEN still names it. The limit keeps a COUNT under the 16 MiB record
+  body.
 
 ## Links
 
@@ -220,6 +224,7 @@ Some `note` kinds (`what`):
   the harness program on disk changed, looked at every 300 s, links followed; nothing else is done.
 - `native_missing`: `row`, `redirect`: a session-file row found nothing; `redirect` is the `home`
   variable its root sits under, or null.
+- `native_found`: `row`: a row named by `native_missing` took its first file after all.
 
 ## Compression, chunks and crash recovery
 
@@ -613,7 +618,7 @@ per member over the lines of one `message.id`).
 
 | Connector id | Native files read (by `meta.path` `<row>:<file>`) | Thread on the wire | Thread, parent and label in the files | Join |
 |---|---|---|---|---|
-| `codex-cli` | row `sessions`, `rollout-*.jsonl` | Request header `thread-id`, else `client_metadata.thread_id` of a WebSocket `response.create` | `session_meta`: `id`, and for a child `source.subagent.thread_spawn` `parent_thread_id`, `depth`, `agent_path` (the label); `spawn_agent` items name children | Same thread, then the first unmatched `ok` wire call ending 120 s before to 5 s after the native record |
+| `codex-cli` | row `sessions`, `rollout-*.jsonl` | Request header `thread-id`, else `client_metadata.thread_id` of a WebSocket `response.create` | `session_meta`: `id`, and for a child `source.subagent.thread_spawn` `parent_thread_id`, `depth`, `agent_path` (the label); `spawn_agent` items name children | Same thread, then the first unmatched `ok` wire call ending from 120 s before (or from the thread's previous native record, when that is earlier: Codex writes `token_count` after the call's tools ran) to 5 s after the native record |
 | `claude-code-cli` | row `transcripts`, `*.jsonl`; row `meta`, `*.meta.json` snapshots | None | A file `<session>/subagents/agent-<id>*.jsonl` is subagent `<id>`, child of `<session>`; any other transcript is a thread named by its file stem; the label is `agentType` in the meta snapshot | The reply's `request-id` header equals the transcript's `requestId`, else by time (the same window, any thread; `joined_by_time` counts only these) |
 
 The other connectors:

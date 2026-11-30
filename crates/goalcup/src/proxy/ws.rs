@@ -9,8 +9,8 @@
 //! or RFC 7692 for its direction, or deflate data that does not decode, is a GAP `decode_failed`
 //! for that message (unknown loss) and the next message parses. Under context takeover a lost
 //! history cannot be reset mid-connection: every later compressed message of that direction is a
-//! GAP too. Only a 64-bit length with its top bit set stops parsing for the connection (5a): the
-//! length can no longer be trusted, so no later frame boundary can be.
+//! GAP too. A 64-bit length with its top bit set (RFC 6455 section 5.2) is such a frame too; its end
+//! never comes, so the rest of that direction is its GAP.
 //!
 //! A control frame inside a fragmented data message is its own one-piece message; the data message
 //! goes on whole with its own opcode (PRD-17 W8). Once the data message has handed over a piece,
@@ -67,12 +67,6 @@ pub struct Deflate {
 /// An extension answer the parser cannot follow. The caller stops parsing for the connection (5a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsupported;
-
-/// Parsing stopped for the connection (5a): the caller writes the `parse_stopped` note and the
-/// `conn` GAP. Holds the bytes of the chunk taken before the frame that stopped it, and the bytes
-/// of that frame's header taken from earlier chunks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stopped(pub usize, pub usize);
 
 /// Reads the `Sec-WebSocket-Extensions` of the upgrade request and of the `101`, each with its
 /// header lines joined by `,`. No answer, or an empty one, is no extension. The answer must be at
@@ -185,26 +179,19 @@ impl WsConn {
     }
 
     /// Takes relayed bytes of one direction, in any split, after they were forwarded.
-    pub fn feed(&mut self, dir: Dir, t: Mono, bytes: &[u8]) -> Result<(), Stopped> {
-        let side = match dir {
-            Dir::Up => &mut self.up,
-            Dir::Down => &mut self.down,
-        };
-        if let Err(stopped) = side.feed(t, bytes) {
-            self.stopped = true;
-            self.up.stop(t, dir == Dir::Up, None);
-            self.down.stop(t, dir == Dir::Down, None);
-            return Err(stopped);
+    pub fn feed(&mut self, dir: Dir, t: Mono, bytes: &[u8]) {
+        match dir {
+            Dir::Up => self.up.feed(t, bytes),
+            Dir::Down => self.down.feed(t, bytes),
         }
-        Ok(())
     }
 
     /// Parsing stopped for the connection elsewhere (a parser panic): both streams get GAP
     /// `decode_failed` with `tail` and end `decode_error` at `end`.
     pub fn stop(&mut self, t: Mono, tail: Option<Value>) {
         if !std::mem::replace(&mut self.stopped, true) {
-            self.up.stop(t, true, tail.clone());
-            self.down.stop(t, true, tail);
+            self.up.stop(t, tail.clone());
+            self.down.stop(t, tail);
         }
     }
 
@@ -393,10 +380,8 @@ impl Side {
         }
     }
 
-    fn feed(&mut self, t: Mono, mut data: &[u8]) -> Result<(), Stopped> {
-        let all = data.len();
+    fn feed(&mut self, t: Mono, mut data: &[u8]) {
         while !data.is_empty() {
-            let at = all - data.len();
             if let Some(frame) = &mut self.frame {
                 let take = (frame.len - frame.pos).min(data.len() as u64) as usize;
                 let (mask, pos, control) = (frame.mask, frame.pos, frame.control);
@@ -410,20 +395,15 @@ impl Side {
             } else {
                 // Header bytes buffered from earlier chunks: a header within one chunk is taken
                 // whole or up to the chunk's end.
-                let back = self.framer.have;
                 let Some(header) = self.framer.take_header(&mut data) else {
                     continue;
                 };
-                if header.len >> 63 != 0 {
-                    return Err(Stopped(at, back));
-                }
                 self.header(t, header);
                 if header.len == 0 {
                     self.frame_end(t);
                 }
             }
         }
-        Ok(())
     }
 
     /// RFC 6455 sections 5.2 to 5.5 and RFC 7692 section 6, for one frame header.
@@ -435,7 +415,7 @@ impl Side {
             h.opcode,
             OP_CONTINUATION | OP_TEXT | OP_BINARY | OP_CLOSE | OP_PING | OP_PONG
         );
-        let base = known && masking && h.rsv & RSV2_RSV3 == 0;
+        let base = known && masking && h.rsv & RSV2_RSV3 == 0 && h.len >> 63 == 0;
         self.frame = Some(Frame {
             mask: h.mask,
             pos: 0,
@@ -700,18 +680,14 @@ impl Side {
         self.out = out;
     }
 
-    /// Parsing stopped for the connection at `t`: the open message, and on the faulting side the
-    /// frame that broke it, get their GAP.
-    fn stop(&mut self, t: Mono, faulted: bool, tail: Option<Value>) {
-        let open = self.message.is_some() || self.control.is_some() || self.frame.is_some();
+    /// Parsing stopped for the connection at `t` (a parser panic): the direction gets its GAP.
+    fn stop(&mut self, t: Mono, tail: Option<Value>) {
         if let Some(message) = &self.message {
             let opcode = message.opcode;
             self.flush(opcode);
         }
         let start = self.message.as_ref().and_then(|m| m.broken).unwrap_or(t);
-        if faulted || open {
-            self.handle.gap(GapReason::DecodeFailed, start, None, tail);
-        }
+        self.handle.gap(GapReason::DecodeFailed, start, None, tail);
         self.release_held();
         self.message = None;
         self.control = None;

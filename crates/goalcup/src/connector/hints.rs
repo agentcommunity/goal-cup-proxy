@@ -76,10 +76,10 @@ impl Reader<'_> {
         (found, notes)
     }
 
-    /// The first `refuse_if_set` key holding a value (not null, "", [] or {}; `false` is a value):
+    /// The first `refuse_if_set` key holding a value (not null, [] or {}; `false` and "" are values):
     /// file and key, never the value.
     pub(crate) fn refusal(&mut self, c: &Connector) -> Option<Refusal> {
-        let empty = [json!(null), json!(""), json!([]), json!({})];
+        let empty = [json!(null), json!([]), json!({})];
         for row in &c.refuse_if_set {
             for (doc, file) in self.docs(&row.file) {
                 let set = |k: &&String| at(&doc, k).into_iter().any(|v| !empty.contains(v));

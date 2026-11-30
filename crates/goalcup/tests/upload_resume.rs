@@ -378,3 +378,23 @@ fn a_panic_in_a_round_or_a_beat_leaves_the_uploader_running() {
     assert_eq!(fresh.lock().unwrap().last_error, None);
     assert_eq!(log().lines().count(), 3);
 }
+
+/// R13-1: an uploader that has not had a position yet still writes what waits, from the last
+/// confirmed offset (none here), so the end screen never says the server holds everything.
+#[test]
+fn what_waits_is_measured_before_the_server_answers() {
+    let (mut r, _w, d) = rig(u64::MAX, 6);
+    r.fake.inject(
+        Route::Position,
+        answer(503, json!({"error": "maintenance"})),
+    );
+    let b = Bound::Durable(d);
+    while r.tick(&b) == Step::Again {}
+    let j = r.j();
+    assert_eq!(
+        (j.durable_raw, j.waiting_bytes),
+        chunk::waiting(&r.rec, 0, &b).unwrap()
+    );
+    assert!(j.waiting_bytes > 0, "{j:?}");
+    assert!(r.fake.chunks().is_empty());
+}

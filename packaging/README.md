@@ -15,26 +15,17 @@ temporary folder (a build the machine cannot run, such as one that needs a newer
 install with the old one untouched), and installs `goalcup` and `goalcup-verify` into
 `~/.local/bin`. The connectors are built into `goalcup`, so nothing else is installed. Files an
 older release left in the prefix stay where they are. Options (after `sh -s --`): `--version
-<x.y.z>` installs that release instead of the latest, `--prefix <dir>` installs elsewhere, and
-`--force` skips the run guard below. Native Windows gets an `install.ps1` later. The checksum
-catches a damaged or truncated download; it comes from the same release as the tarball, so it is
-not a signature.
+<x.y.z>` installs that release instead of the latest, and `--prefix <dir>` installs elsewhere.
+Native Windows gets an `install.ps1` later. The checksum catches a damaged or truncated download;
+it comes from the same release as the tarball, so it is not a signature.
 
 It edits no shell profile. When the bin folder is not on `PATH` it prints one line which, when the
 participant runs it, exports `PATH` and appends the same export to `~/.zshrc`, `~/.bashrc`
 (`~/.bash_profile` on macOS) or `~/.profile` (by `$SHELL`); for fish it is `fish_add_path`.
 
-**Run guard.** Before anything in the prefix changes, the installer asks the `goalcup` it would
-replace (`<prefix>/bin/goalcup`, else the one on `PATH`) for `goalcup status --json`, one JSON
-object `{"status": ..., "upload": ..., "run": ...}` on one line. It replaces the old binary only
-when that answer says for certain that no run is live: `status.mode` is `sealed`, or exit 1 with
-nothing on stdout (no run on this computer yet), or there is no old `goalcup` (a first install).
-A live mode (`recording`, `losing`, `writer_slow`, `null`) stops with a line starting
-`INSTALL_BLOCKED:`. Anything else (a mode it does not know, another exit code, output it cannot
-parse, a `goalcup` from before 1.0, no answer within 10 s) stops with a line starting
-`INSTALL_UNSURE:`, which names `--force`. Both say to finish the run with `goalcup seal` first.
-The JSON is
-read with `awk` only, as a participant may have no `jq` or `python3`.
+**An install during a run.** The installer never asks a running goalcup anything. A part keeps
+the build it started with (each part pins its binary), so an update applies from the next
+`goalcup continue`.
 
 The binaries are unsigned and not notarized. A download by `curl` is not quarantined on macOS, so
 Gatekeeper does not stop them. There is no Homebrew tap.

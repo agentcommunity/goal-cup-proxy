@@ -221,10 +221,13 @@ impl Masker {
         if self.policy.is_clear() {
             return;
         }
-        let scrub = |text: &str| -> String {
-            String::from_utf8_lossy(&self.mask_whole(text.as_bytes()).bytes).into_owned()
-        };
+        let scrub = |text: &str| self.mask_str(text);
         meta::mask_meta(meta, &self.meta_names, &scrub);
+    }
+
+    /// `text` masked as one whole input: what metadata masking does to each string.
+    pub fn mask_str(&self, text: &str) -> String {
+        String::from_utf8_lossy(&self.mask_whole(text.as_bytes()).bytes).into_owned()
     }
 
     /// One name per kind, indexed by MASK `rule`: the shared kinds, the connector kinds, then

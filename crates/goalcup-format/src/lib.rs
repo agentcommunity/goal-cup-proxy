@@ -146,6 +146,25 @@ pub fn tunnel_gap(reason: &str) -> Option<GapReason> {
     }
 }
 
+/// The most host names a COUNT `tunnel_hosts` map keeps, in a boot's COUNT and in the entry
+/// total: a guard on [`MAX_BODY`], since a COUNT over it cannot be written and the writer stops.
+/// A name and its counts take at most about 400 bytes, so 4,096 stay under 2 MiB. A host not yet
+/// named once the map is full is counted under [`OTHER_HOSTS`]; its own `conn` OPEN still names it.
+pub const TUNNEL_HOSTS: usize = 4096;
+/// The `tunnel_hosts` key that sums the hosts past [`TUNNEL_HOSTS`]. It holds a space, so it is
+/// never a host name (`proxy/ca.rs` `dns_name`).
+pub const OTHER_HOSTS: &str = "other hosts";
+
+/// The key `host` is counted under in a `tunnel_hosts` map of `len` keys that holds it (`has`)
+/// or not.
+pub fn tunnel_key(host: &str, has: bool, len: usize) -> &str {
+    if has || len < TUNNEL_HOSTS {
+        host
+    } else {
+        OTHER_HOSTS
+    }
+}
+
 /// The `what` of a `note` event (section 11). Readers show an unknown `what` as is.
 pub const NOTES: &[&str] = &[
     "long_tunnel",
@@ -159,6 +178,7 @@ pub const NOTES: &[&str] = &[
     "native_unreadable",
     "native_symlink",
     "native_missing",
+    "native_found",
     "native_other_device",
     "snapshot_unstable",
     "final_snapshot_live",

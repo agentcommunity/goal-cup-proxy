@@ -157,6 +157,54 @@ pub fn provider_keys() -> Vec<(&'static str, String, usize)> {
             &["bedrock-", "api-key-", BEDROCK_SHORT, &run(B64, 172, 73)],
             44,
         ),
+        k(
+            "supabase_key",
+            &[
+                "sb_",
+                "secret_",
+                &run(B64URL, 22, 74),
+                "_",
+                &run(ALNUM, 8, 75),
+            ],
+            10,
+        ),
+        k("supabase_key", &["sb", "p_", &run(HEX, 40, 76)], 4),
+        k(
+            "cloudflare_token",
+            &["cf", "k_", &run(ALNUM, 40, 77), &run(HEX, 8, 78)],
+            4,
+        ),
+        k(
+            "cloudflare_token",
+            &["cf", "ut_", &run(ALNUM, 40, 79), &run(HEX, 8, 80)],
+            5,
+        ),
+        k(
+            "cloudflare_token",
+            &["cf", "at_", &run(ALNUM, 40, 81), &run(HEX, 8, 82)],
+            5,
+        ),
+        k(
+            "cloudflare_token",
+            &["cf", "ast_", &run(ALNUM, 40, 85), &run(HEX, 8, 86)],
+            6,
+        ),
+        k("nvidia_key", &["nv", "api-", &run(B64URL, 64, 87)], 6),
+        k(
+            "slack_token",
+            &[
+                "xa",
+                "pp-",
+                "1-A",
+                &run(UPPER, 10, 88),
+                "-",
+                &run(HEX, 13, 89),
+                "-",
+                &run(HEX, 64, 90),
+            ],
+            5,
+        ),
+        k("slack_token", &["xo", "xe-", "1-", &run(ALNUM, 146, 91)], 5),
     ]
 }
 

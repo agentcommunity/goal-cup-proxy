@@ -537,8 +537,10 @@ pub fn state_line(state: &State, run: &str) -> String {
         }
         State::Restarting { since } => format!("Recording is restarting (since {}).", t(since)),
         State::OffRestarting { since } => format!(
-            "Recording is off since {}. Your agent keeps working; this time will show as a gap.",
-            t(since)
+            "{}it did not come back after a restart, most often because the disk is full. Your \
+             agent keeps working; this time will show as a gap. Free space on the disk, outside the \
+             project folder. If it stays off, write to {SUPPORT_ADDRESS}.",
+            off(since)
         ),
         State::Recover { since } => format!(
             "{}goalcup stopped, so your agent cannot reach the model service. Your agent is still \
@@ -558,8 +560,8 @@ pub fn state_line(state: &State, run: &str) -> String {
         State::Null { since } => format!(
             "{}it stopped right after each restart, so goalcup lets your agent's traffic pass \
              unrecorded for now. Your agent keeps working. goalcup tries again at most 5 minutes \
-             apart until the run ends. The server is told. You need do nothing. If it stays off, \
-             write to {SUPPORT_ADDRESS}.",
+             apart until the run ends. The server is told. If the disk is full, free space on it, \
+             outside the project folder. If it stays off, write to {SUPPORT_ADDRESS}.",
             off(since)
         ),
         State::NotAnswering { since } => format!(
@@ -756,9 +758,14 @@ fn note_str<'a>(n: &'a Value, key: &str) -> Option<&'a str> {
 const NOT_END_LOSSES: &[&str] = &["fd_limit", "harness_changed", "version_note", "ca_refused"];
 
 /// The line of each note (section 4), each once: what `goalcup status` lists. With `ended` (the
-/// end screen), only the losses, worded for a part that has ended. A missing session row is no
-/// loss once the part wrote any session file.
-pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -> Vec<String> {
+/// end screen, and `goalcup status` of a sealed part), only the losses, worded for a part that
+/// has ended. A missing session row is no loss once a `native_found` note names that row.
+pub fn note_lines(notes: &[Value], name: &str, ended: bool) -> Vec<String> {
+    let found = |row: Option<&str>| {
+        notes
+            .iter()
+            .any(|n| note_str(n, "what") == Some("native_found") && note_str(n, "row") == row)
+    };
     let mut out: Vec<String> = Vec::new();
     for n in notes {
         let host = note_str(n, "host");
@@ -767,7 +774,7 @@ pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -
             continue;
         }
         let line = match what {
-            Some("native_missing") if native_files > 0 => continue,
+            Some("native_missing") if found(note_str(n, "row")) => continue,
             Some("native_missing") => {
                 let row = note_str(n, "row").unwrap_or("session");
                 match note_str(n, "redirect") {
@@ -1104,7 +1111,7 @@ pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
                 )
             });
             format!(
-                "Upload: done. The server holds your whole record ({}).{}",
+                "Upload: done. The server holds this part's whole record ({}).{}",
                 size_words(raw),
                 removed.unwrap_or_default()
             )
@@ -1461,7 +1468,8 @@ pub const STILL_RECORDING: &str = "This part is still recording. To end it, run:
 pub const ASKING_SERVER: &str = "Asking the server…";
 /// After a continue whose server could not be reached or whose answer was lost.
 pub const CONTINUE_AGAIN: &str = "Run goalcup continue again.";
-pub const TIME_UP: &str = "The run's time is up, so it cannot be continued. Nothing was started.";
+pub const TIME_UP: &str = "The run's time is up, so it cannot be continued. Nothing was started. \
+    To send anything the server does not hold yet, run: goalcup upload";
 pub const ELSEWHERE: &str = "The server says the last part of this run is not the one on this \
     computer, so the run was continued somewhere else. Nothing was started.";
 

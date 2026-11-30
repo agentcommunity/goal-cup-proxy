@@ -12,6 +12,9 @@
 // (https://supabase.com/docs/guides/api/api-keys). Any other key kind (a legacy JWT, a publishable
 // key) is refused at construction, so the Worker never falls back to a legacy key. Note: a secret key
 // acts as the service_role Postgres role; the key itself does not limit the Worker to these functions.
+// Both Workers' keys act as service_role, so the role cannot tell them apart: the staging Worker
+// (STAGING=on) sends `x-goalcup-deployment: staging` on every call, and the database's
+// goal_cup_tracer.caller_is_staging() reads it.
 // Credentials and device codes: Supabase stores only their sha256, so the Worker hashes the
 // bearer credential (or the device code) and sends the hash. The one plain value that comes
 // back is a freshly minted credential, once, from upload_poll_device.
@@ -167,8 +170,10 @@ const loggedKeys = new Set<string>();
 export class SupabaseDb implements Db {
   readonly #base: string;
   readonly #key: string;
+  readonly #staging: boolean;
 
-  constructor(url: string | undefined, key: string | undefined) {
+  /** `staging`: this is the staging Worker; every call then says so in a header. */
+  constructor(url: string | undefined, key: string | undefined, staging = false) {
     if (!url || !key) throw new Error("DB_BACKEND=supabase needs the SUPABASE_URL and SUPABASE_KEY secrets");
     // Fail closed on any other key kind. The message names the variable and the expected kind only.
     if (!key.startsWith(SECRET_KEY_PREFIX) || key.length === SECRET_KEY_PREFIX.length) {
@@ -176,6 +181,7 @@ export class SupabaseDb implements Db {
     }
     this.#base = url.replace(/\/+$/, "");
     this.#key = key;
+    this.#staging = staging;
   }
 
   /** One line per isolate and key that names the key by fingerprint, never by value. */
@@ -197,6 +203,7 @@ export class SupabaseDb implements Db {
         // parsed as a JWT. test/key-switch.test.ts fails if that header comes back.
         headers: {
           apikey: this.#key,
+          ...(this.#staging ? { "x-goalcup-deployment": "staging" } : {}),
           "content-type": "application/json",
           accept: "application/json",
         },

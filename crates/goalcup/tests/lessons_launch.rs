@@ -1,5 +1,5 @@
 //! PRD-17 section 2.8 rows P3, P4 and P5, at the layer that exists before the watchdog loop:
-//! `spawn::harness`, `Shield`, `Modes` and `wait_resuming`, under a pty the test makes itself
+//! `spawn::harness`, `Shield`, `Modes` and `spawn::look`, under a pty the test makes itself
 //! (`openpty`), because a build box runs tests under `sandbox exec`, which is not a terminal.
 //!
 //! The watchdog's part is played by this test binary run again as a helper (`launch_helper`, which
@@ -12,7 +12,7 @@
 //! around a harness that prints a line, waits and prints another. Linux only.
 #![cfg(target_os = "linux")]
 
-use goalcup::watchdog::shield::{Modes, Shield, wait_resuming};
+use goalcup::watchdog::shield::{Modes, Shield};
 use goalcup::watchdog::spawn;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -75,6 +75,17 @@ fn pid_of(child: &Child) -> libc::pid_t {
     libc::pid_t::try_from(child.id()).expect("pid")
 }
 
+/// Waits for the harness through the watchdog's own `spawn::look`, which continues a stopped
+/// harness, as each tick of a run does.
+fn wait_exit(child: &Child) -> std::process::ExitStatus {
+    loop {
+        if let Some(status) = spawn::look(child.id()) {
+            return status.expect("an exit status");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn describe(status: std::process::ExitStatus) -> String {
     use std::os::unix::process::ExitStatusExt;
     match (status.code(), status.signal()) {
@@ -84,7 +95,7 @@ fn describe(status: std::process::ExitStatus) -> String {
     }
 }
 
-// `wait_resuming` reaps each harness; clippy cannot see that.
+// `spawn::look` reaps each harness; clippy cannot see that.
 #[allow(clippy::zombie_processes)]
 #[test]
 fn launch_helper() {
@@ -102,20 +113,20 @@ fn launch_helper() {
                 "foreground={}",
                 terminal == group && group == mine
             ));
-            let status = wait_resuming(child.id()).expect("wait");
+            let status = wait_exit(&child);
             say(&format!("exit {}", describe(status)));
         }
         "modes" => {
             let modes = Modes::save(0).expect("stdin is a terminal");
             let before = termios().c_lflag;
             let raw = start("stty raw -echo");
-            wait_resuming(raw.id()).expect("wait");
+            wait_exit(&raw);
             let during = termios().c_lflag;
             say(&format!("raw_seen={}", during & libc::ICANON == 0));
             modes.restore().expect("restore");
             say(&format!("restored={}", termios().c_lflag == before));
             let stops = start("kill -STOP $$; exit 7");
-            let status = wait_resuming(stops.id()).expect("wait");
+            let status = wait_exit(&stops);
             say(&format!("resumed {}", describe(status)));
         }
         "ctrl_c" => {
@@ -130,10 +141,11 @@ fn launch_helper() {
                 .find_map(|line| line.strip_prefix("SigIgn:"))
                 .expect("SigIgn line");
             say(&format!("ign={}", mask.trim()));
-            let mut shield = Shield::take().expect("shield");
+            say_masks("before");
+            let shield = Shield::take().expect("shield");
             say_masks("held");
             say("shielded");
-            let status = wait_resuming(child.id()).expect("wait");
+            let status = wait_exit(&child);
             say(&format!("harness {}", describe(status)));
             // The terminal signals the whole foreground group in one pass, so the harness can be
             // gone and reaped before the pass reaches this process. Wait for a line from the test,
@@ -141,7 +153,7 @@ fn launch_helper() {
             // delivered to the default action the next line gives back.
             let mut line = String::new();
             let _ = std::io::stdin().read_line(&mut line);
-            shield.harness_exited();
+            drop(shield);
             say_masks("given");
             say("watchdog alive");
         }
@@ -411,8 +423,8 @@ fn modes_restored_after_a_raw_exit() {
 /// P3: ^C goes to the whole foreground group. The harness was started with the terminal's signals
 /// at their defaults and dies of `SIGINT`; the shielded watchdog catches it and carries on.
 ///
-/// P3 proves INT, QUIT and TSTP are caught while the shield is held, given back at harness exit,
-/// HUP is kept until wrap-up ends, and the watchdog is still alive afterwards.
+/// P3 proves INT, QUIT and TSTP are caught while the shield is held, given back when the shield
+/// drops, and the watchdog is still alive afterwards.
 #[test]
 fn ctrl_c_reaches_the_harness_and_the_watchdog_lives() {
     let pty = pty();
@@ -433,8 +445,8 @@ fn ctrl_c_reaches_the_harness_and_the_watchdog_lives() {
     );
     assert!(text.contains("watchdog alive"), "{text}");
     // The watchdog's own dispositions: caught, never ignored, while the shield is held (the harness
-    // is already running, so its mask above cannot show this), and given back as the harness
-    // exits, except `SIGHUP`, which stays caught until the wrap-up ends.
+    // is already running, so its mask above cannot show this), and all five back to what they
+    // were once the shield drops.
     let masks = |stage: &str| -> (u64, u64) {
         let line = text
             .lines()
@@ -460,16 +472,21 @@ fn ctrl_c_reaches_the_harness_and_the_watchdog_lives() {
         bit(ignored, libc::SIGTTOU),
         "SIGTTOU is not ignored: {text}"
     );
-    let (caught, ignored) = masks("given");
-    for signal in [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP] {
-        assert!(!bit(caught, signal), "signal {signal} still caught: {text}");
-        assert!(!bit(ignored, signal), "signal {signal} ignored: {text}");
+    let (before, given) = (masks("before"), masks("given"));
+    for signal in [
+        libc::SIGINT,
+        libc::SIGQUIT,
+        libc::SIGTSTP,
+        libc::SIGHUP,
+        libc::SIGTTOU,
+    ] {
+        let state = |m: (u64, u64)| (bit(m.0, signal), bit(m.1, signal));
+        assert_eq!(
+            state(given),
+            state(before),
+            "signal {signal} is not given back: {text}"
+        );
     }
-    assert!(bit(caught, libc::SIGHUP), "SIGHUP given back early: {text}");
-    assert!(
-        bit(ignored, libc::SIGTTOU),
-        "SIGTTOU given back early: {text}"
-    );
     let mask = text
         .split("ign=")
         .nth(1)

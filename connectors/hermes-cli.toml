@@ -13,6 +13,8 @@ resume = ["--resume", "latest", "--no-restore-cwd"]
 home = { HERMES_HOME = "{home}" }
 before = [["gateway", "stop", "-y"]]
 after = [["gateway", "stop", "-y"]]
+# RULES bans both: safe mode skips plugins, MCP and hooks; ignore-user-config drops config.yaml and its trust entries.
+unset = ["HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"]
 # Hermes loads {home}/.env over the environment (hermes_cli/env_loader.py, override=True).
 refuse_if_set = [{ file = "{home}/.env", keys = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"] }]
 host_hints = [

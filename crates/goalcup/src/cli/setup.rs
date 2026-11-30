@@ -62,9 +62,6 @@ pub fn run(harness: Option<&str>, yes: bool, record_host: Option<&str>) -> ExitC
         Err(e) => return fail(e),
     };
     let vars = super::env_vars();
-    if let Some(t) = crate::proxy::proxy_network(&vars) {
-        return fail(&t);
-    }
     let saved = super::saved_harness(&home);
     let ask = !yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let id = match harness {
@@ -82,6 +79,13 @@ pub fn run(harness: Option<&str>, yes: bool, record_host: Option<&str>) -> ExitC
     let program = resolve_program(&c.program, &vars);
     if !program.is_absolute() {
         return fail(&text::not_installed(&c.name));
+    }
+    // After the load, so a contributor on such a network still learns whether their file loads.
+    if let Some(t) = crate::proxy::proxy_network(&vars) {
+        return fail(&t);
+    }
+    if let Some(t) = crate::proxy::inspected_network() {
+        return fail(&t);
     }
     if !(yes || ask) {
         put(&text::harness_found(&c.name, None, &program));

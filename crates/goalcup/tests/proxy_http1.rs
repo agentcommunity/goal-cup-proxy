@@ -2,8 +2,8 @@
 //! `Recorder::for_tests`: each coding decodes to the plaintext, an unknown coding writes no body
 //! byte, chunked trailers reach the END tail, pipelined responses pair with their requests, `HEAD`
 //! and `304` have no body, a request target's query and fragment never reach the meta, a body
-//! whose window does not fit `room()` is not decoded, a head past 64 KiB is named and parsing goes
-//! on, a `101` hands the connection to the WebSocket parser, and a framing fault stops parsing
+//! whose window does not fit `wire_room()` is not decoded, a head past 64 KiB is named and parsing
+//! goes on, a `101` hands the connection to the WebSocket parser, and a framing fault stops parsing
 //! (5a) and counts what it could not record, at a fault and at the close. The relay side of 5a
 //! (the `conn` GAP, the `parse_stopped` note) is in `proxy_tunnel.rs`.
 

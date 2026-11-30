@@ -487,3 +487,44 @@ fn a_failed_read_keeps_a_recovered_boot_gap() {
     }
     assert_eq!(entry_totals(entry_dir), whole);
 }
+
+/// One boot's counter that tunnels once to each of `n` hosts `<prefix><i>.example.com`, each
+/// tunnel 1 byte up and 2 down.
+fn tunnels(prefix: &str, n: u64) -> Counter {
+    let mut c = Counter::new(&[]);
+    for i in 0..n {
+        let host = format!("{prefix}{i}.example.com");
+        let r = open(i, i + 1, StreamKind::Conn, json!({}));
+        c.written(&r, OpenFlags::TUNNEL, Some(&host));
+        let tail = br#"{"up":1,"down":2}"#.to_vec();
+        let r = Record::End {
+            sid: i + 1,
+            t: i,
+            reason: EndReason::Complete,
+            seen: 0,
+            tail,
+        };
+        c.written(&r, NONE, None);
+    }
+    c
+}
+
+/// R15-1: a COUNT names at most 4,096 tunnel hosts and sums the rest under `other hosts`, in a
+/// boot and in the entry total, so a run that tunnels to very many names still writes its COUNT
+/// under the 16 MiB record body.
+#[test]
+fn tunnel_hosts_past_the_limit_are_summed_under_other_hosts() {
+    let c = tunnels("h", 5_000);
+    let k = c.counts();
+    assert_eq!(k.tunnel_hosts.len(), 4_097);
+    let other = &k.tunnel_hosts["other hosts"];
+    assert_eq!((other.conns, other.up, other.down), (904, 904, 1_808));
+    assert_eq!(k.tunnel_hosts["h0.example.com"].conns, 1);
+    let ev = serde_json::to_vec(&c.count_event(0, 0, 0, 0)).unwrap();
+    assert!(ev.len() < goalcup_format::MAX_BODY as usize);
+
+    let mut total = k.clone();
+    total.add(&tunnels("g", 5_000).counts());
+    assert_eq!(total.tunnel_hosts.len(), 4_097);
+    assert_eq!(total.tunnel_hosts["other hosts"].conns, 5_904);
+}

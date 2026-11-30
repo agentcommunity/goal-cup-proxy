@@ -116,8 +116,7 @@ fn feed(ws: &mut WsConn, rec: &Recorder, dir: Dir, bytes: &[u8], rng: &mut Rng) 
     let mut rest = bytes;
     while !rest.is_empty() {
         let n = (1 + rng.below(700) as usize).min(rest.len());
-        ws.feed(dir, rec.now(), &rest[..n])
-            .expect("parsing goes on");
+        ws.feed(dir, rec.now(), &rest[..n]);
         rest = &rest[n..];
     }
 }
@@ -262,7 +261,7 @@ fn fragmented_message_stays_whole_around_a_ping() {
     bytes.extend(frame(false, false, 0x0, b"lo, ", Some(rng.key())));
     bytes.extend(frame(true, false, 0x0, b"world", Some(rng.key())));
     for b in bytes.chunks(3) {
-        ws.feed(Dir::Up, rec.now(), b).expect("parsing goes on");
+        ws.feed(Dir::Up, rec.now(), b);
     }
     ws.end(rec.now(), EndReason::Complete, 0);
 
@@ -301,7 +300,7 @@ fn a_ping_inside_a_long_message_is_written_after_it() {
     bytes.extend(frame(true, false, 0x9, b"PINGPAYLOAD", Some(rng.key())));
     bytes.extend(frame(true, false, 0x0, &msg[33_000..], Some(rng.key())));
     for b in bytes.chunks(4096) {
-        ws.feed(Dir::Up, rec.now(), b).expect("parsing goes on");
+        ws.feed(Dir::Up, rec.now(), b);
     }
     ws.end(rec.now(), EndReason::Complete, 0);
 
@@ -365,9 +364,8 @@ fn rfc6455_examples_record_unmasked_payloads() {
     let big: Vec<u8> = (0..65536u32).map(|i| (i * 7) as u8).collect();
     down.extend_from_slice(&[0x82, 0x7f, 0, 0, 0, 0, 0, 1, 0, 0]);
     down.extend_from_slice(&big);
-    ws.feed(Dir::Up, rec.now(), &up).expect("parsing goes on");
-    ws.feed(Dir::Down, rec.now(), &down)
-        .expect("parsing goes on");
+    ws.feed(Dir::Up, rec.now(), &up);
+    ws.feed(Dir::Down, rec.now(), &down);
     ws.end(rec.now(), EndReason::Complete, 0);
 
     let all = calls.all();
@@ -401,14 +399,12 @@ fn close_code_reaches_the_end_tail() {
         Dir::Up,
         rec.now(),
         &frame(true, false, 0x8, &up_close, Some(rng.key())),
-    )
-    .expect("parsing goes on");
+    );
     ws.feed(
         Dir::Down,
         rec.now(),
         &frame(true, false, 0x8, &1001u16.to_be_bytes(), None),
-    )
-    .expect("parsing goes on");
+    );
     ws.end(rec.now(), EndReason::Complete, 7);
 
     let all = calls.all();

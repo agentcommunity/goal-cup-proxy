@@ -14,6 +14,8 @@ resume = ["--continue"]
 no_prompts_args = ["--auto"]
 home = { XDG_CONFIG_HOME = "{home}/.config", XDG_DATA_HOME = "{home}/.local/share", XDG_STATE_HOME = "{home}/.local/state", XDG_CACHE_HOME = "{home}/.cache" }
 env = { OPENCODE_DISABLE_AUTOUPDATE = "1" }
+# RULES bans the first two; the CONFIG three move config out of the isolated home, where no hint reads it.
+unset = ["OPENCODE_PURE", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"]
 # OpenCode 2 still reads a 1.x `provider` block and `.opencode/` (opencode.ai/v2/docs/migrate-v1 and /config),
 # and 1.x has no `providers` key, so both versions read both shapes.
 host_hints = [

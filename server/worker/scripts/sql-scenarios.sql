@@ -16,6 +16,7 @@ DECLARE
   r   jsonb;
   r0  jsonb;
   k   text;
+  nid bigint;
 BEGIN
   INSERT INTO goal_cup_tracer.consents (member_id, terms_version) VALUES (u::uuid, goal_cup_tracer.current_terms_version());
   -- One practice run per scenario: run and entry n, credential n. Run 56 ended 3 days ago.
@@ -161,4 +162,40 @@ BEGIN
      AND NOT has_function_privilege('authenticated', 'public.goal_cup_upload_purge_device_requests(text)', 'EXECUTE')
      AND NOT has_function_privilege('public', 'public.goal_cup_upload_purge_device_requests(text)', 'EXECUTE'),
     'scenario 7: anon, authenticated or PUBLIC can purge';
+
+  -- 8. The deployment header (website migration goal_cup_deployment_header). A secret key acts as
+  --    service_role on both Workers, so the staging Worker names itself in the x-goalcup-deployment
+  --    header. With it the caller is staging: the test approval works, the purge takes staging rows,
+  --    and staging mail goes to the test inbox. Without it the caller is production.
+  PERFORM set_config('request.jwt.claims', '{"role": "service_role"}', true);
+  INSERT INTO goal_cup_tracer.device_requests (device_hash, user_hash, purpose, mode, connector_id, tracer_version,
+                                               created_at, expires_at, staging)
+  VALUES (repeat('a', 64), encode(sha256(convert_to('BCDFGHJK', 'UTF8')), 'hex'), 'run', 'practice', 'c', '1',
+          t0, t0 + interval '15 minutes', true);
+  INSERT INTO goal_cup_tracer.notices (run_id, member_id, kind, dedupe_key, created_at)
+  VALUES ('r0000000000000017', '22222222-2222-2222-2222-222222222222'::uuid, 'started', 'scenario 8', t0)
+  RETURNING id INTO nid;
+  ASSERT NOT goal_cup_tracer.caller_is_staging(), 'scenario 8: service_role without the header is staging';
+  ASSERT public.goal_cup_upload_approve_device('BCDF-GHJK', '00000000-0000-4000-8000-0000000c0de1', true, t0::text) = 'forbidden',
+    'scenario 8: production approved a test request';
+  PERFORM set_config('request.headers', '{"x-goalcup-deployment": "production"}', true);
+  ASSERT NOT goal_cup_tracer.caller_is_staging(), 'scenario 8: another header value is staging';
+  PERFORM set_config('request.headers', '{"x-goalcup-deployment": "staging"}', true);
+  ASSERT goal_cup_tracer.caller_is_staging(), 'scenario 8: the staging header is not staging';
+  ASSERT public.goal_cup_upload_approve_device('BCDF-GHJK', '00000000-0000-4000-8000-0000000c0de1', true, t0::text) = 'ok',
+    'scenario 8: the staging test approval';
+  n := public.goal_cup_upload_purge_device_requests(t0::text);
+  ASSERT n = 1 AND NOT EXISTS (SELECT 1 FROM goal_cup_tracer.device_requests WHERE device_hash = repeat('f', 64)),
+    'scenario 8: staging purged ' || n || ', not its one old row';
+  PERFORM public.goal_cup_upload_claim_notices(10, t0::text);
+  ASSERT (SELECT recipient_email FROM public.email_queue WHERE metadata ->> 'goal_cup_notice_id' = nid::text) = 'delivered@resend.dev',
+    'scenario 8: a staging notice went to a real address';
+  ASSERT (SELECT sent_at IS NULL FROM goal_cup_tracer.notices WHERE run_id = 'r0000000000000001'),
+    'scenario 8: staging claimed a production notice';
+  ASSERT has_function_privilege('service_role', 'public.goal_cup_upload_approve_device(text, text, boolean, text)', 'EXECUTE')
+     AND NOT has_function_privilege('anon', 'public.goal_cup_upload_approve_device(text, text, boolean, text)', 'EXECUTE')
+     AND NOT has_function_privilege('authenticated', 'public.goal_cup_upload_approve_device(text, text, boolean, text)', 'EXECUTE'),
+    'scenario 8: the test approval grants';
+  PERFORM set_config('request.headers', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
 END $$;
