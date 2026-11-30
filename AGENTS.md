@@ -9,11 +9,13 @@ For every agent working in this repository. Find your task in the first table an
 | Add or update a harness (connector, facts sheet, pad file) | [skills/adding-a-capture-harness/SKILL.md](skills/adding-a-capture-harness/SKILL.md), nothing else |
 | Change core (`crates/goalcup`, `crates/goalcup-format`, `crates/goalcup-verify`) | [ARCHITECTURE](docs/ARCHITECTURE.md), then the module |
 | Change the record format | [RECORD-FORMAT](docs/RECORD-FORMAT.md) |
-| Change the server | [server/worker/README.md](server/worker/README.md) |
+| Change the server | [server/worker/README.md](server/worker/README.md#run-it-locally), [UPLOAD-API](docs/UPLOAD-API.md); `server/worker/sql/` changes in the website repo first |
+| Change the test pad | [scripts/README.md](scripts/README.md#the-test-pad-scriptspad) |
+| Read a run's record | [RECORD-FORMAT](docs/RECORD-FORMAT.md), `goalcup-verify check` |
 | Release | [packaging/README.md](packaging/README.md), [OPERATING](docs/OPERATING.md#releasing) |
 | Write or change a doc | [Writing docs](#writing-docs) |
 
-Every task: the rest of this file and [VISION.md](VISION.md).
+Every task but adding a harness: the rest of this file and [VISION.md](VISION.md). The skill links the rules it needs.
 
 This repository holds Goal Cup Proxy (`goalcup`), the recorder for Goal Cup runs. One process on the
 participant's machine records every model request a coding agent's harness makes, through a loopback
@@ -47,16 +49,13 @@ The dependency rule: the recorder never links the verifier, and the verifier nev
 recorder. They share only `goalcup-format`. No test guards this; the manifests are the only
 check.
 
-Core code is `crates/goalcup` and `crates/goalcup-format`. The usage reader in
-`crates/goalcup-verify` reads harness session formats after the run, chosen by connector id.
+Core code, where no harness is named, is `crates/goalcup` and `crates/goalcup-format` (`rule_code`
+scans both). The usage reader in `crates/goalcup-verify` names the session formats it reads and picks
+one after the run by connector id.
 
 ## The gate
 
-One script, two tiers: `sh scripts/gate.sh fast` before every merge (format, clippy, every test, the
-Worker and script tests) and `sh scripts/gate.sh full` at phase exits and before a release (also the
-ignored end-to-end tests and the release build). CI runs `fast` on every pull request to main and
-every push to main. Run it as a normal user, not root. What each tier runs and
-what it needs: [README](README.md#the-gate).
+`sh scripts/gate.sh fast` before every merge, `full` before a release: [README](README.md#the-gate).
 
 ## Hard rules
 
@@ -96,7 +95,7 @@ prefix that asserts the same promise. Where they are:
 
 1. `sh scripts/gate.sh fast` passes. `full` too before a release.
 2. One reviewer reads each PR once.
-3. `README.md`, the participant guide or `TODO.md` is updated if behaviour changed. A connector PR
+3. `README.md` or the participant guide is updated if behaviour changed (a maintainer updates `TODO.md`). A connector PR
    adds its row to [the harness table](docs/harnesses/README.md#the-harnesses).
 
 ## Writing docs

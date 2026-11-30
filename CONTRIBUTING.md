@@ -1,7 +1,6 @@
 # Contributing
 
-How do I send a change to Goal Cup, and what will a maintainer ask for? For outside contributors
-and their agents.
+For an outside contributor's agent sending a change.
 
 Harness connectors are data contributions. Bug fixes, docs and tests are welcome too. Open an issue
 first for anything large. Read [AGENTS.md](AGENTS.md) once: its rules bind people and agents alike.
@@ -30,7 +29,7 @@ you did, say so privately ([SECURITY.md](SECURITY.md)) and rotate it.
 ## License and who answers for a PR
 
 Contributions are accepted under the [Apache License 2.0](LICENSE) (section 5). No DCO sign-off is
-required (D47). Coding agents are welcome, but a human opens the PR, states in it that they read
+required. Coding agents are welcome, but a human opens the PR, states in it that they read
 the whole diff, and answers review questions. A `Co-Authored-By:` trailer says what an agent wrote.
 
 ## The gate
@@ -45,8 +44,8 @@ sh scripts/gate.sh full   # before a release
 ```
 
 A local run is not required. If you ran one, paste its last line (`gate <tier>: PASS in <N>s` or
-`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is the
-[skill](skills/adding-a-capture-harness/SKILL.md)'s offline check; a facts-only PR's is
+`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is
+[step 3 of the skill](skills/adding-a-capture-harness/SKILL.md#the-recipe); a facts-only PR's is
 `python3 scripts/check-links.py`. If the gate, yours or CI's, fails in a test your change did not
 touch, name that test in the PR: a maintainer fixes core.
 
@@ -54,7 +53,7 @@ touch, name that test in the PR: a maintainer fixes core.
 
 - A change reaches `main` only through a pull request. No force pushes, no branch deletion.
 - One required status check: `check` ([what CI runs](README.md#the-gate)). On a first-time fork PR it
-  may show pending until a maintainer approves the workflow run (GitHub's default).
+  stays pending until a maintainer approves the workflow run.
 - Checks are strict: update your branch by merging upstream `main` into it, and push.
 - One approving review. Paths in [`.github/CODEOWNERS`](.github/CODEOWNERS) (connectors, masking,
   the record format, the pad and its skill, packaging, the server, `.github/`, `SECURITY.md`,

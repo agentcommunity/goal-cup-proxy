@@ -24,7 +24,7 @@ is the participant's project folder.
 | `program` | string | | The executable, found on the participant's `PATH` |
 | `old_ids` | string list | `[]` | Built-in ids this connector had before. `--harness`, `goalcup continue` and the usage reader take a run that names one as this connector |
 | `checked` | string | none | The build these values were checked on, as `version` parsing reads it (`2.2.2`, no `v`). Named in the line printed when the version cannot be read on a connector with `[[versions]]` rows (no row may match it) |
-| `versions` | list of rows | `[]` | Per-version overrides. A row has `match` (a version spec: `1.x`, `0.22.6`, `>=1.2,<2`), an optional `say` (printed at start, continue and setup, and recorded as a `note` event, `what = "version_note"`), and any of `args`, `resume`, `env`, `unset`, `host_hints`, `secret_files`, `no_prompts`, `no_prompts_args`, `update_off`, `native`, `first_screen`, `before`, `after`. The first row whose `match` holds wins; a list or string replaces the base value, `env` merges key by key, `unset` only adds, `first_screen = ""` clears it. Any other key fails the load, among them `id`, `name`, `program`, `old_ids`, `checked`, `home`, `ca_env`, `ca_settings`, `refuse_if_set`, `mask`, `hint_env`, `end_note`, `skills_dir` and `usage`. The merged connector passes the same checks as the base. An unread version gets the base. Never refuses a run |
+| `versions` | list of rows | `[]` | Per-version overrides: [Harness versions](#harness-versions) |
 | `args` | string list | `[]` | Arguments for `goalcup start`. Template `{workspace}` only: an argument with it is `{workspace}` or a path under it, alone or glued to a flag, as `--dir={workspace}/x` (the part before the template holds no `/`) |
 | `resume` | string list | `[]` | Appended to `args` for `goalcup continue`. Template `{workspace}` only, as in `args` |
 | `home` | map, variable to template | empty | Variables pointed into the isolated home; each value starts with `{home}`. The folders are created with mode 0700. Where it sets `HOME`, goalcup also writes `$HOME/.profile`, putting the handed `PATH` back after a login shell resets it: replaced only when goalcup wrote it, else kept with a log line |
@@ -78,8 +78,9 @@ row of an earlier build still reads. `usage` never varies by harness version: a 
 changes its thread headers gets a second `thread` entry.
 
 A harness that writes a session format already read, or names its threads in request headers,
-needs data only. A new session format or a wire API path `goalcup-verify` does not read is a core PR
-first: see "When data is not enough" in [the skill](../skills/adding-a-capture-harness/SKILL.md). The verifier
+needs data only. A connector whose session format no reader reads ships without `[usage]` (wire only).
+A new reader or a wire API path `goalcup-verify` does not read is a core PR: see "When data is not
+enough" in [the skill](../skills/adding-a-capture-harness/SKILL.md). The verifier
 reads `[usage]` from the built-in connector of that id, so a `--connector` file's table counts only
 in a build that includes the file.
 
@@ -102,6 +103,12 @@ a start.
   [RECORD-FORMAT](RECORD-FORMAT.md)).
 - Rules per version: `[[versions]]` rows over the base keys (table above). The first row whose
   `match` holds wins, so order rows most specific first. An unread version gets the base.
+- A row has `match` (a version spec: `1.x`, `0.22.6`, `>=1.2,<2`), an optional `say` (printed at
+  start, continue and setup, and recorded as a `note` event, `what = "version_note"`), and any of
+  `args`, `resume`, `env`, `unset`, `host_hints`, `secret_files`, `no_prompts`, `no_prompts_args`,
+  `update_off`, `native`, `first_screen`, `before`, `after`. A list or string replaces the base
+  value, `env` merges key by key, `unset` only adds, `first_screen = ""` clears it. Any other key
+  fails the load. The merged connector passes the same checks as the base.
 - Each row needs one line in
   [`crates/goalcup/tests/fixtures/version-lines.tsv`](../crates/goalcup/tests/fixtures/version-lines.tsv):
   the connector id, a real build's `--version` first line that picks the row (the first row whose
