@@ -22,7 +22,7 @@
 //! `CONNECT`, so it records no `DATA` and gets GAP `h2_unsupported` counting it, as a tunnel side.
 //!
 //! `DATA` or a header block for a stream already ended (frames in flight after `RST_STREAM`) is
-//! recorded in no stream: it counts as held, and the close names it in the `conn` GAP.
+//! recorded in no stream and is no loss: the receiver discards it too (RFC 9113 section 5.1).
 //!
 //! Not followed, never silent: an extended `CONNECT` stream (RFC 8441) records no `DATA` and each
 //! side gets GAP `h2_unsupported`; a `grpc-encoding` or `connect-content-encoding` other than
@@ -122,8 +122,6 @@ pub struct H2 {
     /// The waiting bytes passed a head's worth, or the connection closed: a `HEADERS` read now
     /// opens its stream, answering no request, instead of waiting.
     orphan: bool,
-    /// When the first frame for an ended stream came (its bytes are held).
-    late: Option<Mono>,
     /// The server allows extended `CONNECT`; a server `SETTINGS` entry read in part.
     connect: bool,
     setting: Vec<u8>,
@@ -247,7 +245,6 @@ impl H2 {
             wait: Vec::new(),
             wait_at: Mono::default(),
             orphan: false,
-            late: None,
             connect: false,
             setting: Vec::new(),
         }
@@ -260,7 +257,7 @@ impl H2 {
             [hdr, s.block.as_ref().map(|b| b.at)]
         });
         let wait = (!self.wait.is_empty()).then_some(self.wait_at);
-        let since = at.chain([wait, self.late]).flatten().fold(t, Mono::min);
+        let since = at.chain([wait]).flatten().fold(t, Mono::min);
         (self.seen.saturating_sub(self.kept), since)
     }
 
@@ -529,17 +526,14 @@ impl H2 {
                 }
             }
             Some(Half::Raw(_, n, ..)) => *n += piece.len() as u64,
-            // Recorded in no stream: held, so the close's `conn` GAP counts it.
-            _ => {
-                self.late.get_or_insert(t);
-                return;
-            }
+            // An ended stream's frames in flight: recorded in no stream, kept (RFC 9113 section 5.1).
+            _ => {}
         }
         self.kept += piece.len() as u64;
     }
 
     /// A whole header block: opens that side of its stream, or is its trailers.
-    /// The block's raw bytes count as kept unless it is for an ended stream.
+    /// The block's raw bytes count as kept.
     fn headers(&mut self, dir: Dir, t: Mono, b: Block) -> Result<(), Fault> {
         let (mut fields, mut read, mut stored, mut over) = (Vec::new(), Vec::new(), 0, 0);
         let mut kept_past = 0;
@@ -576,8 +570,8 @@ impl H2 {
             self.streams.entry(b.id).or_insert_with(Stream::new).halves[0] = Half::Waiting;
         }
         let Some(s) = self.streams.get_mut(&b.id) else {
-            // Frames in flight after the stream ended: recorded in no stream.
-            self.late.get_or_insert(b.at);
+            // Frames in flight after the stream ended: recorded in no stream, kept.
+            self.kept += b.raw;
             return Ok(());
         };
         match &mut s.halves[d] {
@@ -589,9 +583,10 @@ impl H2 {
             Half::Waiting => self.response(t, b.id, fields, &read, &head),
             // Trailers on an extended `CONNECT` side: counted in its `h2_unsupported` GAP.
             Half::Raw(_, n, ..) => *n += b.raw,
-            // A header block after that side ended: recorded in no stream, as a late frame.
+            // A header block after that side ended: recorded in no stream, kept (RFC 9113
+            // section 5.1). It returns here, so an ended side is never finished twice.
             Half::Done => {
-                self.late.get_or_insert(b.at);
+                self.kept += b.raw;
                 return Ok(());
             }
         }

@@ -447,9 +447,9 @@ fn a_client_goaway_leaves_its_streams_open() {
     assert_eq!(end_of(&calls, resp).0, EndReason::Complete);
 }
 
-/// DATA in flight after `RST_STREAM` is recorded in no stream: the close names its bytes.
+/// DATA in flight after `RST_STREAM` is discarded, as the receiver does: no stream, no GAP.
 #[test]
-fn data_after_a_reset_is_named_at_the_close() {
+fn data_after_a_reset_is_dropped_with_no_gap() {
     let steps = [
         up(&[req(1, "POST", "/v1/m"), body(1, true, b"{}")]),
         down(&[ok(1, ""), body(1, false, b"aaa")]),
@@ -460,7 +460,7 @@ fn data_after_a_reset_is_named_at_the_close() {
     assert_eq!(stop, None);
     let [(resp, ..)] = opens(&calls, StreamKind::HttpResp).try_into().unwrap();
     assert_eq!(data_of(&calls, resp), b"aaa");
-    assert_eq!(late.expect("the close names the late bytes").held, 8);
+    assert_eq!(late, None);
 }
 
 /// A response parsed before its request (the up leg's flush was late) still names it.

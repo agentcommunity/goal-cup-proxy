@@ -61,7 +61,7 @@ const FRAMING: [&str; 9] = [
 /// Why parsing stopped for the connection.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Fault {
-    /// Framing this parser cannot follow, or the WebSocket parser stopped (it wrote its GAPs).
+    /// Framing this parser cannot follow.
     Framing,
     /// The `upgrade_copy` guard.
     Copy,
@@ -193,33 +193,22 @@ impl Http1 {
         }
     }
 
-    /// Feeds the WebSocket parser. On its stop it wrote its GAPs, and only the bytes it took before
-    /// the frame that stopped it count as kept.
-    fn ws_feed(&mut self, dir: Dir, t: Mono, bytes: &[u8]) -> Result<(), Fault> {
-        let Some(ws) = &mut self.ws else {
-            return Ok(());
-        };
-        let fed = ws.feed(dir, t, bytes);
-        let took = match fed {
-            Ok(()) => bytes.len(),
-            // The bad frame's header bytes from earlier chunks were counted kept then.
-            Err(ws::Stopped(n, back)) => {
-                self.kept = self.kept.saturating_sub(back as u64);
-                n
-            }
-        };
-        self.kept += took as u64;
+    /// Feeds the WebSocket parser, which takes every byte: a broken frame is its stream's GAP.
+    fn ws_feed(&mut self, dir: Dir, t: Mono, bytes: &[u8]) {
+        let Some(ws) = &mut self.ws else { return };
+        ws.feed(dir, t, bytes);
+        self.kept += bytes.len() as u64;
         if dir == Dir::Up && self.unsent {
-            self.ws_unsent += took as u64;
+            self.ws_unsent += bytes.len() as u64;
         }
-        fed.map_err(|_| Fault::Framing)
     }
 
     fn take(&mut self, dir: Dir, t: Mono, mut bytes: &[u8]) -> Result<(), Fault> {
         let unsent = self.unsent && dir == Dir::Up;
         while !bytes.is_empty() {
             if self.ws.is_some() {
-                return self.ws_feed(dir, t, bytes);
+                self.ws_feed(dir, t, bytes);
+                return Ok(());
             }
             if dir == Dir::Up
                 && let Some((_, copy)) = &mut self.copy
@@ -369,7 +358,8 @@ impl Http1 {
                 .map_err(|_| Fault::Framing)?;
             self.ws = Some(WsConn::open(&self.rec, self.conn, asked.sid, deflate));
             let copy = self.copy.take().map(|c| c.1).unwrap_or_default();
-            return self.ws_feed(Dir::Up, t, &copy);
+            self.ws_feed(Dir::Up, t, &copy);
+            return Ok(());
         }
         // A response to no request: later server bytes answer none either until a request waits.
         let asked = self.queue.pop_front();
