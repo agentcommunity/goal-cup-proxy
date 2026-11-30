@@ -79,6 +79,7 @@ loader refuses a model address and a variable the code owns
 
 - no setting in `no_prompts` or `update_off` names an endpoint;
 - `env` holds no key, token or user path, and no variable that names a command, hook or host;
+- no CA variable of the harness appears in `env`; it goes in `ca_env`;
 - `secret_files` covers the harness's key files, and no `native` row copies a file that holds
   keys, tokens or a search index;
 - every host added to `connectors/model-hosts.toml` has a vendor doc link, and is a model host,
