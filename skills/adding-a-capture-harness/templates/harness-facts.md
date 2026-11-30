@@ -26,6 +26,8 @@ How to install a given version; where the binary lands; how to print the version
 | Logs / cache | | | |
 | Env vars that move these | | | |
 Write "unknown" rather than guess; "same as macOS" is fine when true.
+Does a saved workspace or `cwd` setting beat the folder the harness starts in? Its file and keys
+become the connector's `refuse_if_set` rows.
 
 ## 4. Session format and identity
 File type (JSONL / SQLite / other), one file per session or shared, how a session id is formed, and
@@ -53,9 +55,13 @@ reach one fixed service: its host, and whether `connectors/model-hosts.toml` lis
 working proxy path the run records no model traffic. Telemetry and update hosts, and the switch that
 turns the update check off ("none" is a fact too); SSE / WebSocket? Any base-URL override variables (Goal
 Cup never sets them).
+Which environment variables switch session files or capture off, or move config out of the home? Each
+becomes an `unset` row.
 
 ## 7. Process model
 Subprocesses, tools, subagents; what happens on SIGTERM / Ctrl-C; exit codes.
+Does a sandbox or container mode run the CLI again, without the proxy? Which variable turns it off
+(set it off in the connector's `env`)?
 
 ## 8. Things Goal Cup cannot isolate
 Machine-wide or managed settings, server-side state, anything outside a per-run HOME.
