@@ -566,13 +566,15 @@ fn check(c: &Connector, file: &str) -> Result<(), ConnectorError> {
         }
         let pattern = crate::native::pattern::parse(&row.pattern)
             .map_err(|e| invalid(format!("native[{i}].pattern"), e.0))?;
-        // Point 4: no row reads a key file; a `*` in a key file stands for one name.
+        // Point 4: no row reads a key file; a `*` in a key file stands for any name.
         let reads = |file: &String| {
-            let file = file.replace('*', "x");
             let rest = file
                 .strip_prefix(&row.root)
                 .and_then(|r| r.strip_prefix('/'));
-            rest.is_some_and(|rest| pattern.matches(std::path::Path::new(rest)))
+            rest.is_some_and(|rest| {
+                let (dir, name) = rest.rsplit_once('/').unwrap_or(("", rest));
+                pattern.may_take(std::path::Path::new(dir), name)
+            })
         };
         if c.secret_files.iter().any(reads) {
             return Err(invalid(

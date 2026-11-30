@@ -69,6 +69,26 @@ fn a_program_name_picks_its_connector() {
     assert_eq!(id("homemade-agent"), "homemade-cli");
 }
 
+/// Point 7: every name a connector answers to (its id, its id less `-cli`, its `program`, and
+/// each old id with and without `-cli`) picks that connector. A new connector file can never make
+/// another harness's short name ambiguous or take it over, and setup finds each program once.
+#[test]
+fn every_name_of_a_connector_picks_it() {
+    for id in file_ids() {
+        let c = connector::load(&id, None).unwrap();
+        let mut names = vec![c.program.clone()];
+        for name in std::iter::once(&c.id).chain(&c.old_ids) {
+            names.push(name.clone());
+            names.extend(name.strip_suffix("-cli").map(str::to_owned));
+        }
+        for name in names {
+            let got = connector::load(&name, None).map(|c| c.id);
+            let got = got.map_err(|e| e.to_string());
+            assert_eq!(got, Ok(id.clone()), "`{name}` is a name of {id}");
+        }
+    }
+}
+
 #[test]
 fn an_unknown_id_lists_every_valid_id() {
     let e = connector::load("nonesuch", None).unwrap_err().to_string();
@@ -97,15 +117,17 @@ fn resolve(template: &str) -> String {
 }
 
 /// True when some native row of `c` would read `file`: its resolved root plus `/` prefixes the
-/// resolved file and its pattern matches the rest.
+/// resolved file and its pattern may take the rest (a `*` in the file's name stands for any
+/// name).
 fn takes(c: &connector::Connector, file: &str) -> bool {
     let file = resolve(file);
     c.native.iter().any(|row| {
         file.strip_prefix(&format!("{}/", resolve(&row.root)))
             .is_some_and(|rest| {
+                let (dir, name) = rest.rsplit_once('/').unwrap_or(("", rest));
                 pattern::parse(&row.pattern)
                     .unwrap()
-                    .matches(Path::new(rest))
+                    .may_take(Path::new(dir), name)
             })
     })
 }
@@ -116,7 +138,7 @@ fn no_native_row_reads_a_key_file() {
         let c = connector::load(&id, None).unwrap();
         for secret in &c.secret_files {
             assert!(
-                !takes(&c, &secret.replace('*', "x")),
+                !takes(&c, secret),
                 "{id}: a native row would read key file {secret}"
             );
         }
@@ -251,6 +273,26 @@ fn a_version_row_whose_native_row_reads_a_key_file_is_refused() {
                 [[versions]]\nmatch = \"1.x\"\n\
                 native = [{ name = \"a\", root = \"{home}\", pattern = \"*.json\" }]";
     assert_eq!(refused_at(body, "auth.json"), "versions[0].native[0]");
+}
+
+/// Point 4: a native row that names one file a key-file glob covers is refused: a `*` in a key
+/// file stands for any name, the empty one included.
+#[test]
+fn a_native_row_naming_a_file_a_key_glob_covers_is_refused() {
+    for (body, value) in [
+        (
+            "secret_files = [\"{home}/keys/*.json\"]\n\
+             native = [{ name = \"a\", root = \"{home}/keys\", pattern = \"token.json\" }]",
+            "token.json",
+        ),
+        (
+            "secret_files = [\"{home}/auth*.json\"]\n\
+             native = [{ name = \"a\", root = \"{home}\", pattern = \"auth.json\" }]",
+            "auth.json",
+        ),
+    ] {
+        assert_eq!(refused_at(body, value), "native[0]", "{body}");
+    }
 }
 
 /// goalcup fills only `{home}` and `{workspace}`: any other template, in any value it fills, is
