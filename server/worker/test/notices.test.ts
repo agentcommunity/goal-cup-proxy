@@ -10,7 +10,6 @@ import type { Ctx } from "../src/context.ts";
 import type { TickRun } from "../src/db.ts";
 import { ACTIVITY_PAGES, GITHUB_GRACE, GITHUB_SETTLE } from "../src/github.ts";
 import { COMMITS_PER_TICK, inTurn, queueNotices, recordFinalCommits, runTick } from "../src/notices.ts";
-import { credentialFor } from "./helpers/client.ts";
 import { T0, WINDOW, type Rig, lifecycle } from "./helpers/rig.ts";
 
 const REPO = "https://github.com/someone/goal-cup-entry"; // what openBody sends
