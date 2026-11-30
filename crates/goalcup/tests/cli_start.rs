@@ -533,6 +533,38 @@ fn a_proxy_network_is_refused_before_anything_starts() {
     assert!(!inside.contains("proxy networks"), "{inside}");
 }
 
+/// G141: on a network that inspects TLS, `goalcup start` stops at once with one plain line,
+/// before any server call and before anything is created.
+#[test]
+fn an_inspected_network_is_refused_before_any_server_call() {
+    use common::upstream::{Script, Upstream};
+    let fix = Fix::new("{home}/skills", "");
+    let worker = FakeWorker::start();
+    let host = "api.anthropic.com";
+    let inspector = Upstream::start(Script::ok(b"").with_tls(&[host], &[common::pki::HTTP11]));
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_goalcup"));
+    cmd.args(["start", "--practice", "--connector"])
+        .arg(&fix.connector)
+        .current_dir(&fix.project)
+        .env("GOALCUP_SERVER", worker.url())
+        .env("GOALCUP_HOME", fix.gc())
+        .env("HOME", fix.t.home())
+        .env(
+            "GOALCUP_TEST_UPSTREAM",
+            format!("{host}={}", inspector.addr()),
+        );
+    for var in common::home::OFF_RUN {
+        cmd.env_remove(var);
+    }
+    let out = cmd.output().unwrap();
+    let all =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(all.contains("inspects encrypted traffic"), "{all}");
+    assert_eq!(worker.calls(), 0, "{all}");
+    assert!(!fix.gc().exists(), "{all}");
+}
+
 /// G34: setup's yes adds the connector's no_prompts_args, for the harness it was given for only;
 /// without that yes the start screen says approvals stay on.
 #[test]

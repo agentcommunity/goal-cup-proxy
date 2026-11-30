@@ -10,9 +10,15 @@
 //! on every builder (PRD-17 T8).
 
 use crate::proxy::ca::{CaError, RunCa, os_roots, ring_provider};
-use rustls::pki_types::CertificateDer;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{WebPkiServerVerifier, verify_server_name};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
 use rustls::server::ResolvesServerCert;
-use rustls::{AlertDescription, ClientConfig, Error, PeerMisbehaved, RootCertStore, ServerConfig};
+use rustls::{
+    AlertDescription, CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct,
+    Error, PeerMisbehaved, RootCertStore, ServerConfig, SignatureScheme,
+};
 use std::fmt;
 use std::io;
 use std::sync::Arc;
@@ -73,11 +79,7 @@ impl Tls {
     /// Upstream roots are `webpki-roots`, the OS store and `extra_roots` (a test hook's, or
     /// none). Leaves come from `ca`.
     pub fn new(ca: &RunCa, extra_roots: Vec<CertificateDer<'static>>) -> Tls {
-        let mut roots = RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        roots.add_parsable_certificates(os_roots());
-        roots.add_parsable_certificates(extra_roots);
-        let roots = Arc::new(roots);
+        let roots = upstream_roots(extra_roots);
         let client = |alpn: &[&[u8]]| {
             let mut config = ClientConfig::builder_with_provider(ring_provider())
                 .with_safe_default_protocol_versions()
@@ -129,6 +131,91 @@ impl Tls {
     ) -> Result<Arc<ServerConfig>, CaError> {
         let resolver = self.ca.resolver_for(connect_host)?;
         Ok(server_config(resolver, offered(chosen_alpn)))
+    }
+}
+
+/// The upstream roots: `webpki-roots`, the OS store and `extra` (a test hook's, or none).
+fn upstream_roots(extra: Vec<CertificateDer<'static>>) -> Arc<RootCertStore> {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    roots.add_parsable_certificates(os_roots());
+    roots.add_parsable_certificates(extra);
+    Arc::new(roots)
+}
+
+/// One blocking handshake on `sock` with the upstream roots: whether it failed on a certificate
+/// for `name` they do not trust (an unknown issuer or a bad signature), as a TLS-inspecting
+/// tool's is. A certificate for another name, a captive portal's own, is not that.
+pub fn untrusted(
+    sock: &mut std::net::TcpStream,
+    name: ServerName<'static>,
+    extra_roots: Vec<CertificateDer<'static>>,
+) -> bool {
+    let roots = upstream_roots(extra_roots);
+    let Ok(verifier) = WebPkiServerVerifier::builder_with_provider(roots, ring_provider()).build()
+    else {
+        return false;
+    };
+    let config = ClientConfig::builder_with_provider(ring_provider())
+        .with_safe_default_protocol_versions()
+        .expect("the ring provider supports the default TLS versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(NameFirst(verifier)))
+        .with_no_client_auth();
+    let Ok(mut conn) = ClientConnection::new(Arc::new(config), name) else {
+        return false;
+    };
+    while conn.is_handshaking() {
+        if let Err(e) = conn.complete_io(sock) {
+            return matches!(
+                rustls_error(&e),
+                Some(Error::InvalidCertificate(
+                    CertificateError::UnknownIssuer | CertificateError::BadSignature
+                ))
+            );
+        }
+    }
+    false
+}
+
+/// The upstream verifier with the name checked first, so a certificate for another name fails on
+/// its name, never on its issuer. It never passes what the upstream verifier refuses.
+#[derive(Debug)]
+struct NameFirst(Arc<WebPkiServerVerifier>);
+
+impl ServerCertVerifier for NameFirst {
+    fn verify_server_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        chain: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
+        verify_server_name(&ParsedCertificate::try_from(leaf)?, name)?;
+        self.0.verify_server_cert(leaf, chain, name, ocsp, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        self.0.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        self.0.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.supported_verify_schemes()
     }
 }
 
