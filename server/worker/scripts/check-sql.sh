@@ -345,7 +345,7 @@ want poll expired 7
   { echo "check-sql: parallel poll: not one credential row" >&2; exit 1; }
 echo "check-sql: scenarios passed"
 # The organizer fetch (scripts/fetch-run.sh) reads each entry's heartbeats through their (run_id,
-# received_at) index: at the event the table holds about 4M rows, and a scan reads all of them per entry.
+# received_at) index: a scan reads the whole table per entry (772 ms at 800k rows, 41 ms by the index).
 fetch=$(sed -n '/^BEGIN READ ONLY;$/,/^ROLLBACK;$/p' "$here/../../scripts/fetch-run.sh" | sed '1d;$d')
 [ -n "$fetch" ] || { echo "check-sql: cannot find the fetch query in scripts/fetch-run.sh" >&2; exit 1; }
 plan=$(printf 'SET enable_seqscan = off;\nEXPLAIN %s\n' "$fetch" | pg -tA -v id=r0000000000000051 -v staging=false)
