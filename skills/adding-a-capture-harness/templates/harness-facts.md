@@ -15,7 +15,8 @@ argument is best), how the participant types the prompt, how to quit, and the fl
 the most recent session. A harness with no chat mode in a terminal cannot be captured: say so here
 and set `Status: facts only`. One that answers once and waits fits: after the prompt the participant
 may type "keep going" (docs/RULES.md).
-→ `args`, `resume`
+First-run screens (sign-in, trust folder, telemetry) and the keys that answer them.
+→ `args`, `resume`, `first_screen`; pad file `pre_keys`
 
 ## 2. Install and record a version
 How to install a given version; where the binary lands; how to print the version.
@@ -28,7 +29,8 @@ How to install a given version; where the binary lands; how to print the version
 | Session / transcript store | | | |
 | Logs / cache | | | |
 | Env vars that move these | | | |
-Write "unknown" rather than guess; "same as macOS" is fine when true.
+Write "unknown" rather than guess; "same as macOS" is fine when true. A path that differs per OS
+becomes one connector row per OS path (the skill's rule below its key table).
 Does a saved workspace or `cwd` setting beat the folder the harness starts in? Its file and keys
 become the connector's `refuse_if_set` rows.
 → `home`, `native` roots, `refuse_if_set`
@@ -43,8 +45,8 @@ Subscription login vs API key; env var names; where credentials are stored per O
 from the key (fingerprints, owner files). Say how the key reaches the harness: a login or a key
 file in its config home, or an environment variable the participant exports; all three fit. Say yes
 or no: does the harness have a variable that moves its config and login (like `CODEX_HOME`)? Yes:
-the connector shares that config home. No: the connector's `home` map points `HOME` into the
-isolated home so the sign-in lasts.
+the connector shares that config home. No: say whether it honours `XDG_CONFIG_HOME` and
+`XDG_DATA_HOME` on every OS; the skill's key table gives the `home` map for each answer.
 → `home`, `secret_files`; pad file `key_route`, `login`, `key_file`, `key_line`, `key_env`
 
 ## 6. Network
@@ -68,8 +70,8 @@ becomes an `unset` row.
 
 ## 7. Process model
 Subprocesses, tools, subagents; what happens on SIGTERM / Ctrl-C; exit codes.
-Does a sandbox or container mode run the CLI again, without the proxy? Which variable turns it off
-(set it off in the connector's `env`)?
+Does a sandbox or container mode run the CLI again, without the proxy? Which variable or launch flag
+turns it off (a variable: the connector's `env`; a flag: `args`)?
 → `env`, `before`, `after`, `[usage]` (`thread`, `parent`, `thread_db`)
 
 ## 8. Things Goal Cup cannot isolate

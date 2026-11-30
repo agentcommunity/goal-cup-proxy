@@ -1,7 +1,7 @@
 # scripts/pad/harnesses/<connector id>.toml: what only the test pad needs for one harness.
 # For an agent writing a pad file. Test data, never connector data; goalcup never reads it. Name the file after the
 # connector id. This template shows every key the pad reads.
-# Start from claude-code-cli.toml, codex-cli.toml or hermes-cli.toml. Launch facts (proxy and CA variables,
+# Start from kilo-cli.toml (key in a variable) or qwen-cli.toml (key in a file). Launch facts (proxy and CA variables,
 # permission prompts, auto-update switches, session files) belong in connectors/<id>.toml.
 # The pad refuses a key it does not read; leave out a line you do not need.
 #
@@ -16,8 +16,7 @@ version = ""
 # Prints that version; it must print this file's version and no other.
 version_cmd = ""
 # Installs exactly that version as a non-root user, e.g. "npm i -g <package>@<version>"
-# (one line; single quotes around the value when it holds double quotes). The pad image (scripts/pad/image) is
-# Amazon Linux 2023 with Node 22 and npm, python3.11, git, curl, tar and xz, ~/.local/bin on PATH; no uv or pipx.
+# (one line; single quotes around the value when it holds double quotes). The pad image: scripts/pad/image.
 # The line runs with the network while the image is built, so it may fetch an installer with curl (goose-cli does).
 install = ""
 # A label: which pad key the harness takes (claude, openai, deepseek, gemini), or signin for a harness that only
@@ -44,7 +43,7 @@ not_verified = ""
 not_supported = ""
 # Core harnesses only (claude-code-cli, codex-cli, hermes-cli): the versions a release needs a passing full row for on
 # darwin-arm64, e.g. ["<v>"]. Leave out for any other harness.
-release_versions = []
+# release_versions = []
 # One plain line shown with the harness's row in the table; leave out if none.
 tier_note = ""
 # Host of the harness's model calls: the direct case's C1 needs it decrypted, the dodger case pins it; leave out to
