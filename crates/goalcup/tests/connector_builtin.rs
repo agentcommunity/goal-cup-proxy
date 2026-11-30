@@ -389,3 +389,29 @@ fn a_launch_variable_goalcup_sets_is_refused() {
         assert_eq!(refused_at(body, value), key, "{body}");
     }
 }
+
+/// A database that holds keys writes `-wal` and `-shm` files beside it with the same keys (point 4),
+/// so its `secret_files` entry ends in `*` and no native row can take them.
+#[test]
+fn every_key_database_entry_covers_its_side_files() {
+    for id in file_ids() {
+        for f in connector::load(&id, None).unwrap().secret_files {
+            assert!(
+                !f.ends_with(".db") && !f.ends_with(".sqlite"),
+                "{id}: end {f:?} in `*`"
+            );
+        }
+    }
+}
+
+/// Screens put the name inside a sentence ("Continuing <name>'s last session."), so it is a plain name.
+#[test]
+fn every_connector_name_reads_in_a_sentence() {
+    for id in file_ids() {
+        let name = connector::load(&id, None).unwrap().name;
+        assert!(
+            !name.contains('('),
+            "{id}: name {name:?} must read in \"<name>'s session\""
+        );
+    }
+}
