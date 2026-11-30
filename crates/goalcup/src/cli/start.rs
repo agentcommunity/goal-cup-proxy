@@ -78,6 +78,9 @@ pub fn run(a: &Args) -> ExitCode {
     if let Some(t) = crate::proxy::proxy_network(&ctx.vars) {
         return fail(&t);
     }
+    if let Some(t) = crate::proxy::inspected_network() {
+        return fail(&t);
+    }
     match prepare(a, &ctx, &mut std::io::stdout()) {
         Err(stop) => {
             say(&stop.text);

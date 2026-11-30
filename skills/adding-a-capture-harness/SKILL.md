@@ -80,7 +80,8 @@ Work from the checkout's root.
    The first loads your file (`--harness` takes a file as well as an id) with every
    [load check](../../docs/CONNECTOR-SCHEMA.md#load-checks) and writes its settings into a throwaway
    home, opening nothing (first-run screens show only in step 4). It prints `Ready.`, or names the
-   file and the key it refuses; it reads the file each time, so fix and rerun with no rebuild. The
+   file and the key it refuses; it reads the file each time, so fix and rerun with no rebuild. On a
+   proxy network or one that inspects TLS it then refuses; the `cargo test` line still checks your file. The
    others read the files at their checklist paths: the second refuses a key the pad does not read;
    the third (a debug build, a few minutes) checks step 1's id rules and the `version-lines.tsv` lines.
 4. **Commit, build again (step 2), `git rev-parse HEAD > pad-out/build/commit`, then run the
