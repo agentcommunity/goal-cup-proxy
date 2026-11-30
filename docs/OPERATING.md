@@ -20,7 +20,7 @@ pattern such as `~/.pad-keys/<key name>` names no key. This page names secrets o
 | Practice event | `goalcup-practice` (always open, 10-minute runs) | `goalcup-practice-staging` | any |
 | Test event | `test` | `test-staging` | any |
 | Database | the website's Supabase project, schema `goal_cup_tracer` | the same project | JSON state in the simulated bucket |
-| Supabase key / role | `goalcup_ingest_production` / `goal_cup_ingest_production` | `goalcup_ingest_staging` / `goal_cup_ingest_staging` | none |
+| Supabase key | `goalcup_ingest_production` (acts as `service_role`) | `goalcup_ingest_staging` (acts as `service_role`; every call sends `x-goalcup-deployment: staging`) | none |
 | Resend key | `goalcup-ingest-production` (send-only) | `goalcup-ingest-staging` (every mail goes to `delivered@resend.dev`) | none |
 | Test approval route | never | on (`STAGING=on` and the `TEST_APPROVAL_KEY` secret) | on (`.dev.vars`) |
 | Approval page | `https://agentcommunity.org/goalcup/approve` (the website) | the same | the test route |
