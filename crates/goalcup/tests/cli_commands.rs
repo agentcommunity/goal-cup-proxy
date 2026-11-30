@@ -75,11 +75,7 @@ fn help_lists_exactly_the_eight_commands() {
 
 /// Text names a command that a test of its own will not see cut: (file, command, reason). An
 /// entry that no longer excuses a hit fails as stale.
-const NAMED_ALLOWED: &[(&str, &str, &str)] = &[(
-    "server/worker/src/auth.ts",
-    "login",
-    "#408 cuts this 401 text",
-)];
+const NAMED_ALLOWED: &[(&str, &str, &str)] = &[];
 
 /// Every code span `` `goalcup <word> [up to three more words]` `` in a text file below `dir`.
 fn goalcup_spans(root: &Path, dir: &str, out: &mut Vec<(String, usize, String)>) {
