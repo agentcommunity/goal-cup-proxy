@@ -814,6 +814,38 @@ class StatedLoss(unittest.TestCase):
         self.assertEqual(self.run_row(code=2)["faults"], "FAIL")  # exit 2 with no stated loss behind it
 
 
+class LostCallInAGap(unittest.TestCase):
+    """C1 on a clean direct row: a gap the row does not expect is a loss, and a history orphan inside it proves the loss."""
+
+    @staticmethod
+    def row(gaps, history, orphans, code=1):
+        entry = {"entry": "e1", "counts": {"model_requests": 383, "gaps": gaps, "hosts": {"api.deepseek.com": 383}},
+                 "history": {"checked": 393, "missing_call": orphans},
+                 "checks": [{"id": "gap_has_end", "result": "pass"}, {"id": "history_complete", "result": history}]}
+        return evaluate({"meta.json": {"connector": "hermes-cli", "case": "direct", "entry": "e1", "commits_since_start": 1,
+                                       "model_host": "api.deepseek.com"},
+                         "verify/check-local.json": {"exit": code, "entries": [entry]}})
+
+    def test_a_gap_over_a_named_orphan_fails_c1(self):  # R20-1: the committed Hermes direct row of 5 Nov 05:11:16 passed
+        for gaps in ({"upstream_untrusted": 1}, {"memory_guard": 1}):
+            for history, orphans in (("named", 1), ("pass", 0)):
+                row = self.row(gaps, history, orphans)
+                self.assertEqual(row["checks"]["C1"], "FAIL", (gaps, history, row["why"]))
+        self.assertEqual(self.row({}, "pass", 0, code=0)["checks"]["C1"], "PASS")  # the same row with no gap
+
+
+class HarnessOnlyCalls(unittest.TestCase):
+    def test_harness_calls_with_no_wire_copy_reach_the_row_and_the_table(self):  # R20-5: shown, not judged yet
+        use = {"readable": True, "coverage": {"wire_calls": 95, "native_calls": 68, "native_only": 3, "unattributed": 0},
+               "tokens": {"merged": {"input": 9, "output": 9}}}
+        row = evaluate({"meta.json": {"connector": "claude-code-cli", "case": "direct", "entry": "e1", "commits_since_start": 1},
+                        "verify/usage/e1.json": use,
+                        "verify/check-local.json": {"exit": 0, "entries": [{"entry": "e1", "counts": {"model_requests": 95}, "checks": []}]}})
+        self.assertEqual(row["facts"]["native_only"], 3)
+        table = load("padtable", "table")
+        self.assertIn("| 95 / 68 | 3 |", "\n".join(table.table(table.HEAD, [table.run_cells(row)])))
+
+
 class UpstreamRedaction(unittest.TestCase):
     """C3 for a harness file with redacts_tool_output (point 4): no hit and no planted MASK is masked upstream, a PASS."""
 
@@ -1210,6 +1242,65 @@ class KillBothVerify(unittest.TestCase):
         self.assertEqual(first("usage")[1], os.path.join("fetched", "OLD"))
         with open(os.path.join(run, "meta-box.json")) as f:
             self.assertEqual(json.load(f)["entry"], "OLD")
+
+
+class PrunedParts(unittest.TestCase):
+    """keep false, the participant default (R20-4): the server copy is the record, and C4 needs a prune and the server's checks."""
+
+    @staticmethod
+    def row(pruned=2, equal="local part files were pruned; use the server copy", keep=False):
+        entry = {"entry": "e1", "counts": {"model_requests": 5}, "checks": [{"id": "gap_has_end", "result": "pass"},
+                                                                           {"id": "history_complete", "result": "pass"}]}
+        server = {"entry": "e1", "checks": [{"id": "server_chunks_whole", "result": "pass"}, {"id": "server_counts_match", "result": "pass"},
+                                            {"id": "server_equals_local", "result": "skip", "why": equal}]}
+        return evaluate({"meta.json": {"connector": "codex-cli", "case": "direct", "server": "staging", "keep": keep, "entry": "e1",
+                                       "commits_since_start": 1},
+                         "verify/check-local.json": {"exit": 0, "entries": [entry]},
+                         "verify/check-server.json": {"exit": 0, "entries": [server]},
+                         "fetched/e1/fetch.json": {"final": "sealed", "complete": True, "model_requests": 5},
+                         "watch/upload.jsonl": [{"at": "2026-10-30T10:20:00+00:00",
+                                                 "upload": {"keep": keep, "final": "sealed", "pruned": {"parts": pruned}}}]})
+
+    def test_a_pruned_row_passes_c4_on_the_server_copy(self):
+        self.assertEqual(self.row()["checks"]["C4"], "PASS", self.row()["why"])
+        self.assertEqual(self.row(pruned=0)["checks"]["C4"], "INCONCLUSIVE")  # nothing was pruned: the path did not run
+        self.assertEqual(self.row(equal="no --local entry with this entry id")["checks"]["C4"], "FAIL")
+        self.assertEqual(self.row(keep=True)["checks"]["C4"], "FAIL")  # parts kept: a skip is still a FAIL
+
+
+class PrunedVerify(unittest.TestCase):
+    """pad-run verify with keep false (R20-4): check-local and the record reads take the fetched copy, the local parts being gone."""
+
+    def record_reads(self, keep):
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": [], "keep": keep}),
+                          ("state.json", {"home": run, "entry": "E", "run": "r1"})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        for base in (os.path.join(run, "gc", "home", "runs", "r1", "E"), os.path.join(run, "fetched", "E")):
+            os.makedirs(base)
+        with open(os.path.join(run, "gc", "home", "runs", "r1", "E", "status.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(run, "fetched", "E", "rec.gcr.zst"), "w") as f:
+            f.write("x")
+        seen, opened = [], []
+        def fake(argv, **kw):
+            seen.append(argv[4:])
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+        def popen(argv, **kw):
+            opened.append(argv[-1])
+            raise OSError("no binary in a test")
+        r = padrun.Run(run, "verify")
+        with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun, "tool", lambda name: "/box/" + name), \
+                mock.patch.object(padrun.subprocess, "Popen", popen), mock.patch.object(r, "wipe_secrets"):
+            r.verify(None)
+        local = next(a for a in seen if a[0] == "check" and "--server" not in a)
+        return local[-1], opened[-1]
+
+    def test_keep_false_checks_the_server_copy(self):
+        self.assertEqual(self.record_reads(False), (os.path.join("fetched", "E"), os.path.join("fetched", "E")))
+        self.assertEqual([os.path.basename(p) for p in self.record_reads(True)], ["E", "E"])
+        self.assertNotEqual(self.record_reads(True)[0], os.path.join("fetched", "E"))
 
 
 class RigFaults(unittest.TestCase):

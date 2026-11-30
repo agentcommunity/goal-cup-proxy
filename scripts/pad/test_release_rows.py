@@ -199,6 +199,24 @@ class Preflight(unittest.TestCase):
         self.assertIn("not installed", str(got.exception))
 
 
+class SelftestGate(unittest.TestCase):
+    def test_a_selftest_that_does_not_pass_stops_before_any_row(self):  # R20-3: the pad's own controls run on the round's build
+        ran = []
+
+        def fake(argv, **kw):
+            ran.append(argv)
+            return subprocess.CompletedProcess(argv, 3 if any(str(a).endswith("selftest") for a in argv) else 0, "", "")
+        clean = lambda *a: subprocess.CompletedProcess(a, 0, "ab" * 20 + "\n" if a[0] == "rev-parse" else "", "")
+        with mock.patch.object(rr, "git", clean), mock.patch.object(rr, "build", lambda sha: "/b"), \
+                mock.patch.object(rr.subprocess, "run", fake), mock.patch.object(rr, "preflight", side_effect=AssertionError("no preflight")), \
+                mock.patch.object(rr, "run_chains", side_effect=AssertionError("no row")):
+            code, out, err = run(["--only", "gateway"], {"PAD_STAGING_URL": URL})
+        self.assertEqual(code, 2)
+        self.assertIn("selftest", err)
+        argv = next(a for a in ran if str(a[1]).endswith("selftest"))
+        self.assertEqual(argv[2:], ["--bin", os.path.expanduser(os.path.join("~", "gc-release-build", "abababab"))])
+
+
 class ExecHelp(unittest.TestCase):
     def test_commands_name_the_entry_and_folder_from_the_log(self):
         log = ("pad hermes-cli direct micro   variant exec h2-parallel.sh@1   run r1  entry e0123456789abcdef  box -   3m 00s\n"

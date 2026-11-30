@@ -143,7 +143,8 @@ staging approval and fetch credentials) with `PAD_STAGING_URL` set, staging's te
 (needs #389's migration and staging deploy), the Claude and ChatGPT sign-ins in
 `GOALCUP_SIGNIN_HOME` (default `~/gc-signin/home`), Claude Code and Codex at their harness files' `release_versions` first on `PATH`, and Hermes at its `release_versions` under `HARNESS_INSTALLS`
 (default `~/dev/harness-installs/hermes-cli-<version>/bin`). Then run `python3 scripts/pad/release-rows`: it builds
-HEAD into `~/gc-release-build/<sha8>`, checks the new build reaches staging, runs the rows of
+HEAD into `~/gc-release-build/<sha8>`, runs the pad's selftest on that build and stops if a control did not read as wanted,
+checks the new build reaches staging, runs the rows of
 `scripts/pad/runs/release/` in chains at once, and ends with `scripts/pad/table` and the release check.
 Run it only after the last merge under `GUARDED` in `scripts/pad/table`: a later change there voids the rows.
 If it stops at the reach check, allow that `goalcup` build in Little Snitch (or another network filter) and run it again.
