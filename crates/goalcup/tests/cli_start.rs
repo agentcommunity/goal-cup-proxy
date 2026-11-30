@@ -534,12 +534,12 @@ fn a_proxy_network_is_refused_before_anything_starts() {
 }
 
 /// G34: setup's yes adds the connector's no_prompts_args, for the harness it was given for only;
-/// without that yes the start screen says approvals stay on.
+/// without that yes the start screen says approvals stay on. The start records which it was.
 #[test]
 fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
     let extra = "args = [\"go\"]\nno_prompts_args = [\"--no-asking\", \"{workspace}\"]\n";
     let fix = Fix::new("{home}/skills", extra);
-    let start = |setup: Option<Value>| -> (Vec<String>, String) {
+    let start = |setup: Option<Value>| -> (Vec<String>, String, Vec<Value>) {
         let file = setup_json(&fix.gc());
         match setup {
             Some(v) => {
@@ -553,8 +553,20 @@ fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
         let mut out = Vec::new();
         let ready = prepare(&fix.args(), &fix.ctx(Server::Off), &mut out)
             .unwrap_or_else(|s| panic!("{}", s.text));
-        (ready.plan.argv.clone(), String::from_utf8(out).unwrap())
+        let notes = ready
+            .facts
+            .notes
+            .iter()
+            .filter(|n| n["what"] == "no_prompts_args")
+            .cloned()
+            .collect();
+        (
+            ready.plan.argv.clone(),
+            String::from_utf8(out).unwrap(),
+            notes,
+        )
     };
+    let note = |added: bool| vec![json!({"ev": "note", "what": "no_prompts_args", "added": added})];
     let ws = fix.project.to_string_lossy().into_owned();
     let left = text::no_prompts_left("Tester");
     for setup in [
@@ -563,13 +575,15 @@ fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
         Some(json!({"v": 1, "harness": "other", "prompts_off": true})),
         Some(json!({"v": 1, "harness": "tester", "prompts_off": false})),
     ] {
-        let (argv, screen) = start(setup);
+        let (argv, screen, notes) = start(setup);
         assert_eq!(argv, ["go"]);
         assert!(screen.contains(&left), "{screen}");
+        assert_eq!(notes, note(false));
     }
-    let (argv, screen) = start(Some(
+    let (argv, screen, notes) = start(Some(
         json!({"v": 1, "harness": "tester", "prompts_off": true}),
     ));
     assert_eq!(argv, ["go", "--no-asking", ws.as_str()]);
     assert!(!screen.contains(&left), "{screen}");
+    assert_eq!(notes, note(true));
 }
