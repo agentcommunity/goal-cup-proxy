@@ -1,13 +1,12 @@
 # scripts/pad/harnesses/<connector id>.toml: what only the test pad needs for one harness.
-# Test data, never connector data; goalcup never reads it. Name the file after the connector id.
-# Start from claude-code-cli.toml, codex-cli.toml or hermes-cli.toml. Launch facts (proxy and CA variables,
+# For an agent writing a pad file. Test data, never connector data; goalcup never reads it. Name the file after the
+# connector id. This template shows every key the pad reads.
+# Start from kilo-cli.toml (key in a variable) or qwen-cli.toml (key in a file). Launch facts (proxy and CA variables,
 # permission prompts, auto-update switches, session files) belong in connectors/<id>.toml.
 # The pad refuses a key it does not read; leave out a line you do not need.
 #
 # Another installed build: in the run file (not here) set versions = ["<v>"] and, for a Mac build,
 # here_path = ["/abs/dir/with/the/binary"] (first on PATH, only with where = "here").
-# Only a core harness (claude-code-cli, codex-cli, hermes-cli) adds release_versions = ["<v>", ...]: the versions
-# a release needs verified on darwin-arm64.
 #
 # First, as a comment: every vendor page you read for this file, with the date. A key route or a first-run
 # dialog read from docs and not run against the live harness is said so here.
@@ -17,12 +16,12 @@ version = ""
 # Prints that version; it must print this file's version and no other.
 version_cmd = ""
 # Installs exactly that version as a non-root user, e.g. "npm i -g <package>@<version>"
-# (one line; single quotes around the value when it holds double quotes). The pad image (scripts/pad/image) is
-# Amazon Linux 2023 with Node 22 and npm, python3.11, git, curl, tar and xz, ~/.local/bin on PATH; no uv or pipx.
+# (one line; single quotes around the value when it holds double quotes). The pad image: scripts/pad/image.
 # The line runs with the network while the image is built, so it may fetch an installer with curl (goose-cli does).
 install = ""
-# Which pad key the harness takes: claude, openai, deepseek or gemini; "signin" for a harness that only signs in
-# (the skill's recipe, step 4).
+# A label: which pad key the harness takes (claude, openai, deepseek, gemini), or signin for a harness that only
+# signs in. Only "none" changes what the pad does: it runs nothing and prints "not verified: no key". The key a run
+# uses is the run file's key (key = "none" for a signed-in home: the skill's recipe, step 5).
 key_kind = ""
 # How the key reaches the harness, as its docs say: "login", "file" or "env".
 key_route = ""
@@ -39,6 +38,12 @@ key_line = ""
 key_env = ""
 # A stated reason: the pad runs nothing for this harness; leave out otherwise (key_kind = "none" also runs nothing).
 not_verified = ""
+# A stated reason the harness cannot be captured (the watcher's decision): its tier is "not supported"; leave out
+# otherwise.
+not_supported = ""
+# Core harnesses only (claude-code-cli, codex-cli, hermes-cli): the versions a release needs a passing full row for on
+# darwin-arm64, e.g. ["<v>"]. Leave out for any other harness.
+# release_versions = []
 # One plain line shown with the harness's row in the table; leave out if none.
 tier_note = ""
 # Host of the harness's model calls: the direct case's C1 needs it decrypted, the dodger case pins it; leave out to
@@ -51,17 +56,30 @@ ready_wait = 30
 # printf format typed once before the prompt, for a first-run dialog, e.g. '\r'; a list types one item per first-run
 # screen, 3 s apart.
 pre_keys = ""
-# printf format that ends the harness. A quit that asks to confirm takes a list, one item at a time, exit_pause
-# seconds apart (default 1), e.g. ['/quit', '\r'] (an item '\r' is Enter).
+# printf format that ends the harness. A quit that asks to confirm takes a list, one item at a time, e.g.
+# ['/quit', '\r'] (an item '\r' is Enter).
 exit_keys = '/exit\r'
+# Seconds between the items of an exit_keys list.
+exit_pause = 1
 # Command stale-gateway.sh starts as a left-over background service, e.g. "hermes gateway run"; omit if none.
 daemon = ""
 # Seconds between the paste and Enter.
 submit_delay = 2
+# Seconds before a second Enter, for a TUI that folds a long paste and takes the first Enter as part of it; 0: none.
+resubmit_delay = 0
 # The prompt's word for a subagent, as this harness calls it.
 subagent_word = "subagent"
 # Cycle mode types "keep going" for this harness.
 keep_going = true
+# Minutes of the two kill-recorder steps, two apart, both before the run's end; replaces 8 and 10.
+kill_minutes = [8, 10]
+# The harness redacts its own tool output (cite the vendor rule above): C3 may pass as "masked upstream" with exercise
+# evidence.
+redacts_tool_output = false
+# The planted kinds that vendor rule names, e.g. ["openai_key", "github_token"]; only these can pass as masked upstream.
+redacts_kinds = []
+# Subagents are shown by their task logs, not tied to calls: a child thread with no calls is not a C2 FAIL.
+subagents_by_task_log = false
 
 # The case a participant runs: the vendor's own host.
 [direct]
@@ -74,6 +92,10 @@ model = ""
 files = { }
 # Non-secret values exported in the launch shell, as a participant does.
 env = { }
+# Config no participant writes, merged for matching builds only; a row that used it never counts toward the tier.
+# Each entry: { match = "<version spec>", why = "<reason>", files = { "<path in home>" = "direct/<file>" } }.
+# [gateway] takes the same key.
+pad_only = []
 
 # Leave this table out when the vendor documents no AI Gateway route: the case is then n/a.
 [gateway]

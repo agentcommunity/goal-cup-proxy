@@ -149,8 +149,8 @@ flow are [ARCHITECTURE](docs/ARCHITECTURE.md).
 macOS on Intel is not supported.
 
 Company proxy networks are not supported: `goalcup setup` and `goalcup start` refuse when
-`HTTPS_PROXY` or `ALL_PROXY` is set, or when a model service's certificate is not one goalcup
-trusts ([guide](docs/PARTICIPANT-GUIDE.md#1-what-you-need)).
+`HTTPS_PROXY` or `ALL_PROXY` is set, or when the certificate they get for `api.anthropic.com` is not
+one goalcup trusts ([guide](docs/PARTICIPANT-GUIDE.md#1-what-you-need)).
 
 Known issues: [TODO](TODO.md#known-issues). On a machine with no browser, set `GOALCUP_NO_BROWSER=1`:
 the approval address is printed instead.
@@ -224,8 +224,8 @@ the same points on real harnesses.
 pieces. When every hit is in such a joined streamed reply, the pad records it as a stated loss, and
 C3 still passes with a note. A harness that masks secrets itself before they reach the wire passes
 C3 as "masked upstream", for the kinds its harness file names: Hermes does this for OpenAI and
-GitHub keys. The release table still lists such a row as not confirmed by the owner. On 29 Nov 2026
-the owner ruled that the check stays as it is: it will never be perfect. A local tool that removes
+GitHub keys. The release table still lists such a row as not confirmed by the owner. The check
+stays as it is: it will never be perfect. A local tool that removes
 secrets from the machine before the start is an open contribution.
 
 ### Releasing
