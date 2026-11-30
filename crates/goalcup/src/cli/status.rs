@@ -67,6 +67,7 @@ impl State {
                 | State::Stale { .. }
                 | State::Over { .. }
                 | State::Null { .. }
+                | State::OffRestarting { .. }
         )
     }
 
