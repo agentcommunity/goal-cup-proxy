@@ -53,7 +53,7 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 | Node older than that, or its own HTTP agent (axios, got, an `undici` dispatcher) (§6) | its proxy switch in `env`; none: facts only | — | — | pad C1 |
 | Node, trusts its bundled CA store (§6) | nothing: the code sets `NODE_EXTRA_CA_CERTS` | — | `connector/launch.rs` | `connector_launch` |
 | Needs a variable to use the proxy (name without `PROXY`, `BASE_URL`, `API_BASE`, `ENDPOINT`, `_HOST`), its sandbox off or its auto-update off (§6, §7) | `env` | `qwen-cli.toml` `QWEN_SANDBOX`, `copilot-cli.toml` `COPILOT_AUTO_UPDATE` | `connector/launch.rs` | `connector_launch`, `connector_no_model_address` |
-| Its sandbox (re-runs the CLI without the proxy) is on unless a launch flag turns it off (§7) | the flag in `args` (`resume` is appended to `args`, so not again there) | `codex-cli.toml` `--no-daemon` | `connector/launch.rs` | `connector_launch` |
+| Its sandbox (re-runs the CLI without the proxy) is on unless a launch flag turns it off (§7) | the flag in `args` (`resume` is appended to `args`, so not again there) | `codex-cli.toml` `--no-daemon` (a daemon off; same pattern) | `connector/launch.rs` | `connector_launch` |
 | Ignores the proxy, or pins certificates (§6) | nothing works: facts only; never work around it | — | — | pad C1 |
 | Saves the provider URL in a config key (§6) | `host_hints = [{ file, key }]` | `copilot-cli.toml` | `connector/hints.rs` | `connector_hints` |
 | Reads the provider URL from a variable (§6) | `hint_env` | `hermes-cli.toml` | `connector/hints.rs` | `connector_hints` |
@@ -81,7 +81,7 @@ Readers that exist: [the usage table](../../docs/CONNECTOR-SCHEMA.md#the-usage-t
 table, usage comes from the wire only.
 
 A path that differs per OS: one row per OS path, in each key that names it (`native`, `host_hints`,
-`refuse_if_set`, `no_prompts`, `update_off`, `secret_files`); `warn_missing = false` on each `native` row.
+`refuse_if_set`, `no_prompts`, `update_off`, `secret_files`); `warn_missing = false` on each `native` row, each `native` row with its own `name`.
 Fill sheet §3 for macOS and Linux first; a macOS path you have not measured is "unknown": facts only.
 
 ## When data is not enough
@@ -105,7 +105,7 @@ issue naming the module and linking the facts sheet. Write no connector until it
 
 - [ ] `docs/harnesses/<id>.md`, from [the template](templates/harness-facts.md)
       ([rules](../../docs/harnesses/README.md#how-to-write-one)); cite each vendor page with its date.
-- [ ] `connectors/<id>.toml`: start from `copilot-cli.toml` (the smallest), keep `id`, `name`, `program`, `checked`,
+- [ ] `connectors/<id>.toml`: start from `copilot-cli.toml`, keep `id`, `name`, `program`, add `checked`,
       and add only the keys [the table](#decide-the-connector-keys) gives your harness. Delete every other key.
 - [ ] `scripts/pad/harnesses/<id>.toml`, from [the template](templates/pad-harness.toml), and each config
       file it names under `scripts/pad/harnesses/direct/` or `gateway/`.
