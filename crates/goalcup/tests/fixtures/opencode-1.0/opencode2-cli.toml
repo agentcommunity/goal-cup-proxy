@@ -24,7 +24,7 @@ host_hints = [
 secret_files = [
   "{home}/.local/share/opencode/auth.json", "{home}/.config/opencode/config.json",
   "{home}/.config/opencode/opencode.json", "{home}/.config/opencode/opencode.jsonc",
-  "{home}/.local/share/opencode/opencode.db",
+  "{home}/.local/share/opencode/opencode.db*",
 ]
 
 [usage]

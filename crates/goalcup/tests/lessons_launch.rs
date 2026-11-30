@@ -423,8 +423,8 @@ fn modes_restored_after_a_raw_exit() {
 /// P3: ^C goes to the whole foreground group. The harness was started with the terminal's signals
 /// at their defaults and dies of `SIGINT`; the shielded watchdog catches it and carries on.
 ///
-/// P3 proves INT, QUIT and TSTP are caught while the shield is held, given back when the shield
-/// drops, and the watchdog is still alive afterwards.
+/// P3 proves the watchdog catches INT, QUIT, TSTP and HUP and ignores TTOU while the shield is held,
+/// gives all five back as before once it drops, and is still alive afterwards.
 #[test]
 fn ctrl_c_reaches_the_harness_and_the_watchdog_lives() {
     let pty = pty();
