@@ -38,7 +38,7 @@ All times are UTC.
   limited to any window. A harness competes only through a connector in the goalcup release you
   start with. The cup release is tagged on `<TAG DATE>`, so a connector pull request must be
   merged before the cup release tag.
-- **Start window:** opens 22 January 2027, 00:00 UTC and lasts 24 hours. The date and the length
+- **Start window:** opens 23 January 2027, 00:00 UTC and lasts 24 hours. The date and the length
   may still move; the event site gives the final ones.
 - **During the window:** you finalize your prompt and start your run.
 - **The run's start:** the server opens the run, stamps its official start on its own clock, and
