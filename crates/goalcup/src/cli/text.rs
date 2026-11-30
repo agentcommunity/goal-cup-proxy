@@ -190,7 +190,7 @@ pub fn refusal(r: &Refusal) -> String {
             )
         }
         Refusal::SettingSet { file, key } => format!(
-            "\"{}\" sets {key}, which routes around the recorder. Remove it, then run this again.",
+            "\"{}\" sets {key}, which goalcup cannot run with. Remove it, then run this again.",
             file.display()
         ),
     }

@@ -146,7 +146,7 @@ fn upstream_roots(extra: Vec<CertificateDer<'static>>) -> Arc<RootCertStore> {
 /// One blocking handshake on `sock` with the upstream roots: whether it failed on a certificate
 /// for `name` they do not trust (an unknown issuer or a bad signature), as a TLS-inspecting
 /// tool's is. A certificate for another name, a captive portal's own, is not that.
-pub fn untrusted(
+pub(super) fn untrusted(
     sock: &mut std::net::TcpStream,
     name: ServerName<'static>,
     extra_roots: Vec<CertificateDer<'static>>,

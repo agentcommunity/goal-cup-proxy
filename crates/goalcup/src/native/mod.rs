@@ -47,7 +47,6 @@ pub struct NativeFinish {
     pub snapshots: u64,
     pub cut_files: u64,
     pub cut_bytes: u64,
-    pub took_ms: u64,
 }
 
 /// Spawns the reader thread (section 1).
@@ -200,7 +199,6 @@ impl Reader {
             snapshots: s.streams,
             cut_files: c.cut_files + s.cut_files,
             cut_bytes: c.cut_bytes + s.cut_bytes,
-            took_ms: elapsed(began, self.rec.now()).as_millis() as u64,
         }
     }
 }

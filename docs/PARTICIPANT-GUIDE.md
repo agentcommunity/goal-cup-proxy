@@ -25,8 +25,8 @@ It has eight commands: `setup`, `start`, `continue`, `recover`, `status`, `seal`
 - A direct internet connection: company proxy networks are not supported, so `goalcup setup` and
   `goalcup start` refuse when `HTTPS_PROXY` or `ALL_PROXY` is set (`goalcup continue` does not).
   Software that inspects encrypted traffic (Zscaler, Netskope, an antivirus that scans HTTPS) is not
-  supported either: `goalcup setup` and `goalcup start` refuse when a model service's certificate is
-  not one goalcup trusts. Nor is a private certificate authority: a model gateway or other server
+  supported either: `goalcup setup` and `goalcup start` refuse when the certificate they get for
+  `api.anthropic.com` is not one goalcup trusts. Nor is a private certificate authority: a model gateway or other server
   you trust only through `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` will not connect, and goalcup
   does not check for that.
 - `git`, and a GitHub account for the competition run.
@@ -544,7 +544,7 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `This is WSL1, which cannot run goalcup.` or `... is on a Windows drive (...)` | Convert to WSL2 (`wsl --set-version <distro> 2`), and use a folder in the Linux home. |
 | `--connector, --hosts and a connector file given to --harness are for practice and test runs. A competition run uses the connectors built into goalcup.` | Remove the flags. Your own agent loop competes as `--harness homemade` ([its page](harnesses/homemade-cli.md)). |
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
-| `"<file>" sets <key>, which routes around the recorder. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
+| `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
 
 These two are warnings, not refusals: the folder looks synced (a sync client may upload `.env.local`
