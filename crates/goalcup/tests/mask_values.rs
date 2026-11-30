@@ -441,6 +441,27 @@ fn ordinary_values_do_not_pass_the_name_gate() -> Res {
     Ok(())
 }
 
+/// R06-1: a credential-named value that starts with `/` is a value unless that path exists
+/// (about one AWS secret access key in 64 starts with `/`).
+#[test]
+fn a_slash_leading_value_is_a_path_only_if_it_exists() -> Res {
+    let secret = format!("/{}", Rng(0x2F2F).chars(ALNUM, 39));
+    let dir = tempfile::tempdir()?;
+    let sock = dir.path().join("Agent.Sock");
+    std::fs::write(&sock, "")?;
+    let env = BTreeMap::from([
+        ("AWS_SECRET_ACCESS_KEY".to_string(), secret.clone()),
+        (
+            "SSH_AUTH_SOCK".to_string(),
+            sock.to_string_lossy().into_owned(),
+        ),
+    ]);
+    let m = Masker::new(&[], launch_values(dir.path(), &env))?;
+    assert_eq!(m.value_counts().env, 1);
+    assert!(masks(&m, &secret));
+    Ok(())
+}
+
 /// Source 2: credential-named environment variables are used; a value in both the environment
 /// and `.env` counts once, as `workspace`.
 #[test]
