@@ -4606,23 +4606,25 @@ BEGIN
 END
 $post$;
 
--- ======================== 20261201100000_goal_cup_deployment_header.sql ========================
--- Goal Cup Proxy: the staging Worker names its deployment in a header (2026-12-01).
+-- ======================== 20261130224007_goal_cup_tracer_deployment_header.sql ========================
+-- what: Goal Cup's staging Worker names its deployment in a request header. caller_is_staging() looked only at the JWT role, but both upload Workers call PostgREST with Supabase secret keys that act as service_role, so staging worked as production (its test approval was refused). It now also reads x-goalcup-deployment = staging; the role test stays. goal_cup_upload_approve_device is granted to service_role (its body is unchanged: 'forbidden' unless caller_is_staging()). One function body replaced (same signature), one grant; no table or row changes.
+-- undo: supabase/rollbacks/20261130224007_goal_cup_tracer_deployment_header.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_tracer_deployment_header_rollback.sql); a function body's undo is the pre-image db:apply saves
+-- goes with: goal-cup-proxy PR #389 (server/worker/sql/pending/20261201100000_goal_cup_deployment_header.sql, the staging Worker's STAGING=on header)
 --
--- Both upload Workers call PostgREST with a Supabase secret key, and every secret key acts as
--- service_role. goal_cup_tracer.caller_is_staging() looked only at the JWT role
--- (goal_cup_ingest_staging), so it was false for both, and the staging Worker worked as production:
--- its test approval was refused, its opens found no event, and its cron read production runs.
--- The staging Worker (STAGING=on) now sends the request header x-goalcup-deployment: staging on
--- every call, and caller_is_staging() reads it. The role test stays for a caller that still carries
--- that role. Only a key holder can set the header, and every key that may call these functions acts
--- as service_role already.
---
--- goal_cup_upload_approve_device (the staging test approval) is granted to service_role too. Its body
--- is unchanged: it answers 'forbidden' unless caller_is_staging(), and approves only synthetic test
--- members on staging requests.
---
--- One function body replaced (same signature) and one grant added. No table or row changes.
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Rules db:apply checks before it connects: no BEGIN, COMMIT or ROLLBACK at the top level (the tool owns the
+-- transaction); no backslash outside a string; DELETE FROM, TRUNCATE, DROP TABLE, DROP COLUMN or CASCADE only with an
+-- `-- apply: archive-manifest <committed file>` or `-- apply: no-data-removed <reason>` line in this leading block.
+-- A table leaves public only by ALTER TABLE ... SET SCHEMA archive.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('goal_cup_tracer.caller_is_staging()') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.caller_is_staging() is missing'; END IF;
+  IF to_regprocedure('public.goal_cup_upload_approve_device(text, text, boolean, text)') IS NULL THEN RAISE EXCEPTION 'public.goal_cup_upload_approve_device is missing'; END IF;
+END
+$pre$;
+
+-- body: goal_cup_tracer_deployment_header
 
 CREATE OR REPLACE FUNCTION goal_cup_tracer.caller_is_staging() RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
@@ -4632,3 +4634,14 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.goal_cup_upload_approve_device(text, text, boolean, text) TO service_role;
+
+DO $post$
+BEGIN
+  IF NOT has_function_privilege('service_role', 'public.goal_cup_upload_approve_device(text, text, boolean, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'service_role cannot run goal_cup_upload_approve_device';
+  END IF;
+  IF position('x-goalcup-deployment' in pg_get_functiondef('goal_cup_tracer.caller_is_staging()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'caller_is_staging() does not read the header';
+  END IF;
+END
+$post$;

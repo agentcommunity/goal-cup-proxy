@@ -83,8 +83,8 @@ runs it.
 
 **Website database.** The 1.0 Worker needs website migration `20261021100000` (applied 22 Oct 2026),
 which adds `stored_bytes` and `chunk_count`, and `20261127173807` (applied 27 Nov 2026) for the
-cron's purge of expired device requests. Pending: `20261201100000`, which tells the staging Worker
-from production; until it is applied, the staging Worker works as production. Otherwise the Worker
+cron's purge of expired device requests, and `20261130224007` (applied 30 Nov 2026), which tells the
+staging Worker from production by its `x-goalcup-deployment` header. Otherwise the Worker
 fits the tables as they are:
 
 | 1.0 | How it fits |
@@ -154,7 +154,7 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `src/db-local.ts` | `wrangler dev` and tests only: JSON state in the R2 bucket under `state/`, atomic by etag |
 | `src/context.ts`, `env.ts`, `errors.ts`, `util.ts` | Configuration, bindings, error types, helpers |
 | `sql/goal-cup-tracer-upload.sql` | Copy of the website's migration that `db-supabase.ts` calls. The website repo is the authority. |
-| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Holds `20261201100000_goal_cup_deployment_header.sql` |
+| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Empty now: the folder exists only while a migration waits |
 | `scripts/check-sql.sh`, `sql-scenarios.sql` | Applies the mirror (and any pending migration) to a throwaway local Postgres, smoke-calls the new functions, runs the Worker's scenarios, and 8 sessions at once on one chunk and one device pickup |
 | `scripts/delete-test-runs.sh` | Deletes all organizer test runs, rows and R2 objects in the traces and usage buckets ([OPERATING](../../docs/OPERATING.md#test-runs)) |
 | `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `device-unit`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
@@ -511,10 +511,8 @@ There is no rollback to 0.7 after step 5. A bad 1.0 Worker is held with
 ## Deploying a pending migration
 
 A migration in `sql/pending/` is applied by the owner, in the website repo, before the Worker that
-calls it is deployed. Pending now: `20261201100000_goal_cup_deployment_header.sql`. Until it is
-applied, the staging Worker works as production. The Worker can be deployed before or after it. No
-Worker change from Tasks 17 or 18 goes to staging until it is applied and staging's test approval
-answers 200.
+calls it is deployed. None is pending now: the last one, the staging deployment header, was applied
+on 30 Nov 2026 as website migration `20261130224007_goal_cup_tracer_deployment_header.sql`.
 
 1. `sh scripts/check-sql.sh` passes: it applies the mirror and the pending file to a throwaway
    Postgres and runs the Worker's scenarios.
