@@ -738,3 +738,47 @@ fn gemini_and_qwen_run_outside_their_sandbox() {
         assert_eq!(plan.env[name], "false", "{id}");
     }
 }
+
+/// Variables that switch capture off (RULES, "During the run") or move config out of the
+/// isolated home never reach the harness, even when the participant exported them.
+#[test]
+fn variables_that_switch_capture_off_never_reach_the_harness() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (id, names) in [
+        ("claude-code-cli", &["CLAUDE_CODE_SKIP_PROMPT_HISTORY"][..]),
+        (
+            "hermes-cli",
+            &["HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"],
+        ),
+        (
+            "opencode-cli",
+            &[
+                "OPENCODE_PURE",
+                "OPENCODE_DISABLE_PROJECT_CONFIG",
+                "OPENCODE_CONFIG",
+                "OPENCODE_CONFIG_DIR",
+                "OPENCODE_CONFIG_CONTENT",
+            ],
+        ),
+        (
+            "kilo-cli",
+            &["KILO_CONFIG", "KILO_CONFIG_DIR", "KILO_CONFIG_CONTENT"],
+        ),
+    ] {
+        let planted: Vec<(&str, &str)> = names.iter().map(|n| (*n, "1")).collect();
+        let v = finished(id, &env(d, &planted), d).env;
+        for name in names {
+            assert!(!v.contains_key(*name), "{id}: {name}");
+        }
+    }
+}
+
+/// An empty proxy variable the participant exported is replaced by the recorder's proxy.
+#[test]
+fn an_empty_exported_proxy_is_replaced_by_the_recorder_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let plan = finished("codex-cli", &env(d, &[("https_proxy", "")]), d);
+    assert_eq!(plan.env["https_proxy"], "http://127.0.0.1:40123");
+}
