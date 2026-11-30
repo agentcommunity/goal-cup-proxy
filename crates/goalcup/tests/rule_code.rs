@@ -490,11 +490,7 @@ fn a_set_of_three_or_more_variants_is_an_exhaustive_match() {
 /// Every `pub` field of a non-serde `pub struct` in `src` is read somewhere in `src`: rustc's
 /// dead_code cannot see it, because the modules are `pub` for the tests (R15-3, `took_ms`).
 /// (file, field, reason); a stale entry fails.
-const FIELDS_ALLOWED: &[(&str, &str, &str)] = &[(
-    "crates/goalcup/src/native/mod.rs",
-    "took_ms",
-    "GUARDED: R15-3 deletes it",
-)];
+const FIELDS_ALLOWED: &[(&str, &str, &str)] = &[];
 
 #[test]
 fn no_pub_field_is_only_written() {
