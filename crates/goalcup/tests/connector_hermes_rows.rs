@@ -56,9 +56,10 @@ fn hermes_end_note_matches_the_verifier_text() {
     );
 }
 
-/// Hermes's built-in routes, the trust fallback (plugins/model-providers/*/__init__.py, checked
-/// at v0.22.5 and v0.22.7).
-const ROUTES: [&str; 9] = [
+/// Hermes's built-in routes on its OpenAI client, the trust fallback
+/// (plugins/model-providers/*/__init__.py, read at v0.22.5 and v0.23.4). Routes on its Anthropic
+/// client read no `ssl_ca_cert`, so they are not here.
+const ROUTES: [&str; 26] = [
     "https://api.deepseek.com/v1",
     "https://ai-gateway.vercel.sh/v1",
     "https://openrouter.ai/api/v1",
@@ -68,6 +69,23 @@ const ROUTES: [&str; 9] = [
     "https://api.fireworks.ai/inference/v1",
     "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "https://integrate.api.nvidia.com/v1",
+    "https://ollama.com/v1",
+    "https://api.deepinfra.com/v1/openai",
+    "https://api.novita.ai/openai/v1",
+    "https://api.stepfun.ai/step_plan/v1",
+    "https://coding-intl.dashscope.aliyuncs.com/v1",
+    "https://coding.dashscope.aliyuncs.com/v1",
+    "https://generativelanguage.googleapis.com/v1beta",
+    "https://api.kilo.ai/api/gateway",
+    "https://opencode.ai/zen/v1",
+    "https://opencode.ai/zen/go/v1",
+    "https://router.huggingface.co/v1",
+    "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "https://api.moonshot.ai/v1",
+    "https://api.moonshot.cn/v1",
+    "https://chatgpt.com/backend-api/codex",
 ];
 
 #[test]
@@ -111,7 +129,11 @@ fn hermes_trust_on_a_fresh_home_names_every_route_once() {
         .map(|l| l.trim_end_matches('"'))
         .collect();
     assert_eq!(urls, ROUTES, "{text}");
-    assert_eq!(text.matches("  goalcup-trust-").count(), 9, "{text}");
+    assert_eq!(
+        text.matches("  goalcup-trust-").count(),
+        ROUTES.len(),
+        "{text}"
+    );
     let ca = "    ssl_ca_cert: \"${env:SSL_CERT_FILE}\"\n";
-    assert_eq!(text.matches(ca).count(), 9, "{text}");
+    assert_eq!(text.matches(ca).count(), ROUTES.len(), "{text}");
 }

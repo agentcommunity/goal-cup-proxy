@@ -116,5 +116,5 @@ Before and after the harness, goalcup runs `hermes gateway stop -y` (`connectors
 Its verified builds are in `connectors/tiers.toml`. Since 0.21.6 its model calls on macOS
 do not read `SSL_CERT_FILE`, so at every start and continue the connector's `ca_settings` write
 `ssl_ca_cert` for each provider address `config.yaml` names (its own entries or a custom `base_url`),
-and use its nine built-in routes only when the file names none. The first-run setup screen and its telemetry question are in the
+and use its built-in routes only when the file names none. The first-run setup screen and its telemetry question are in the
 [sheet](harnesses/hermes-cli.md).

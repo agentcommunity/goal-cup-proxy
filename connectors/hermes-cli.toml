@@ -57,7 +57,9 @@ join = "time"
 # `custom_providers` or `providers` entry whose `base_url` is the route (agent/ssl_verify.py:300-343,
 # hermes_cli/config_providers.py:446-472): on macOS SSL_CERT_FILE never reaches them. At every start
 # and continue goalcup gives each address in config.yaml the run bundle; the fallback is the built-in
-# routes (plugins/model-providers/*/__init__.py, same at v0.22.5 to v0.22.7).
+# routes on Hermes's OpenAI client (plugins/model-providers/*/__init__.py, read at v0.22.5 and v0.23.4).
+# Not here: routes on its Anthropic client, which reads no ssl_ca_cert (MiniMax, Anthropic, Claude on
+# OpenCode Zen and Go), Bedrock (not the OpenAI client), Copilot and Vertex (addresses set at runtime).
 [ca_settings]
 file = "{home}/config.yaml"
 entries = ["custom_providers.*.base_url", "providers.*.base_url"]
@@ -70,4 +72,12 @@ fallback = [
   "https://inference-api.nousresearch.com/v1", "https://api.x.ai/v1", "https://api.z.ai/api/paas/v4",
   "https://api.fireworks.ai/inference/v1", "https://dashscope.aliyuncs.com/compatible-mode/v1",
   "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+  "https://integrate.api.nvidia.com/v1", "https://ollama.com/v1", "https://api.deepinfra.com/v1/openai",
+  "https://api.novita.ai/openai/v1", "https://api.stepfun.ai/step_plan/v1",
+  "https://coding-intl.dashscope.aliyuncs.com/v1", "https://coding.dashscope.aliyuncs.com/v1",
+  "https://generativelanguage.googleapis.com/v1beta", "https://api.kilo.ai/api/gateway",
+  "https://opencode.ai/zen/v1", "https://opencode.ai/zen/go/v1", "https://router.huggingface.co/v1",
+  "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+  "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+  "https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1", "https://chatgpt.com/backend-api/codex",
 ]
