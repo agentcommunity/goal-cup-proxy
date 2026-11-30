@@ -430,8 +430,9 @@ fn an_unread_harness_version_is_said_and_the_run_starts() {
 }
 
 /// Runs a real start whose harness script is `body`, with a note for 1.2.3. Returns the start
-/// screen, the number of `version_note` events in the record and the `start` event.
-fn start_with_note(body: &str) -> (String, usize, Value) {
+/// screen, the number of `version_note` events in the record, the `start` event and the text of
+/// the run's `server.json`.
+fn start_with_note(body: &str) -> (String, usize, Value, String) {
     let note = "[[versions]]\nmatch = \"1.2.3\"\nsay = \"Tester 1.2.3 loses calls.\"\n";
     let fix = scripted(&format!("#!/bin/sh\n{body}\n"), note);
     let w = FakeWorker::start();
@@ -454,14 +455,30 @@ fn start_with_note(body: &str) -> (String, usize, Value) {
         .iter()
         .filter(|ev| ev["ev"] == "note" && ev["what"] == "version_note");
     let start = events.iter().find(|ev| ev["ev"] == "start").cloned();
-    (shown, notes.count(), start.unwrap_or_default())
+    let server = fix.gc().join("runs").join(RUN_ID).join("server.json");
+    let server = std::fs::read_to_string(server).unwrap_or_default();
+    (shown, notes.count(), start.unwrap_or_default(), server)
+}
+
+/// Point 4 (X3-2): a version line shaped like a key is masked where it is read, so neither the
+/// start event nor `server.json` (what the run-open body sent) holds the key.
+#[test]
+fn a_version_line_shaped_like_a_key_is_masked() {
+    let key = ["sk-", "proj-", &"a1B2".repeat(6)].concat();
+    let (_, _, start, server) = start_with_note(&format!("echo using {key}"));
+    assert_eq!(
+        start["harness_version"],
+        format!("using {}", "*".repeat(key.len()))
+    );
+    assert!(server.contains("harness_version"), "{server}");
+    assert!(!server.contains(&key), "{server}");
 }
 
 /// A version with a note is told to the participant and recorded as a note event, and the run
 /// still opens.
 #[test]
 fn a_version_note_is_said_and_recorded_and_the_run_still_opens() {
-    let (shown, recorded, _) = start_with_note("echo tester v1.2.3");
+    let (shown, recorded, _, _) = start_with_note("echo tester v1.2.3");
     assert!(shown.contains("Tester 1.2.3 loses calls."), "{shown}");
     assert!(shown.contains(text::PART_RECORDED), "{shown}");
     assert_eq!(recorded, 1);
@@ -471,7 +488,7 @@ fn a_version_note_is_said_and_recorded_and_the_run_still_opens() {
 #[test]
 fn another_version_gets_no_note() {
     for version in ["1.2.4", "1.2.30"] {
-        let (shown, recorded, _) = start_with_note(&format!("echo tester v{version}"));
+        let (shown, recorded, _, _) = start_with_note(&format!("echo tester v{version}"));
         assert!(!shown.contains("loses calls"), "{shown}");
         assert_eq!(recorded, 0);
     }
@@ -487,7 +504,7 @@ fn the_start_event_names_the_build_and_the_row() {
         ("echo tester v1.2.4", json!("1.2.4"), Value::Null),
         ("[ \"$1\" != --version ]", Value::Null, Value::Null),
     ] {
-        let (_, _, start) = start_with_note(body);
+        let (_, _, start, _) = start_with_note(body);
         assert_eq!(
             (&start["harness_semver"], &start["version_row"]),
             (&semver, &row),
