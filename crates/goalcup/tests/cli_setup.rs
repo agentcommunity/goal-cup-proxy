@@ -410,6 +410,20 @@ fn setup_refuses_a_proxy_network() {
     assert_eq!(out.status.code(), Some(0), "{all}");
 }
 
+/// A connector file that does not load is named before a network refusal.
+#[test]
+fn setup_names_a_bad_connector_before_the_network() {
+    let _guard = guard();
+    let home = TempHome::new();
+    let args = ["--harness", "/nonexistent/x.toml", "--yes"];
+    let (out, all) = setup_env(&home, "", &args, &[("HTTPS_PROXY", "http://p:8080")]);
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(
+        all.contains("x.toml") && !all.contains("HTTPS_PROXY"),
+        "{all}"
+    );
+}
+
 /// G141: a network that inspects TLS is refused the same way, and setup writes nothing.
 #[test]
 fn setup_refuses_an_inspected_network() {
