@@ -30,12 +30,12 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 
 ## 4. Session format and identity
 
-- One SQLite database for all sessions. The `task` tool starts a child session with `parentID` set, in the same database (source). The connector copies `kilo*.db*` as a set when the run ends (`final`); `goalcup-verify` does not read that copy. Table and column names for Kilo: unknown. Threads come from the wire alone: Kilo's requests carry `x-session-id` and `x-parent-session-id` headers (`WIRE_IDS` in `usage/hints.rs`), so the session id is whatever value Kilo sends there.
+- One SQLite database for all sessions. The `task` tool starts a child session with `parentID` set, in the same database (source). The connector does not copy it: the same database holds Kilo's sign-in, access and refresh tokens in `account` and `control_account` and saved keys in `credential`, which Kilo fills from `auth.json` at every start (source, `packages/core/src`). So Kilo is wire only. Threads come from the wire alone: Kilo's requests carry `x-session-id` and `x-parent-session-id` headers (`WIRE_IDS` in `usage/hints.rs`), so the session id is whatever value Kilo sends there.
 
 ## 5. Auth
 
 - A key comes from the environment (`DEEPSEEK_API_KEY` and the like), `kilo auth login` (stored in `$XDG_DATA_HOME/kilo/auth.json`), or an `apiKey` in a config file (source). Kilo's own gateway needs a Kilo account; other providers do not.
-- Does the harness have a variable that moves its config and login? No single one; the four XDG variables move config, data, state and cache together, so the connector sets all four and the participant signs in once, in `goalcup setup`. The connector lists `auth.json` and the global config files as secret files.
+- Does the harness have a variable that moves its config and login? No single one; the four XDG variables move config, data, state and cache together, so the connector sets all four and the participant signs in once, in `goalcup setup`. The connector lists `auth.json`, the database and the global config files as secret files.
 
 ## 6. Network
 

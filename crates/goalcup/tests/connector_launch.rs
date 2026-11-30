@@ -723,3 +723,18 @@ fn openclaw_works_in_the_project() {
         e.workspace.to_string_lossy()
     );
 }
+
+/// Gemini CLI and Qwen Code stay out of their sandbox, which would run the whole CLI in a
+/// container without the proxy, even when the participant exported one.
+#[test]
+fn gemini_and_qwen_run_outside_their_sandbox() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (id, name) in [
+        ("gemini-cli", "GEMINI_SANDBOX"),
+        ("qwen-cli", "QWEN_SANDBOX"),
+    ] {
+        let plan = finished(id, &env(d, &[(name, "true")]), d);
+        assert_eq!(plan.env[name], "false", "{id}");
+    }
+}
