@@ -275,6 +275,7 @@ fn a_fail_closed_window_ends_at_the_message() -> Res {
 #[test]
 fn a_fail_closed_window_in_a_one_line_body_ends_after_the_run() -> Res {
     let m = masker()?;
+    let fail_closed = m.mask_rules().len() - 1;
     let gh = keys()[3].1.clone();
     let blob = format!("{}-sk-{}", run(B64URL, 64, 72), run(B64URL, 20 * 1024, 73));
     let input = format!(
@@ -289,6 +290,10 @@ fn a_fail_closed_window_in_a_one_line_body_ends_after_the_run() -> Res {
             .collect();
         let got = common::stream_in(&m, StreamKind::HttpReq, input.as_bytes(), &cuts);
         assert_eq!(got.bytes.len(), input.len(), "piece {piece}");
+        assert!(
+            got.spans.iter().any(|s| s.rule == fail_closed),
+            "piece {piece}"
+        );
         assert_eq!(
             released_raw(input.as_bytes(), &whole, &got),
             0,
