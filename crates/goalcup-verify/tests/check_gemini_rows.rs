@@ -158,3 +158,41 @@ fn both_threads_are_readable_with_their_calls() {
     let kids = t.children.as_ref().expect("parentage was read");
     assert_eq!(kids[MAIN], [KID]);
 }
+
+/// G58: with Google sign-in, Gemini CLI calls Code Assist, whose chunks wrap the reply in
+/// `response` and whose request names the model in its body; the call reads as an API-key one.
+#[test]
+fn a_code_assist_call_is_read_inside_its_envelope() {
+    let mut e = Entry::new("gr-ca");
+    let c = e.conn();
+    let head = json!({"method": "POST", "path": "/v1internal:streamGenerateContent?alt=sse",
+        "ver": "1.1", "masked": [], "coding": null,
+        "headers": [["content-type", "application/json"]]});
+    let q = e.open(StreamKind::HttpReq, c, 0, head);
+    let req = json!({"model": "fake-gem", "project": "p", "request": {}}).to_string();
+    e.data(q, 0, 0, req.as_bytes());
+    e.end(q, EndReason::Complete, req.len() as u64, Value::Null);
+    let usage = json!({"promptTokenCount": 100, "cachedContentTokenCount": 40,
+        "candidatesTokenCount": 7});
+    let last = json!({"response": {"modelVersion": "fake-gem-001", "responseId": "r1",
+        "candidates": [{"finishReason": "STOP"}], "usageMetadata": usage}, "traceId": "t1"});
+    let body = format!(
+        "data: {}\n\ndata: {last}\n\n",
+        json!({"response": {"candidates": []}})
+    );
+    let head = json!({"status": 200, "ver": "1.1", "decoded": true, "masked": [], "coding": null,
+        "headers": [["content-type", "text/event-stream"]]});
+    let p = e.open(StreamKind::HttpResp, c, q, head);
+    e.data(p, 0, 0, body.as_bytes());
+    e.end(p, EndReason::Complete, body.len() as u64, Value::Null);
+    e.end(c, EndReason::Complete, 0, json!({"up": 90, "down": 90}));
+    e.count();
+    let dir = e.seal();
+    let gemini = |v: &mut Value| v["connector"] = "gemini-cli".into();
+    let t = call_table(&mutate(&dir, None, |r| edit_event(r, "start", 0, gemini)));
+    let r = wire_call(&t, 100);
+    assert_eq!(r.outcome, goalcup_verify::usage::Outcome::Ok);
+    let models = (r.model.as_deref(), r.model_requested.as_deref());
+    assert_eq!(models, (Some("fake-gem-001"), Some("fake-gem")));
+    assert_eq!((r.tokens.input, r.tokens.output), (Some(60), Some(7)));
+}
