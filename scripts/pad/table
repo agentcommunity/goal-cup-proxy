@@ -41,7 +41,7 @@ def connector_ids(root):
 
 CONNECTOR_IDS = connector_ids(ROOT)
 HEAD = ["Started", "Case", "Mode", "Variant", "Result"] + list(CHECKS) + [
-    "Wire / harness calls", "Subagents", "Tokens in / out", "Gaps", "Why"]
+    "Wire / harness calls", "Harness only", "Subagents", "Tokens in / out", "Gaps", "Why"]
 HEADER = "# Written by scripts/pad/table (PRD-12 section 9). Do not edit by hand.\n"
 
 def toml_str(s): return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -173,7 +173,7 @@ def run_cells(r):
     variant = (r.get("variant") or []) + ["(%s %s)" % kv for kv in sorted((r.get("exec") or {}).items())]
     return ([started(r), r.get("case"), r.get("mode"),
              " ".join(map(str, variant)), r.get("result")] + [g(r.get("checks"), c) for c in CHECKS]
-            + ["%s / %s" % (g(f, "wire_requests"), g(f, "harness_calls")), g(f, "subagents"),
+            + ["%s / %s" % (g(f, "wire_requests"), g(f, "harness_calls")), g(f, "native_only"), g(f, "subagents"),
                "%s / %s" % (g(tok, "input"), g(tok, "output")),
                ", ".join("%s %s" % kv for kv in sorted((g(f, "gaps") or {}).items())),
                "" if r.get("result") == "PASS" else "; ".join(map(str, r.get("why") or []))])

@@ -7,5 +7,6 @@ mode = "full"
 goalcup_home = "@SIGNIN_HOME@"
 model_host = "chatgpt.com"
 steps = ["kill-recorder@8", "kill-recorder@10"]
+keep = false  # the participant default: closed parts are pruned once the server holds them
 where = "here"
 build = "@BUILD@"

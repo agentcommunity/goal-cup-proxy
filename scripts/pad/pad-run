@@ -1135,16 +1135,17 @@ class Run:
             f = os.path.join("fetched", self.st["entry"])
             got = on and os.path.isfile(self.path(f, "rec.gcr.zst"))
             note = "; no fetched copy" if on and not got else ""
-            cmds, more = pc.verify_cmds(e, f if got else None, True), []
+            rec = f if got and self.s.get("keep") is False else e  # keep false: the local parts are pruned, the server copy is the record
+            cmds, more = pc.verify_cmds(e, f if got else None, True, rec), []
             if new:  # the entry goalcup continue started: the same check (and server compare), and its paths in both scans
                 fn = os.path.join("fetched", new[0])
                 more = [new[1]] + [fn] * (on and os.path.isfile(self.path(fn, "rec.gcr.zst")))
                 cmds += [(n + "-new", a) for n, a in pc.verify_cmds(new[1], fn if len(more) > 1 else None) if n.startswith("check")]
             if self.has("route-drop"):  # check.py: when decode_failed gaps started
-                write(self.path("verify", "gaps.json"), json.dumps(self.dump_lines(e, "gap")), 0o644)
-            self.st["mask_values"] = self.mask_values(e)  # check.py exact_values
+                write(self.path("verify", "gaps.json"), json.dumps(self.dump_lines(rec, "gap")), 0o644)
+            self.st["mask_values"] = self.mask_values(rec)  # check.py exact_values
             if self.has("kill-watchdog"):  # check.py: the seal's time is the record's last LINK (nothing follows the seal's)
-                write(self.path("verify", "seal.json"), json.dumps(([{}] + self.dump_lines(e, "link"))[-1]), 0o644)
+                write(self.path("verify", "seal.json"), json.dumps(([{}] + self.dump_lines(rec, "link"))[-1]), 0o644)
             for name, argv in cmds + [("secrets-plain", ["secrets", "--known", "known-plain", e] + [f] * got)]:
                 if name == "usage" and on and not got:  # C5 is the server copy's
                     continue

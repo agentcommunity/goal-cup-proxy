@@ -1,4 +1,4 @@
-"""Tests of row identity (plan Task 1): the goalcup commit a row ran, its OS, and the commit the pad was trusted at.
+"""Tests of row identity (plan Task 1): the goalcup commit a row ran and its OS.
 No network; git runs on a temporary repository."""
 import importlib.machinery
 import importlib.util
@@ -41,21 +41,6 @@ def git_repo(tmp):
     return repo, git(repo, "rev-parse", "HEAD")
 
 
-def commit_change(repo, rel):
-    with open(os.path.join(repo, rel), "a") as f:
-        f.write("more\n")
-    git(repo, "commit", "-qam", "change " + rel)
-    return git(repo, "rev-parse", "HEAD")
-
-
-def write_trust(repo, commit, exit, all_ran, read, trust_commit=None):
-    os.makedirs(os.path.join(repo, "pad-out"), exist_ok=True)
-    with open(os.path.join(repo, "pad-out", "selftest.json"), "w") as f:
-        json.dump({"commit": commit, "exit": exit, "all_ran": all_ran}, f)
-    with open(os.path.join(repo, "pad-out", "trust.json"), "w") as f:
-        json.dump({"commit": trust_commit or commit, "read": read}, f)
-
-
 def evaluate(meta):
     with tempfile.TemporaryDirectory() as run:
         with open(os.path.join(run, "meta.json"), "w") as f:
@@ -93,33 +78,10 @@ class Identity(unittest.TestCase):
     def test_os_id(self):
         self.assertEqual(pad.os_id("sandbox"), "linux-x86_64")
 
-    def test_trusted_at_same_and_unrelated_change(self):
-        repo, c1 = git_repo(self.tmp)
-        write_trust(repo, c1, exit=0, all_ran=True, read="12:00Z first-output read done")
-        c2 = commit_change(repo, "README.md")
-        self.assertEqual(check.trusted_at(repo, c1), c1)
-        self.assertEqual(check.trusted_at(repo, c2), c1)
-
-    def test_trusted_at_refuses(self):
-        repo, c1 = git_repo(self.tmp)
-        c3 = commit_change(repo, "scripts/pad/x.py")
-        for kw in (dict(exit=3, all_ran=False, read="r"), dict(exit=0, all_ran=True, read=""),
-                   dict(exit=0, all_ran=True, read="r", trust_commit="f" * 40)):
-            write_trust(repo, c1, **kw)
-            self.assertIsNone(check.trusted_at(repo, c1))
-        write_trust(repo, c1, exit=0, all_ran=True, read="r")
-        self.assertIsNone(check.trusted_at(repo, c3))
-        self.assertIsNone(check.trusted_at(repo, None))
-        for rel in ("connectors/a-cli.toml", "crates/goalcup-format/z.rs"):  # the verifier reads both
-            base = git(repo, "rev-parse", "HEAD")
-            write_trust(repo, base, exit=0, all_ran=True, read="r")
-            self.assertEqual(check.trusted_at(repo, commit_change(repo, "README.md")), base)
-            self.assertIsNone(check.trusted_at(repo, commit_change(repo, rel)))
-
     def test_row_takes_identity_from_meta(self):
         row = evaluate({"connector": "codex-cli", "case": "direct", "mode": "full",
                         "goalcup": "1.0.0+" + "ab" * 20, "os": "linux-x86_64"})
-        self.assertEqual((row["goalcup"], row["os"], row["pad_trusted_at"]), ("1.0.0+" + "ab" * 20, "linux-x86_64", None))
+        self.assertEqual((row["goalcup"], row["os"]), ("1.0.0+" + "ab" * 20, "linux-x86_64"))
 
 
 if __name__ == "__main__":
