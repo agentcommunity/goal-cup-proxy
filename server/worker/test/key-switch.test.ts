@@ -114,7 +114,6 @@ const sources = readdirSync(SRC)
  */
 const BEARER_ALLOWED: Record<string, string> = {
   "github.ts": "GitHub API token (GITHUB_TOKEN), not a Supabase key",
-  "mail.ts": "Resend API key (RESEND_API_KEY), not a Supabase key",
   "auth.ts": "reads the member's run credential (gcr_) from the incoming request",
   "device.ts": "reads TEST_APPROVAL_KEY from the incoming staging request",
 };

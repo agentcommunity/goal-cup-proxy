@@ -24,9 +24,8 @@ has a recording problem or has ended. Recording never waits on the network.
 | R2 | The chunks, one immutable object each. Private. |
 | Supabase (Postgres) | Runs, entries, chunk index, heartbeats, notices, device requests, credentials (hashes only). The Worker calls one SQL function per step. |
 | `DeviceLimiter` (Durable Object) | Counts calls per minute: the device flow per address or code, and per member the starts that ask GitHub and the heartbeats. |
-| Resend | Sends the run emails. |
 | GitHub API | Checks `repo_url` at open; reads the judged commit after the deadline. |
-| Website (another repo) | Owns the database schema and migrations, sign-up, terms, the approval page and the member's address. |
+| Website (another repo) | Owns the database schema and migrations, sign-up, terms, the approval page, the member's address, and the email queue that sends the run emails. |
 
 **A byte store.** The Worker never decompresses, never parses a chunk and never holds a chunk body in
 memory: it checks the headers, pipes the body into R2 and lets R2 check the SHA-256. A chunk is a byte
@@ -145,10 +144,9 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `src/auth.ts` | Bearer run credential to member, and the one run it may touch |
 | `src/runs.ts` | Open, continue, position, heartbeat, and the seal (`trySeal`) |
 | `src/chunks.ts` | The chunk upload: early refusals, retry rule, streaming to R2, atomic commit, the seal on the completing chunk |
-| `src/notices.ts` | The 5-minute cron: close runs, record the judged GitHub commit, queue the run emails, purge expired device requests |
+| `src/notices.ts` | The 5-minute cron: close runs, record the judged GitHub commit, queue the run emails and hand them to the website's email queue, purge expired device requests |
 | `src/notes.ts`, `src/advisories.json` | Server notes: the rows of `advisories.json` that match a run's connector, harness version and OS, sent as `notes` in the open and continue answers |
 | `src/github.ts` | The GitHub API: the judged commit (last push before the deadline) and the headers every GitHub call carries |
-| `src/mail.ts` | Sends each queued notice once through Resend |
 | `src/db.ts` | The `Db` interface: one method per step, and the run-state rules (`endsAt`, `statusAt`) |
 | `src/db-supabase.ts` | Production: one Postgres function per step, through PostgREST RPC |
 | `src/db-local.ts` | `wrangler dev` and tests only: JSON state in the R2 bucket under `state/`, atomic by etag |
@@ -157,7 +155,7 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Holds `20261105100000_goal_cup_purge_device_requests.sql` |
 | `scripts/check-sql.sh`, `sql-scenarios.sql` | Applies the mirror (and any pending migration) to a throwaway local Postgres, smoke-calls the new functions, runs the Worker's scenarios, and 8 sessions at once on one chunk and one device pickup |
 | `scripts/delete-test-runs.sh` | Deletes all organizer test runs, rows and R2 objects in the traces and usage buckets ([OPERATING](../../docs/OPERATING.md#test-runs)) |
-| `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `mail`, `device-unit`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
+| `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `device-unit`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
 
 ## Configuration
 
@@ -178,8 +176,6 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | `GITHUB_CHECK` | off | `on` makes `POST /v1/runs` ask GitHub that `repo_url` is a public repository (`wrangler.toml` sets `on`; `npm run dev` and the tests turn it off). A missing or private repository is `400`; so is a repository that already has a commit (it must be empty when the run opens: `GET /repos/<owner>/<repo>/commits?per_page=1` answers `409` for an empty one); GitHub unreachable, rate-limiting or answering anything else is `502`, which goalcup retries. A practice open never asks: a practice run judges nothing. |
 | `MAINTENANCE`, `MAINTENANCE_RETRY_AFTER` | off, `300` | `on` makes every call answer `503 maintenance` with that `Retry-After`, before authentication and before any body is read. The cron does nothing while it is on. |
 | `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE`, `DEVICE_TOKEN_PER_MINUTE` | `120`, `30`, `1200` | Device-flow limits: starts per client address, polls per device code, polls per client address (abuse cap). |
-| `NOTICE_FROM` | none | Sender of the run emails. Needed once `RESEND_API_KEY` is set. |
-| `NOTICE_RECIPIENT_OVERRIDE` | none | Send every run email to this one address instead of the member. A staging Worker refuses to send without it. |
 | `RUN_SECONDS`, `CLOSE_AFTER_SECONDS`, `START_WINDOW_OPENS`, `START_WINDOW_CLOSES` | none | **Tests only, honoured only with `DB_BACKEND=local`** (anywhere else the Worker answers `500 misconfigured`). Run length in seconds, seconds until a finished run closes (production: 24 hours, fixed), and the competition start window (RFC 3339; an unset edge is open). In production the window is the event's row in the database. |
 
 Secrets (`wrangler secret put <NAME>`; locally in `.dev.vars`):
@@ -189,7 +185,6 @@ Secrets (`wrangler secret put <NAME>`; locally in `.dev.vars`):
 | `SUPABASE_URL`, `SUPABASE_KEY` | The project URL, and this environment's own Supabase secret API key (`sb_secret_...`). Any other key kind, including a legacy JWT, is refused (`misconfigured`). The key is sent on `apikey` only, and the Worker logs `key_switch holder=H23 key_fp=<12 hex> key_kind=sb_secret` once per isolate (the first 12 hex of its sha256, never the key). A secret key acts as `service_role`; the Worker's code, not the key, limits it to `public.goal_cup_upload_*`. Not the community-wide service key. |
 | `RATE_LIMIT_KEY` | Random, at least 32 characters: the HMAC key of every rate-limit key. A deployment answers every device call, checked start and heartbeat `500 misconfigured` without it. |
 | `GITHUB_TOKEN` | Read-only token for public repositories. Required in production and staging: the cron reads each run's judged commit (repository, activity and possibly `commits/HEAD`), and the unauthenticated rate limit is shared by every Worker on Cloudflare's egress addresses. Without it the cron logs `WARNING: GITHUB_TOKEN is not set` and carries on. |
-| `RESEND_API_KEY` | Switches the run emails on. Send-only. |
 | `TEST_APPROVAL_KEY` | **Tests and staging only.** Switches on `POST /v1/device/approve`, which approves a device request as any member. Set anywhere else, every call answers `500 misconfigured`. Unset, the route is `404`. Never set it in production. |
 
 `test/config.test.ts` reads `wrangler.toml` and fails if the top level names `TEST_APPROVAL_KEY` or
@@ -344,7 +339,7 @@ cannot find a good version, switch maintenance on and ask the owner.
 
 - Workers Logs are on in `wrangler.toml` for production and for staging. They keep the Worker's own
   `console.error` lines: `misconfigured: ...`, `supabase <fn>: ...`, `tick <step> <run_id>: ...`,
-  `unhandled: ...` (a `500 internal`), `mail notice ...`, `r2-put-unrecognised-error` and `seal-failed <run_id>: ...` (the client repeats its
+  `unhandled: ...` (a `500 internal`), `r2-put-unrecognised-error` and `seal-failed <run_id>: ...` (the client repeats its
   final heartbeat, which tries the seal again), and the
   warnings `large-run <run_id> stored=<bytes>` (each 10 GiB a run crosses) and `counts-dropped <run_id>`
   (a heartbeat's `counts` had the wrong shape and was not kept). Read them in the Cloudflare dashboard:
@@ -565,14 +560,16 @@ run as before. Expired device requests stay in the table until it lands.
 ## The cron
 
 `scheduled` in `src/index.ts` runs `runTick` (`src/notices.ts`) every 5 minutes. Five steps, in this
-order, each in its own try/catch: `closeRuns`, `recordFinalCommits`, `queueNotices`, `sendNotices`
-(`src/mail.ts`) and `purgeDevices` (deletes device requests that expired more than a day ago; needs
-the [pending migration](#deploying-a-pending-migration)). All take the time as a parameter. All but `sendNotices` and `purgeDevices` read `Db.runsForTick(now)` (open
-runs, and runs that ended in the last 48 hours). Every notice is decided here, never in a request handler, and a
-staging Worker sends every email to its test inbox. The constants (20 minutes of silence, idle at 3
-and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked, an hour of grace for a
-`404` or a failing activity API, 50 runs asked of GitHub per tick, 20 emails per tick) are in
-`notices.ts`, `github.ts` and `mail.ts` and have no variable. The rules are in
+order, each in its own try/catch: `closeRuns`, `recordFinalCommits`, `queueNotices`, `claimNotices`
+(one database call that hands up to 200 due notices to the website's email queue; the database
+writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`)
+and `purgeDevices` (deletes device requests that expired more than a day ago; needs
+the [pending migration](#deploying-a-pending-migration)). All take the time as a parameter. All but
+`claimNotices` and `purgeDevices` read `Db.runsForTick(now)` (open runs, and runs that ended in the
+last 48 hours). Every notice is decided here, never in a request handler. The constants (20 minutes
+of silence, idle at 3 and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked,
+an hour of grace for a `404` or a failing activity API, 50 runs asked of GitHub per tick, 200 notices
+handed off per tick) are in `notices.ts` and `github.ts` and have no variable. The rules are in
 [UPLOAD-API](../../docs/UPLOAD-API.md#what-the-server-does-on-its-own).
 
 Cost: each step reads the run list with one call. `queueNotices` makes one call for the whole batch

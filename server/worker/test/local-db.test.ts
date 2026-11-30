@@ -503,15 +503,6 @@ test("a request that is not decided in time is expired; a denial is 403 until th
   assert.deepEqual(await db.pollDevice(other.device_sha256, "2026-11-06T09:15:00Z"), { kind: "expired" });
 });
 
-test("a login approval hands back the handle once and mints no credential", async () => {
-  const db = LocalDb.create(asR2(new FakeBucket()));
-  const dev = await newDevice({ purpose: "login" });
-  await db.createDevice(dev);
-  await db.approveDevice(CODE, "m1", true, "2026-11-06T09:05:00Z");
-  assert.deepEqual(await db.pollDevice(dev.device_sha256, "2026-11-06T09:06:00Z"), { kind: "approved", purpose: "login", handle: "m1" });
-  assert.deepEqual(await db.pollDevice(dev.device_sha256, "2026-11-06T09:06:01Z"), { kind: "expired" });
-});
-
 // ---- what the cron reads and writes ----------------------------------------------------------
 
 const beat = (at: string, over: Partial<HeartbeatArgs> = {}, entry = E1): HeartbeatArgs => ({ ...hb(0, G, false, entry), at, ...over });

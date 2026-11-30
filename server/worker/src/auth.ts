@@ -24,6 +24,6 @@ export async function authenticate(ctx: Ctx, request: Request): Promise<Auth> {
   if (m === null) throw unauthorized("Send your run credential as 'Authorization: Bearer <credential>'.");
   const hash = await sha256Hex(m[1]!);
   const cred = await ctx.db.credential(hash, formatTime(ctx.now()));
-  if (cred === null) throw unauthorized("That credential is not known or has expired. Run `goalcup login` again.");
+  if (cred === null) throw unauthorized("That credential is not known or has expired. The server takes nothing more for this run.");
   return { member: cred.member_id, credential: hash, run_id: cred.run_id, mode: cred.mode };
 }

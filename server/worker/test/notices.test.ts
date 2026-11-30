@@ -903,6 +903,19 @@ lifecycle("a failing purge step does not stop the other cron steps", async (r) =
   assert.equal(logged.filter((l) => l.startsWith("tick purgeDevices:")).length, 2, logged.join("\n"));
 }, HOUR);
 
+lifecycle("every tick hands the due notices off, 200 at a time", async (r) => {
+  const claim = mock.method(LocalDb.prototype, "claimNotices"); // a spy: it calls through
+  try {
+    await r.tick();
+    r.after(5 * MIN);
+    await r.tick();
+  } finally {
+    claim.mock.restore();
+  }
+  // 200 is the database's cap per call.
+  assert.deepEqual(claim.mock.calls.map((c) => c.arguments), [[200, T0], [200, t(5 * MIN)]]);
+});
+
 lifecycle("while the maintenance switch is on the cron does nothing", async (r) => {
   await r.start(await r.cred("alice"), "s1");
   await runTick({ ...r.env, MAINTENANCE: "on" });

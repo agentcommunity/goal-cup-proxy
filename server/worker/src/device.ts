@@ -48,7 +48,7 @@ export function normalizeUserCode(input: string): string | null {
 export async function createDevice(ctx: Ctx, request: Request): Promise<Response> {
   await limitAddress(ctx.env, request, "start");
   const b = await readJson(request, BODY_MAX);
-  const purpose = enumField<DevicePurpose>(b, "purpose", ["login", "run"]);
+  const purpose = enumField<DevicePurpose>(b, "purpose", ["run"]);
   const mode = enumField<RunMode>(b, "mode", ["competition", "practice", "test"]);
   const connector_id = strField(b, "connector_id", 128);
   const tracer_version = proxyVersionField(b);
@@ -106,7 +106,6 @@ export async function pollDevice(ctx: Ctx, request: Request): Promise<Response> 
     case "pending":
       return json(202, { status: "pending" });
     case "approved":
-      if (poll.purpose === "login") return json(200, { status: "approved", purpose: "login", account: { handle: poll.handle } });
       return json(200, { status: "approved", purpose: "run", credential: poll.credential_plain, expires_at: poll.expires_at });
     case "denied":
       throw new ApiError(403, "forbidden", "This sign-in was denied on the website.");

@@ -218,8 +218,6 @@ test("the 5-minute cron runs in production and in staging; staging is a Worker o
   assert.equal(tables["env.staging.triggers"]!.crons, '["*/5 * * * *"]');
   assert.equal(tables[""]!.name, "goalcup-ingest");
   assert.equal(tables["env.staging"]!.name, "goalcup-ingest-staging");
-  assert.equal(tables["env.staging.vars"]!.NOTICE_RECIPIENT_OVERRIDE, "delivered@resend.dev"); // staging never emails a member
-  assert.ok(!("NOTICE_RECIPIENT_OVERRIDE" in tables.vars!));
   assert.equal(tables[""]!.workers_dev, "false"); // production: custom domain only
   assert.equal(tables[""]!.routes, '[{ pattern = "ingest.agentcommunity.org", custom_domain = true }]');
   // wrangler DOES inherit `routes`: without this, a staging deploy moves the production custom domain

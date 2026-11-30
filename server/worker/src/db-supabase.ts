@@ -19,7 +19,6 @@
 import type {
   ApproveDeviceResult,
   ChunkRecord,
-  ClaimedNotice,
   CommitChunkArgs,
   CommitChunkResult,
   ContinueRunArgs,
@@ -33,7 +32,6 @@ import type {
   HeartbeatArgs,
   HeartbeatResult,
   NoticeArgs,
-  NoticeOutcome,
   OpenRunArgs,
   OpenRunResult,
   RunRow,
@@ -42,7 +40,7 @@ import type {
   SealResult,
   TickRun,
 } from "./db.ts";
-import { NOTICE_KINDS, NO_FINAL_DETAIL } from "./db.ts";
+import { NO_FINAL_DETAIL } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { RUN_ID, isEntryId, isHex64, isTime } from "./util.ts";
 
@@ -112,14 +110,6 @@ const ENTRY_SHAPE: Record<string, Check> = {
   seal_sha256: nullable(hex64),
   baseline_sha256: nullable(hex64),
   sealed_at: nullable(isTime),
-};
-const NOTICE_SHAPE: Record<string, Check> = {
-  id: uint,
-  kind: oneOf(...NOTICE_KINDS),
-  run_id: RUN_SHAPE.run_id!,
-  to: nullable(text),
-  subject: text,
-  text: text,
 };
 const CHUNK_SHAPE: Record<string, Check> = {
   entry_id: isEntryId,
@@ -265,14 +255,12 @@ export class SupabaseDb implements Db {
   async pollDevice(deviceSha256: string, now: string): Promise<DevicePoll> {
     const v = (await this.#rpc("upload_poll_device", { p_device_hash: deviceSha256, p_now: now })) as {
       result?: unknown;
-      purpose?: "login" | "run";
+      purpose?: "run";
       credential?: string;
       expires_at?: string;
-      handle?: string;
     } | null;
     const result = this.#word("upload_poll_device", v?.result, ["pending", "approved", "denied", "expired"] as const);
     if (result !== "approved") return { kind: result };
-    if (v?.purpose === "login" && typeof v.handle === "string") return { kind: "approved", purpose: "login", handle: v.handle };
     if (v?.purpose === "run" && typeof v.credential === "string" && typeof v.expires_at === "string") {
       return { kind: "approved", purpose: "run", credential_plain: v.credential, expires_at: v.expires_at };
     }
@@ -407,18 +395,14 @@ export class SupabaseDb implements Db {
     throw new ApiError(502, "upstream_error", "The database answered with something unexpected.");
   }
 
-  async claimNotices(limit: number, now: string): Promise<ClaimedNotice[]> {
+  async claimNotices(limit: number, now: string): Promise<void> {
     const v = await this.#rpc("upload_claim_notices", { p_limit: limit, p_now: now });
-    if (!Array.isArray(v)) {
-      console.error(`supabase upload_claim_notices: expected a list of notices`);
+    // The database hands the mail off itself and answers []. Notices in the answer mean an older
+    // function claimed rows that nobody will send.
+    if (!Array.isArray(v) || v.length !== 0) {
+      console.error(`supabase upload_claim_notices: expected an empty list`);
       throw new ApiError(502, "upstream_error", "The database answered with something unexpected.");
     }
-    return v.map((row) => this.#row<ClaimedNotice>("upload_claim_notices", row, "notice", NOTICE_SHAPE));
-  }
-
-  async finishNotice(id: number, outcome: NoticeOutcome, to: string | null, detail: string, now: string): Promise<void> {
-    const v = await this.#rpc("upload_finish_notice", { p_id: id, p_outcome: outcome, p_to: to, p_detail: detail, p_now: now });
-    this.#word("upload_finish_notice", v, ["ok", "not_found"] as const);
   }
 
   async recordFinalCommit(memberId: string, runId: string, commit: string, at: string, d: FinalCommitDetail = NO_FINAL_DETAIL): Promise<void> {

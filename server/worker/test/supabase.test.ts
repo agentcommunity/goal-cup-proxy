@@ -82,13 +82,11 @@ test("pollDevice -> upload_poll_device; the credential comes back once", async (
   const calls = stub(
     { result: "pending" },
     { result: "approved", purpose: "run", credential: "gcr_" + H("1"), expires_at: "2026-11-06T10:05:00Z" },
-    { result: "approved", purpose: "login", handle: "alice" },
     { result: "denied" },
     { result: "expired" },
   );
   assert.deepEqual(await db().pollDevice(H("d"), "t"), { kind: "pending" });
   assert.deepEqual(await db().pollDevice(H("d"), "t"), { kind: "approved", purpose: "run", credential_plain: "gcr_" + H("1"), expires_at: "2026-11-06T10:05:00Z" });
-  assert.deepEqual(await db().pollDevice(H("d"), "t"), { kind: "approved", purpose: "login", handle: "alice" });
   assert.deepEqual(await db().pollDevice(H("d"), "t"), { kind: "denied" });
   assert.deepEqual(await db().pollDevice(H("d"), "t"), { kind: "expired" });
   assert.deepEqual(calls[0], { fn: "upload_poll_device", args: { p_device_hash: H("d"), p_now: "t" } });
@@ -309,10 +307,17 @@ test("credential row with a wrong mode is a 502", async () => {
   }
 });
 
-test("a claimed disk_full notice is a notice the Worker knows", async () => {
-  const n = { id: 7, kind: "disk_full", run_id: "r0000000000000001", to: null, subject: "s", text: "t" };
-  stub([n]);
-  assert.deepEqual(await db().claimNotices(20, T), [n]);
+test("claimNotices -> upload_claim_notices(p_limit, p_now); an answer with notices in it is a 502", async () => {
+  const calls = stub([], [{ id: 7, kind: "started", run_id: "r0000000000000001", to: "m@example.test", subject: "s", text: "t" }]);
+  await db().claimNotices(200, T);
+  assert.deepEqual(calls[0], { fn: "upload_claim_notices", args: { p_limit: 200, p_now: T } });
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(db().claimNotices(200, T), (e) => e instanceof ApiError && e.status === 502);
+  } finally {
+    console.error = quiet;
+  }
 });
 
 const tickRun: TickRun = {
@@ -558,4 +563,8 @@ test("every notice kind the Worker queues is allowed by the notices CHECK constr
   assert.deepEqual([...allowed].sort(), [...NOTICE_KINDS].sort());
   const text = lastFunctionBody("goal_cup_tracer.notice_text");
   for (const kind of NOTICE_KINDS) assert.equal(text.split(`WHEN '${kind}'`).length - 1, 2, `notice_text: ${kind} needs a subject and a body`);
+});
+
+test("a staging Worker never emails a member: the database sends a staging caller's notices to the test inbox", () => {
+  assert.match(lastFunctionBody("public.goal_cup_upload_claim_notices"), /IF v_staging THEN\s+v_to := 'delivered@resend\.dev';/);
 });

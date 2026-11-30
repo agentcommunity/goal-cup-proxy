@@ -21,7 +21,7 @@ pattern such as `~/.pad-keys/<key name>` names no key. This page names secrets o
 | Test event | `test` | `test-staging` | any |
 | Database | the website's Supabase project, schema `goal_cup_tracer` | the same project | JSON state in the simulated bucket |
 | Supabase key / role | `goalcup_ingest_production` / `goal_cup_ingest_production` | `goalcup_ingest_staging` / `goal_cup_ingest_staging` | none |
-| Resend key | `goalcup-ingest-production` (send-only) | `goalcup-ingest-staging` (every mail goes to `delivered@resend.dev`) | none |
+| Run emails | the website's email queue (the cron hands each due notice to it) | the same queue; every mail goes to `delivered@resend.dev` | none (the outbox rows stay under `state/notices/`) |
 | Test approval route | never | on (`STAGING=on` and the `TEST_APPROVAL_KEY` secret) | on (`.dev.vars`) |
 | Approval page | `https://agentcommunity.org/goalcup/approve` (the website) | the same | the test route |
 
@@ -65,8 +65,9 @@ Before the window opens:
    covers `traces/goalcup-cup-2026/`.
 8. `MAINTENANCE` is `off`.
 
-Emails go out at most 20 each 5-minute tick (240 an hour). A burst of 1,500 `started` mails at the window
-opening drains over about six hours. The limit is `NOTICES_PER_TICK` in `server/worker/src/mail.ts`.
+The cron hands at most 200 due emails to the website's email queue each 5-minute tick, oldest first
+(the most the database takes in one call). A burst of 1,500 `started` mails at the window opening is
+handed off in 8 ticks, about 40 minutes, and the website's queue sends them.
 
 ## Deploy
 
@@ -92,7 +93,7 @@ There is no rollback to the 0.7 Worker. A bad 1.0 Worker is held with `MAINTENAN
 only to a 1.0 version).
 
 Secrets are set with `npx wrangler secret put <NAME>` (add `--env staging` for staging): `SUPABASE_URL`,
-`SUPABASE_KEY`, `RATE_LIMIT_KEY`, `GITHUB_TOKEN`, `RESEND_API_KEY`, and for staging only `TEST_APPROVAL_KEY`
+`SUPABASE_KEY`, `RATE_LIMIT_KEY`, `GITHUB_TOKEN`, and for staging only `TEST_APPROVAL_KEY`
 ([meanings](../server/worker/README.md#configuration)). Never set `DB_BACKEND=local` or `TEST_APPROVAL_KEY`
 in the production block; `test/config.test.ts` fails if you do. Watch a deploy with `npx wrangler tail`; the
 log lines are listed under [Logs](../server/worker/README.md#logs).
@@ -294,8 +295,8 @@ or the client's own count to the deadline. Fix the server and the runs catch up.
 | A participant lost their machine mid-run | `goalcup continue` works only on the machine that started the run (it needs that run's saved approval). On another machine nothing continues; the run ends at its deadline with what was uploaded. |
 | A participant's recording is off but their agent still runs | `goalcup recover` on the same machine restarts the recorder in place on the same port, never touches the agent, and the time between is a gap. It refuses if the agent has exited (then `goalcup continue`) or the part is sealed. After it, `goalcup seal` and the deadline seal the part but leave the agent running. No server action; the `silence` email (no heartbeat for 20 minutes) already told them. |
 | Wrong run is the main run | An account has one main run; a later competition start replaced it. `GET /v1/runs/{id}` on the first shows `ends_at` = the second's start. This is by design. |
-| Emails are late | At most 20 go out per 5-minute tick. The queue drains by itself; raise `NOTICES_PER_TICK` in `mail.ts` to speed it. Check `RESEND_API_KEY` and `NOTICE_FROM` are set. |
-| A secret leaked (Supabase, Resend, GitHub, Cloudflare) | Revoke it at its provider, create a new one, `npx wrangler secret put` it, deploy. Treat the old value as public. |
+| Emails are late | The cron hands at most 200 to the website's email queue each 5-minute tick, oldest first, and the backlog drains by itself. If none arrive, look for `tick claimNotices:` in `npx wrangler tail`, then at the website's email queue. |
+| A secret leaked (Supabase, GitHub, Cloudflare) | Revoke it at its provider, create a new one, `npx wrangler secret put` it, deploy. Treat the old value as public. |
 
 **A bug in goalcup during the event.** The owner finds the open runs it hits by `tracer_version` on each run's
 newest row in `goal_cup_tracer.entries` (a read-only SELECT; no API shows it). Fix it on `main` and
