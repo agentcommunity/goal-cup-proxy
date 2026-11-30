@@ -45,8 +45,8 @@ sh scripts/gate.sh full   # before a release
 ```
 
 A local run is not required. If you ran one, paste its last line (`gate <tier>: PASS in <N>s` or
-`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is the skill's
-[step 3](skills/adding-a-capture-harness/SKILL.md#the-recipe); a facts-only PR's is
+`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is the
+[skill](skills/adding-a-capture-harness/SKILL.md)'s offline check; a facts-only PR's is
 `python3 scripts/check-links.py`. If the gate, yours or CI's, fails in a test your change did not
 touch, name that test in the PR: a maintainer fixes core.
 
@@ -66,23 +66,18 @@ touch, name that test in the PR: a maintainer fixes core.
 
 ## Adding a harness
 
-A harness is data: no `.rs` file, no test, no decoder. [The skill](skills/adding-a-capture-harness/SKILL.md)
-is the one recipe, for you or your coding agent: which case is yours, the checklist of files, and
-the test pad run. A maintainer acknowledges a connector PR within 7 days, which is not a promise to
-merge, and reruns the pad on staging; a pass gives the tier. The Edition 01 cutoff:
-[RULES](docs/RULES.md#timeline).
-
-A new rule that connectors cannot express (D42, D84; [when](docs/HARNESS-ONBOARDING.md#do-i-need-a-core-change))
-is a separate core PR with a `docs/DECISIONS.md` entry. Pad results are synthetic: they say
-"recorded in a test", not "works for every user". Never commit a real trace, a key, `pad-out/` or
-`target/`, and read any fixture by eye first.
+Follow [the skill](skills/adding-a-capture-harness/SKILL.md): it is the one recipe, and its "When data
+is not enough" section says when a harness needs a core PR first. A maintainer answers a connector PR
+within 7 days, which is not a promise to merge, and runs the staging pad, which sets the tier. The
+Edition 01 cutoff: [RULES](docs/RULES.md#timeline).
 
 ### Reviewing a connector pull request
 
-A connector is trusted data compiled into every build, so a code owner reads each field. Check:
+A connector is trusted data compiled into every build, so a code owner reads each field. The
+loader refuses a model address and a variable the code owns
+([load checks](docs/CONNECTOR-SCHEMA.md#load-checks)). Check what it cannot:
 
-- the connector sets no base URL and no endpoint setting;
-- no proxy or CA variable appears outside `ca_env`;
+- no setting in `no_prompts` or `update_off` names an endpoint;
 - `env` holds no key, token or user path, and no variable that names a command, hook or host;
 - `secret_files` covers the harness's key files, and no `native` row copies a file that holds
   keys, tokens or a search index;

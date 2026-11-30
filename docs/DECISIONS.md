@@ -438,7 +438,7 @@ per-connector allowlist rows. A new connector, a model bump or a new variable is
   `--host`, `--server`, `--url`. A `goal_flag` may not say it runs, evaluates or loads its value.
   How much the harness may do (model, sandbox, permissions) is not a capture rule.
 - **Review sees** what a rule cannot: a dropped flag that capture needs, a value that re-enables
-  self-update. These are on the reviewer checklist ([HARNESS-ONBOARDING](HARNESS-ONBOARDING.md)).
+  self-update. These are on the reviewer checklist ([CONTRIBUTING](../CONTRIBUTING.md#reviewing-a-connector-pull-request)).
 - **Closed lists stay core PRs with a DECISIONS entry:** the CA modes and
   CA-name shape (`capture_policy::ca_env_problem`), the shared provider host table
   (`providers.toml`), and the redaction rule forms (`harness::RedactionRule`). The field name or
@@ -672,7 +672,7 @@ Hermes runs however the participant set it up, as Codex does (D39, D57).
   scan (`key-scan.txt`), no secret-aware tee and no keyed-run upload rule: every run uploads
   under the same rules. Redaction of what the harness itself sends (D36, D60, `masked_key`) is
   unchanged.
-  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
+  - *Superseded: the harness gets the participant's environment; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns).*
 
 This supersedes D40's Hermes clause, D41's seed and key-scan clauses, D43 ruling 2, D49 and D50.
 
@@ -859,7 +859,7 @@ that stops to ask for approval stalls until its deadline (lx-codex and lx-claude
   config home, a key, the accepted values; read like `capture.model_host_from`, D62). `goalcup
   prep` reads them and, when one is not set, adds one recommendation with the doc's link to the
   harness home step. It never changes the setting and never fails or holds back a step for it.
-- **One setup guide for participants** (fix plan v8). [HARNESS-SETUP](HARNESS-SETUP.md) gathers
+- **One setup guide for participants** (fix plan v8). HARNESS-SETUP (deleted; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns)) gathered
   every setting a 168-hour run needs, per harness. Prep's recommendation links to the harness's
   section there, named by the connector's `participant.setup_section`, and prep's harness step
   always points to it ("Before a long run, read ...").
@@ -942,7 +942,7 @@ ok." Goal Cup Proxy reads, stores, logs and passes no key, GitHub token included
   `~/.config/git/config`; with both, start says the second is not used); `GH_CONFIG_DIR`, their
   own or `~/.config/gh`; and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, which a Linux
   keyring helper needs. A token variable such as `GH_TOKEN` is not carried.
-  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
+  - *Superseded: the harness gets the participant's environment; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns).*
 - **What it gives up.** The agent can push to any repository the participant's login can (the
   owner accepts this). A `git config --global` the agent runs writes the participant's real git
   config, which `GIT_CONFIG_GLOBAL` names. A push over SSH is not seen by the recording proxy; the judged commit is
@@ -1468,5 +1468,9 @@ refuses a proxy network instead"). Written down on 29 Nov 2026, after audits rai
 part that is recording; it applies from the next `goalcup continue`. D70's guard kept a forced
 update talking to the running daemon. D75 and D84 removed the daemon and its control API, so that
 reason is gone. `--force` is still accepted and does nothing, for install lines from 1.x.
+
+One double fault is accepted (owner, decision 11): if a cleaner empties `<cache>/goalcup/bin` during a
+part and an update lands, the pin falls back to the installed path, so a restarted recorder can run the
+new build under the old watchdog.
 
 This supersedes D70's "Never update over a run".

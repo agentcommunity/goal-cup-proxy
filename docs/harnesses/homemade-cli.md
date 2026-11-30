@@ -5,7 +5,7 @@ shipped connector. Tier: always "not verified", because the test pad has no buil
 install.
 
 This connector is for an agent loop you wrote yourself. A product someone else publishes, open
-source or not, needs its own connector ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), and that
+source or not, needs its own connector ([the skill](../../skills/adding-a-capture-harness/SKILL.md)), and that
 connector counts for Edition 01 only if it is merged before the cup release tag (see
 [RULES](../RULES.md#timeline)). The rules for a run with your loop, including its public source,
 are in [RULES](../RULES.md#harness-support).
@@ -50,7 +50,7 @@ are in [RULES](../RULES.md#harness-support).
    differs from the last part's is shown on the continue screen and kept in the record.
 6. **Send every model call over `https` through `HTTPS_PROXY`,** and trust goalcup's certificate
    from `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` or `NODE_EXTRA_CA_CERTS`
-   ([what goalcup sets](../HARNESS-SETUP.md#what-goalcup-sets-at-launch)). goalcup never sets
+   ([what goalcup sets](../CONNECTOR-SCHEMA.md#variables-the-code-owns)). goalcup never sets
    `HTTP_PROXY`. To record a model host goalcup does not list, add it with
    `goalcup setup --record-host <host>`.
 7. **Your loop may be built on any SDK,** including the Claude Agent SDK and the Codex SDK, which

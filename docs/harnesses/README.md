@@ -46,7 +46,7 @@ The full list of limits is in section 8 of each product sheet.
   `PATH` as `homemade-agent` and use `--harness homemade`: [what it must do](homemade-cli.md).
 - **A product not in the table** (for example Cursor CLI or Aider) is not in this build, and a run
   with it does not count. It joins with its own connector
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), or ask for it with a
+  ([the skill](../../skills/adding-a-capture-harness/SKILL.md)), or ask for it with a
   [harness request](https://github.com/agentcommunity/goal-cup-proxy/issues/new?template=harness_request.yml).
   A connector reaches participants only in a release, and counts for Edition 01 only if it is
   merged before the cup release tag (see [RULES](../RULES.md#timeline)). A `facts only` sheet is
@@ -73,9 +73,8 @@ The `Status:` line takes one of three values:
 
 - **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it. This is source
   inclusion, not a claim that participant binaries are published or event practice is complete.
-- **core ready, connector pending**: no closed rule
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md#do-i-need-a-core-change)) needs a core change, but no
-  connector exists yet.
+- **core ready, connector pending**: no loader rule
+  ([load checks](../CONNECTOR-SCHEMA.md#load-checks)) needs a core change, but no connector exists yet.
 - **facts only**: Goal Cup Proxy needs a core change first, a key fact is unknown, or the harness
   with its prompts off still blocks something a run needs (shell commands, `git push`; section 8
   says what; for that last one a maintainer decides in the PR whether it can take part).
@@ -88,6 +87,6 @@ sheet in its description and does not repeat it.
 When a release changes something a sheet says (a path, a variable, the session format, an auth
 flow, a host), open a PR that edits the sheet and updates "Facts for version" and "Last checked".
 If the harness has a connector, change the connector in the same PR and follow
-[HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md) again. A new build of a known harness needs no
+[the skill](../../skills/adding-a-capture-harness/SKILL.md) again. A new build of a known harness needs no
 connector change when the sheet's facts still hold: builds are recorded, never refused
 ([Harness versions](../CONNECTOR-SCHEMA.md#harness-versions)).

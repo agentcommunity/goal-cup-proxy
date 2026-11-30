@@ -69,7 +69,7 @@ Source words: "docs" is [docs.factory.com](https://docs.factory.com/cli/configur
 
 ## Run without permission prompts
 
-`sessionDefaultSettings.autonomyLevel` in `settings.json`: `off` (default, manual approval), `low`, `medium`, `high` ([docs](https://docs.factory.com/cli/configuration/settings)). The connector's `no_prompts` row writes `high` into the isolated home. An org cap (`maxAutonomyLevel`) can lower it. See [HARNESS-SETUP](../HARNESS-SETUP.md).
+`sessionDefaultSettings.autonomyLevel` in `settings.json`: `off` (default, manual approval), `low`, `medium`, `high` ([docs](https://docs.factory.com/cli/configuration/settings)). The connector's `no_prompts` row writes `high` into the isolated home. An org cap (`maxAutonomyLevel`) can lower it. The rows are in [the connector](../../connectors/droid-cli.toml).
 
 ## Pad result
 

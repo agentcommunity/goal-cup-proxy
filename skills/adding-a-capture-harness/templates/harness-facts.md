@@ -36,8 +36,8 @@ where the id first appears (stdout init event, stderr line, file name, preassign
 ## 5. Auth
 Subscription login vs API key; env var names; where credentials are stored per OS; any file derived
 from the key (fingerprints, owner files). Say how the key reaches the harness: a login or a key
-file in its config home, or an environment variable the participant exports; all three fit
-(docs/HARNESS-ONBOARDING.md#check-first). Say yes or no: does the harness have a variable that
+file in its config home, or an environment variable the participant exports; all three fit.
+Say yes or no: does the harness have a variable that
 moves its config and login (like `CODEX_HOME`)? Yes: the connector shares that config home. No:
 the connector's `home` map points `HOME` into the isolated home so the sign-in lasts.
 

@@ -20,7 +20,7 @@ files, build goalcup from your checkout and run the test pad. You add no `.rs` f
 3. **A product not in the table.** Every file in [the checklist](#the-checklist), then
    [the recipe](#the-recipe).
 4. **Facts only.** When a key fact is unknown, the harness needs a rule the loader refuses
-   ([Do I need a core change?](../../docs/HARNESS-ONBOARDING.md#do-i-need-a-core-change)), or its
+   ([load checks](../../docs/CONNECTOR-SCHEMA.md#load-checks)), or its
    no-prompts mode still blocks something a run needs (a shell command, `git push`; run one turn
    with prompts off and watch a proposed shell command, or read its confirm code), write only the
    facts sheet, `Status: facts only`, section 8 saying what blocks, and link it from
@@ -45,11 +45,11 @@ files, build goalcup from your checkout and run the test pad. You add no `.rs` f
       [`[usage]`](../../docs/CONNECTOR-SCHEMA.md#the-usage-table) table is optional (none: wire only).
 - [ ] `scripts/pad/harnesses/<id>.toml`, from [the template](templates/pad-harness.toml), and each
       config file it names. Its `key_route` is how a key reaches the harness: a login or a file in
-      its home, or the environment ([all fit](../../docs/HARNESS-ONBOARDING.md#check-first)).
+      its home, or the environment (all three fit).
 - [ ] A line per `[[versions]]` row in `crates/goalcup/tests/fixtures/version-lines.tsv`, if any.
 - [ ] A new model host in `connectors/model-hosts.toml`, and the vendor page naming it in the PR.
 - [ ] Its row in [the harness table](../../docs/harnesses/README.md#the-harnesses) (in connector-id
-      order) and in [What setup writes](../../docs/HARNESS-SETUP.md#what-setup-writes-per-harness).
+      order).
       No `connectors/tiers.toml` line: `scripts/pad/table` writes it.
 - [ ] In the PR description: a link to the sheet, step 3's output (your offline proof), and the
       pad's `row.json`, or "no row" (no pad key: the connector can merge as `not verified`; a

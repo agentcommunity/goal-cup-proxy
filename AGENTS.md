@@ -1,5 +1,20 @@
 # Working in this repository
 
+For every agent working in this repository. Find your task in the first table and read only what it names.
+
+## Your task
+
+| Your task | Read |
+|---|---|
+| Add or update a harness (connector, facts sheet, pad file) | [skills/adding-a-capture-harness/SKILL.md](skills/adding-a-capture-harness/SKILL.md), nothing else |
+| Change core (`crates/goalcup`, `crates/goalcup-format`, `crates/goalcup-verify`) | [ARCHITECTURE](docs/ARCHITECTURE.md), then the module |
+| Change the record format | [RECORD-FORMAT](docs/RECORD-FORMAT.md) |
+| Change the server | [server/worker/README.md](server/worker/README.md) |
+| Release | [packaging/README.md](packaging/README.md), [OPERATING](docs/OPERATING.md#releasing) |
+| Write or change a doc | [Writing docs](#writing-docs) |
+
+Every task: the rest of this file and [VISION.md](VISION.md).
+
 This repository holds Goal Cup Proxy (`goalcup`), the recorder for Goal Cup runs. One process on the
 participant's machine records every model request a coding agent's harness makes, through a loopback
 proxy, plus the harness's own session files, and writes every loss as a gap with a start and an end.
@@ -12,11 +27,6 @@ it later. Platforms, and what has been tested on each: [README](README.md#platfo
 The seven points are in [VISION.md](VISION.md#the-seven-points). Every change is judged against them.
 
 Less code is better. Cut before you add. Ready one week before the start window opens.
-
-Adding a harness? Follow [skills/adding-a-capture-harness/SKILL.md](skills/adding-a-capture-harness/SKILL.md); you do not need ARCHITECTURE or DECISIONS.
-
-Read first: [VISION.md](VISION.md), then [ARCHITECTURE](docs/ARCHITECTURE.md), then
-[DECISIONS](docs/DECISIONS.md) from "Owner decisions in force".
 
 ## Map
 
@@ -34,7 +44,7 @@ Read first: [VISION.md](VISION.md), then [ARCHITECTURE](docs/ARCHITECTURE.md), t
 | `packaging/` | Release packaging and `install.sh`. |
 
 The dependency rule: the recorder never links the verifier, and the verifier never links the
-recorder. They share only `goalcup-format`. No test guards this yet; the manifests are the only
+recorder. They share only `goalcup-format`. No test guards this; the manifests are the only
 check.
 
 Core code is `crates/goalcup` and `crates/goalcup-format`. The usage reader in
@@ -51,15 +61,14 @@ what it needs: [README](README.md#the-gate).
 ## Hard rules
 
 - **Never set a model base URL on any harness.** The only wire path is the loopback recording proxy,
-  reached through the harness's process-scoped `HTTPS_PROXY` (D1, D81). The test pad configures a
+  reached through the harness's process-scoped `HTTPS_PROXY`. The test pad configures a
   harness the way a participant would (for example pointing it at DeepSeek or a gateway, in
-  goalcup's isolated home); goalcup's own launch code never does. One exception (owner, 4 Nov
-  2026): a connector's `ca_settings` trust entry names the real provider address, never the proxy.
+  goalcup's isolated home); goalcup's own launch code never does. One exception: a connector's `ca_settings` trust entry names the real provider address, never the proxy.
 - **Goal Cup Proxy records and never manages the agent.** No prompting, no auto "keep going", no
-  finish tool. The participant types the prompt and may type only "keep going". One exception: D66,
+  finish tool. The participant types the prompt and may type only "keep going". One exception:
   the agent may ask `goalcup time-left` how much time is left (pull only, nothing is pushed). A full
   disk gets no special handling: the recorder restarts, then runs in null mode, and the harness
-  keeps working (D78).
+  keeps working.
 - **No harness names in core code.** A harness is data (a connector) plus shared modules.
 - **Never write into `~/.claude`, `~/.codex`, `~/.hermes` or any app-wide config.** Goal Cup Proxy
   makes isolated homes. A test that launches a harness uses a private `HOME`.
@@ -72,7 +81,7 @@ what it needs: [README](README.md#the-gate).
   added to one is `Option` or
   `#[serde(default)]`.
 - **Record raw, interpret later.** The recorder captures bytes. The verifier and the usage reader
-  judge them. Do not put rule logic in the recorder (D3).
+  judge them. Do not put rule logic in the recorder.
 
 ## Tests
 
@@ -87,7 +96,30 @@ prefix that asserts the same promise. Where they are:
 
 1. `sh scripts/gate.sh fast` passes. `full` too before a release.
 2. One reviewer reads each PR once.
-3. `README.md`, the participant guide or `TODO.md` is updated if behaviour changed.
+3. `README.md`, the participant guide or `TODO.md` is updated if behaviour changed. A connector PR
+   adds its row to [the harness table](docs/harnesses/README.md#the-harnesses).
+
+## Writing docs
+
+Every reader of a doc in this repository is an agent. Apply these rules to every doc you write or change.
+
+1. **Imperative, second person, present tense.** "Set `ca_env`.", not "A connector may set ...".
+2. **One fact, one home.** Other files link its anchor. Never copy a list (the seven points, the
+   variables the code owns, harness rows). Data the code holds (connector values, test names, pad
+   keys) is not copied into prose: link the file.
+3. **Tables before prose.** A choice is a table (trait to key). A procedure is numbered steps, each
+   with its command and expected output. A paragraph is at most 3 lines.
+4. **Exact paths, commands and error strings.** Every path in backticks, from the repository root.
+   Every command runs as written from the root. Every failure is quoted as the program prints it.
+5. **Say the expected output.** After each command: what success prints, and the exit codes.
+6. **No history.** No dates, "owner ruled", "since", "used to", "no longer", "yet", D-numbers or
+   PRD, seam or ledger references. A rule's reason is one clause. History lives in
+   [DECISIONS](docs/DECISIONS.md) and the `archive` branch.
+7. **No hedging.** "unknown" is a fact; "may", "should usually" and "slightly out of date" are not.
+8. **Stable anchors.** A heading that other files link keeps its text; rename it only with every
+   link in the same PR (`python3 scripts/check-links.py` finds a broken one).
+9. **Name the reader in the first line.** "For an agent adding a harness." One reader per file.
+10. **Plain short sentences**, with the terms of [ARCHITECTURE](docs/ARCHITECTURE.md#8-terms).
 
 Rust edition 2024, stable toolchain (`rust-toolchain.toml`). Questions about rules or scope go to
 the maintainer, Balazs Nemethi, not to a guess.
