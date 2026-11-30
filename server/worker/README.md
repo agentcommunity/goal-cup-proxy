@@ -517,7 +517,9 @@ There is no rollback to 0.7 after step 5. A bad 1.0 Worker is held with
 
 A migration in `sql/pending/` is applied by the owner, in the website repo, before the Worker that
 calls it is deployed. Pending now: `20261201100000_goal_cup_deployment_header.sql`. Until it is
-applied, the staging Worker works as production. The Worker can be deployed before or after it.
+applied, the staging Worker works as production. The Worker can be deployed before or after it. No
+Worker change from Tasks 17 or 18 goes to staging until it is applied and staging's test approval
+answers 200.
 
 1. `sh scripts/check-sql.sh` passes: it applies the mirror and the pending file to a throwaway
    Postgres and runs the Worker's scenarios.

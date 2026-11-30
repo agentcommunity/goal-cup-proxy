@@ -139,7 +139,8 @@ not deleted, it lists them in `delete-test-runs.failed`; retry only those with
 ### Release rows on the Mac
 
 Prerequisites: a clean checkout at the commit to release, `tmux`, the pad's usual environment (model keys,
-staging approval and fetch credentials) with `PAD_STAGING_URL` set, the Claude and ChatGPT sign-ins in
+staging approval and fetch credentials) with `PAD_STAGING_URL` set, staging's test approval answering 200
+(needs #389's migration and staging deploy), the Claude and ChatGPT sign-ins in
 `GOALCUP_SIGNIN_HOME` (default `~/gc-signin/home`), Claude Code and Codex at their harness files' `release_versions` first on `PATH`, and Hermes at its `release_versions` under `HARNESS_INSTALLS`
 (default `~/dev/harness-installs/hermes-cli-<version>/bin`). Then run `python3 scripts/pad/release-rows`: it builds
 HEAD into `~/gc-release-build/<sha8>`, checks the new build reaches staging, runs the rows of
