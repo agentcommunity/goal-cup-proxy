@@ -36,8 +36,8 @@ Test runs live under four bucket and prefix pairs, and only these:
 
 Test prefixes are never locked. The website repo owns the schema, migrations, sign-up, terms and the
 approval page. A schema change is a website migration; copy it to `server/worker/sql/goal-cup-tracer-upload.sql`
-in the same change. During the event week, schema changes are add-only. The 1.0 Worker needs no
-migration ([Worker README](../server/worker/README.md#how-it-is-built)).
+in the same change. During the event week, schema changes are add-only. The migrations the Worker needs
+are all applied ([Worker README](../server/worker/README.md#how-it-is-built)).
 
 ## Dates and checklist
 
@@ -45,7 +45,7 @@ All times UTC.
 
 | Date | What |
 |---|---|
-| From 23 Oct until the day before the start window opens | Dry-run window (production, `goalcup-dryrun-2026`). Dry runs can start on any day. |
+| From 23 Oct until 00:00 on the day before the start window opens | Dry-run window (production, `goalcup-dryrun-2026`). Dry runs can start on any day inside it. |
 | Before the start window opens | The cup release, from `main` ([Releasing](#releasing)): connectors, the skill, the push block and every screen are compiled in, so whatever a participant must get merges before its tag. Then `MIN_COMPETITION_VERSION` is raised to it and production deployed ([steps](../server/worker/README.md#set-the-minimum-competition-version)). Releases may continue during the cup. |
 | The day before the start window opens | The `EVENT_ID` switch, any time on that day ([EVENT_ID switch](../server/worker/README.md#event_id-switch)). The start window itself: [RULES](RULES.md#timeline). |
 | Start window | Date and length: [RULES](RULES.md#timeline). |
@@ -53,8 +53,9 @@ All times UTC.
 
 Before the window opens:
 
-1. The `goalcup-cup-2026` row in the website's `events` table has `start_window_opens` =
-   the start window's opening and closing times from [RULES](RULES.md#timeline) (UTC).
+1. The `goalcup-cup-2026` row in the website's `events` table has `start_window_opens` and
+   `start_window_closes` equal to the start window's opening and closing times from
+   [RULES](RULES.md#timeline) (UTC).
 2. The cup release is GitHub's latest release, and production carries the Worker from `main` ([Deploy](#deploy)) with `MIN_COMPETITION_VERSION` at the cup release.
 3. The `EVENT_ID` switch is done. Staging keeps its own event ids.
 4. The pad's release rows hold ([Releasing](#releasing)).
@@ -71,8 +72,7 @@ handed off in 8 ticks, about 40 minutes, and the website's queue sends them.
 
 ## Deploy
 
-Every deploy is a `wrangler` command run in `server/worker`, from `main` (staging: from the integration
-head), under the rules of [Deploy checks](../server/worker/README.md#deploy-checks): exactly one new
+Every deploy is a `wrangler` command run in `server/worker`, from `main`, under the rules of [Deploy checks](../server/worker/README.md#deploy-checks): exactly one new
 deployment, the domain still routes to `goalcup-ingest`, variables come from `wrangler.toml` only.
 
 ```sh
@@ -81,7 +81,7 @@ CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy --env staging  # staging
 CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy                # production: top level, no --env
 ```
 
-**Staging (agents may).** Deploy with `--env staging` from the integration head. It carries the same
+**Staging (agents may).** Deploy with `--env staging` from `main`. It carries the same
 `MIN_COMPETITION_VERSION` as production (`test/config.test.ts` fails if they differ), and every pad run uploads to it.
 
 **Production (the owner, after the merge to `main`).** The first 1.0 deploy was done on 27 Nov 2026
@@ -109,7 +109,7 @@ replaced, is left out of public numbers, and its emails go to the operator marke
 The pad answers whether a connector, on this build, against staging, records and uploads a copy the
 server holds whole. `python3.11 scripts/pad/pad scripts/pad/runs/<mode>.toml` runs it in a build sandbox
 and prints one table; the ladder is `micro`, `cycle` and `full`, and the other files in
-`scripts/pad/runs/` are acceptance (`a1` to `a5`), Linux tier rows (`core-claude-code`, `core-codex`, `core-hermes`), a template (`mini`) and a fallback (`kill-codex`) rows. Exit 0 means every row passed, 1 a
+`scripts/pad/runs/` are acceptance (`a1` to `a5`), Linux tier rows (`core-claude-code`, `core-codex`, `core-hermes`), a template (`mini`), a fallback (`kill-codex`) row and a Hermes version matrix (`matrix-hermes`). Exit 0 means every row passed, 1 a
 failure, 3 inconclusive, 2 a usage error. The staging Worker's address is not in the repo: set `PAD_STAGING_URL` (an `https` address whose first host label contains `staging`) or `staging_url` in an untracked settings file. Model keys are named in `scripts/pad/pad.toml` and read by name
 from the conductor's environment; they and the staging approval and database credentials never enter the
 sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md` (it keeps every committed row: to drop one, delete

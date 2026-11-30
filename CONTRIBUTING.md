@@ -76,7 +76,7 @@ A connector is trusted data compiled into every build, so a code owner reads eac
 loader refuses a model address and a variable the code owns
 ([load checks](docs/CONNECTOR-SCHEMA.md#load-checks)). Check what it cannot:
 
-- no setting in `no_prompts` or `update_off` names an endpoint;
+- no setting in `no_prompts` or `update_off`, and no `no_prompts_args` flag, names an endpoint;
 - `env` holds no key, token or user path, and no variable that names a command, hook or host;
 - no CA variable of the harness appears in `env`; it goes in `ca_env`;
 - `secret_files` covers the harness's key files, and no `native` row copies a file that holds

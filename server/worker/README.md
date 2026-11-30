@@ -154,10 +154,10 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `src/db-local.ts` | `wrangler dev` and tests only: JSON state in the R2 bucket under `state/`, atomic by etag |
 | `src/context.ts`, `env.ts`, `errors.ts`, `util.ts` | Configuration, bindings, error types, helpers |
 | `sql/goal-cup-tracer-upload.sql` | Copy of the website's migration that `db-supabase.ts` calls. The website repo is the authority. |
-| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). Empty now: the folder exists only while a migration waits |
+| `sql/pending/` | A migration written here first, until the owner applies it ([Deploying a pending migration](#deploying-a-pending-migration)). The folder exists only while a migration waits |
 | `scripts/check-sql.sh`, `sql-scenarios.sql` | Applies the mirror (and any pending migration) to a throwaway local Postgres, smoke-calls the new functions, runs the Worker's scenarios, and 8 sessions at once on one chunk and one device pickup |
 | `scripts/delete-test-runs.sh` | Deletes all organizer test runs, rows and R2 objects in the traces and usage buckets ([OPERATING](../../docs/OPERATING.md#test-runs)) |
-| `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `device-unit`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
+| `test/` | `config`, `github`, `supabase` (RPC names, stubbed fetch), `local-db`, `ratelimit`, `device-unit`, `key-switch`, `notes`, `delete-script`; `integration`, `device`, `segments` (HTTP against `wrangler dev`); `lifecycle`, `notices`, `test-mode` (the Worker in this process on a clock the test moves) |
 
 ## Configuration
 
@@ -177,8 +177,8 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | `STAGING` | off | `on` marks a staging deployment. Every database call then sends `x-goalcup-deployment: staging`, which the database reads as staging. It is the only place besides `DB_BACKEND=local` where `TEST_APPROVAL_KEY` may be set. Set only in `[env.staging.vars]`. |
 | `GITHUB_CHECK` | off | `on` makes `POST /v1/runs` ask GitHub that `repo_url` is a public repository (`wrangler.toml` sets `on`; `npm run dev` and the tests turn it off). A missing or private repository is `400`; so is a repository that already has a commit (it must be empty when the run opens: `GET /repos/<owner>/<repo>/commits?per_page=1` answers `409` for an empty one); GitHub unreachable, rate-limiting or answering anything else is `502`, which goalcup retries. A practice open never asks: a practice run judges nothing. |
 | `MAINTENANCE`, `MAINTENANCE_RETRY_AFTER` | off, `300` | `on` makes every call answer `503 maintenance` with that `Retry-After`, before authentication and before any body is read. The cron does nothing while it is on. |
-| `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE`, `DEVICE_TOKEN_PER_MINUTE` | `120`, `30`, `1200` | Device-flow limits: starts per client address, polls per device code, polls per client address (abuse cap). |
-| `RUN_SECONDS`, `CLOSE_AFTER_SECONDS`, `START_WINDOW_OPENS`, `START_WINDOW_CLOSES` | none | **Tests only, honoured only with `DB_BACKEND=local`** (anywhere else the Worker answers `500 misconfigured`). Run length in seconds, seconds until a finished run closes (production: 24 hours, fixed), and the competition start window (RFC 3339; an unset edge is open). In production the window is the event's row in the database. |
+| `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE`, `DEVICE_TOKEN_PER_MINUTE` | `120`, `30`, `1200` | Device-flow limits: starts per client address, polls per device code, polls per client address (abuse cap). The two per-member limits, 6 starts a minute that ask GitHub and 60 heartbeats a minute, are constants in `src/ratelimit.ts`. |
+| `RUN_SECONDS`, `CLOSE_AFTER_SECONDS`, `START_WINDOW_OPENS`, `START_WINDOW_CLOSES`, `ADVISORIES_JSON` | none | **Tests only, honoured only with `DB_BACKEND=local`** (anywhere else the Worker answers `500 misconfigured`). Run length in seconds, seconds until a finished run closes (production: 24 hours, fixed), and the competition start window (RFC 3339; an unset edge is open); `ADVISORIES_JSON` replaces `src/advisories.json`. In production the window is the event's row in the database. |
 
 Secrets (`wrangler secret put <NAME>`; locally in `.dev.vars`):
 
@@ -488,8 +488,8 @@ competition starts read the dry-run row, which has closed.
 Once, in this order. The 1.0 Worker and a 0.7 goalcup do not work together, so the order matters.
 
 1. Until staging carries 1.0, builds test against a local Worker (`wrangler dev`, `DB_BACKEND=local`).
-2. Staging: `npx wrangler deploy --env staging` from the integration head, with `1.0.0` as the floor
-   in both blocks. Every later staging deploy is from the integration head too.
+2. Staging: `npx wrangler deploy --env staging` from `main`, with `1.0.0` as the floor
+   in both blocks. Every later staging deploy is from `main` too.
 3. Before production, the owner checks that no real run is open (inside `BEGIN READ ONLY`:
    `SELECT count(*) FROM goal_cup_tracer.runs WHERE status='open' AND NOT staging AND mode <> 'test'`).
    A 0.7 goalcup mid-run stops uploading after the deploy; it keeps its data. With 1.0 the unchanged
@@ -511,8 +511,7 @@ There is no rollback to 0.7 after step 5. A bad 1.0 Worker is held with
 ## Deploying a pending migration
 
 A migration in `sql/pending/` is applied by the owner, in the website repo, before the Worker that
-calls it is deployed. None is pending now: the last one, the staging deployment header, was applied
-on 30 Nov 2026 as website migration `20261130224007_goal_cup_tracer_deployment_header.sql`.
+calls it is deployed. The folder is absent when none is pending.
 
 1. `sh scripts/check-sql.sh` passes: it applies the mirror and the pending file to a throwaway
    Postgres and runs the Worker's scenarios.
@@ -522,10 +521,6 @@ on 30 Nov 2026 as website migration `20261130224007_goal_cup_tracer_deployment_h
    check needs the `supabase/postgres` Docker image it names; pull it first.
 3. Here, remove the file from `sql/pending/` and note it as applied in the mirror's header.
 4. Deploy the Worker, with every [deploy check](#deploy-checks).
-
-A Worker deployed before the migration only loses the purge: each tick logs
-`supabase upload_purge_device_requests: ...` and `tick purgeDevices: ...`, and the other cron steps
-run as before. Expired device requests stay in the table until it lands.
 
 ## Checked on real R2 (staging, 26 Oct 2026)
 
