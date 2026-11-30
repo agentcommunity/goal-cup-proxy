@@ -373,8 +373,7 @@ def local(r, few):
         r.mark("C1", "FAIL", "%s fail: %s" % (cid, r.failed[cid]))
     if read(r):  # the local log check counts only where that log was read
         tm, wk = r.check("threads_match"), r.check("wire_keeps_up")
-        totals = dig(r.entry, "s6_log") == "totals" and wk == "skip"
-        r.flag(tm not in ("pass", "named") or not (wk in ("pass", "named") or totals), "C1", "INCONCLUSIVE" if None in
+        r.flag(tm not in ("pass", "named") or wk not in ("pass", "named"), "C1", "INCONCLUSIVE" if None in
                (tm, wk) else "FAIL", "local log check: threads_match %s, wire_keeps_up %s" % (tm, wk))  # None: not in the report
     case_rows(r)
     # A failed check is already filed under its own C; with none, exit 0, or exit 1 whose only named losses are an

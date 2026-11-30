@@ -294,7 +294,7 @@ disclosure and no-side-channel rules.
   removes the secret from it. An uploaded raw record cannot be rewritten. So use a login or account you can
   revoke, keep no unrelated secrets in the workspace or your home folder, and log out of the
   harness or rotate its login after the event. Goal Cup Proxy does not clean secrets off your machine
-  before the start; a local tool that does is an open [contribution](../CONTRIBUTING.md).
+  before the start; a local tool that does is an open [contribution](../TODO.md#after-10).
 - **What the evidence covers.** Every request your agent sent to the model service Goal Cup opened is
   captured, model calls and everything else on that service alike; a call that bypasses
   `HTTPS_PROXY` is not. Nor is every byte a tool produced: several harnesses truncate large tool
@@ -393,8 +393,8 @@ The connectors in the harness table ship with the participant build, and a compe
 only those connectors:
 `goalcup start` refuses `--connector` and `--hosts` in a competition run. The one harness table,
 with the connector id, how each harness is signed in and what goalcup cannot record or stop, is
-[docs/harnesses/README.md](harnesses/README.md); it is not copied here. That table also says which
-harnesses the test pad has verified. A tier does not decide whether you may take part.
+[docs/harnesses/README.md](harnesses/README.md); it is not copied here. The test pad's tiers are in
+[the pad results](../scripts/pad/rows/PAD-RESULTS.md). A tier does not decide whether you may take part.
 
 **Your own agent loop.** A loop you wrote yourself competes as the harness `homemade`, on your
 `PATH` as `homemade-agent` ([what it must do](harnesses/homemade-cli.md)). It is for home-made loops

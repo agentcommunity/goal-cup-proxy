@@ -1663,14 +1663,14 @@ class Image(unittest.TestCase):
         self.assertIn('npm i -g "x@1.2.3"', script)
         self.assertIn("check x-cli x\\ --version 1.2.3", script)
 
-    def test_a_harness_not_at_its_pin_is_left_out_and_the_snapshot_still_written(self):
+    def test_a_harness_not_at_its_pin_is_named_and_the_snapshot_still_written(self):
         files = {n: "version = %r\nversion_cmd = %r\ninstall = %r\n" % t for n, t in {  # (pin, version_cmd, install)
             "broken": ("2.0.0", "echo none", "echo boom; false"), "flaky": ("1.0.0", "echo 1.0.0", "false"),
             "ok": ("1.2.3", "echo ok 1.2.3", "true"), "old": ("3.0.0", "echo 2.9.0", "true")}.items()}
         d, out = self.image(files, 'case " $* " in *" --sudo "*) ;; *) mkdir -p "$D/home"; HOME="$D/home" bash "$5" ;; esac')
         with open(os.path.join(d, "pad", "image.id")) as f:
             self.assertEqual(f.read(), "s\n")
-        left = [ln.split(":", 2)[2].split() for ln in out.splitlines() if ln.startswith("image: left out:")]
+        left = [ln.split(":", 2)[2].split() for ln in out.splitlines() if ln.startswith("image: not at its pin:")]
         self.assertEqual(left, [["broken", "old"]], out)  # flaky's install failed, but its pin works
 
 class SnippetFill(unittest.TestCase):

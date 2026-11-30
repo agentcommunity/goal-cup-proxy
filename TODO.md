@@ -71,6 +71,7 @@ The build uses each default below until the owner answers.
 - Multi-version matrix for Claude Code and Codex.
 - A newcomer reads the docs through.
 - Restated passwords stay raw (OpenClaw): server-side scrub.
+- A local tool that cleans secrets off a participant's machine before the start (open contribution, RULES).
 - Copilot and Droid subagent readers; Cline and Factory Droid rows.
 
 ## Left from the 1.0 plans
