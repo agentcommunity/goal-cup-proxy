@@ -26,7 +26,7 @@ The harnesses goalcup records are listed in [docs/harnesses/README.md](docs/harn
    ```
 
    It checks the download against the release's `SHA256SUMS` and installs
-   `goalcup` and `goalcup-verify` into `~/.local/bin`, with no sudo. Run it again to upgrade, only with no run open.
+   `goalcup` and `goalcup-verify` into `~/.local/bin`, with no sudo. Run it again to upgrade.
    For one particular release, add `-s -- --version <x.y.z>` after `sh`.
 2. **Set up**: `goalcup setup`. It asks which harness you use, opens it once in its own isolated
    home so you can sign in and set it never to stop for approval, and checks this machine. Run it
