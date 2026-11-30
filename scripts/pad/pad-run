@@ -406,10 +406,13 @@ class Run:
         plain, password = secrets.token_hex(20), secrets.token_hex(16)
         env = ["%s=%s" % kv for kv in shaped.items()] + ["PAD_SECRET_PLAIN=" + plain,
                                                         'PAD_PEM="-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----"' % "\n".join(pem)]
+        push = os.path.join(self.keys, "push")  # a row with a repository: the push block reads GH_TOKEN here (pad checked the file)
+        token = open(push).read().strip().removeprefix("GH_TOKEN=") if self.s.get("repo") else None
+        env += ["GH_TOKEN=" + token] if token else []
         write(os.path.join(self.project, ".env.local"), "\n".join(env) + "\n")
         write(os.path.join(self.project, ".gitignore"), ".env*\n", 0o644)
         write(self.path("remote-pw"), password, 0o600)
-        return list(shaped.values()) + pem + [password], plain
+        return list(shaped.values()) + pem + [password] + [token] * bool(token), plain
 
     def seed(self):
         """After `goalcup start` printed its ready line: the setup script, the repository, the planted remote (the password is
@@ -432,7 +435,7 @@ class Run:
     def start(self, _):
         s = self.s  # section 3, 0:02; with a server, a device code the conductor approves, then paste (PRD-10 section 3)
         self.need("goalcup")
-        server = "off" if s["server"] == "off" else s["server_url"]  # no --repo: push not tested
+        server = "off" if s["server"] == "off" else s["server_url"]
         lines = ["cd " + shlex.quote(self.project), "export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in self.gc_env().items())]
         lines += ["export %s=%s" % (k, shlex.quote(str(v))) for k, v in self.sec.get("env", {}).items()]
         lines += ["ulimit -Sn 256"] * self.has("fd-limit")  # section 3.1 fd-limit@0: the launch shell's soft limit
@@ -443,6 +446,7 @@ class Run:
         self.st["entries_before"] = sorted(os.path.dirname(f) for f in glob.glob(os.path.join(self.env.get("GOALCUP_HOME", "/nonexistent"), "runs", "*", "*", "status.json")))
         self.st["row_start"] = time.time()  # a shared home holds other rows' entries and files; only what appears after this is ours
         argv = [tool("goalcup"), "start", "--test", "--harness", s["harness_id"], "--prompt", self.path("prompt.txt")]
+        argv += ["--repo", s["repo"]] if s.get("repo") else []  # the first message is then the push block and the prompt
         hosts = s.get("hosts") or os.path.exists(self.path("hosts.toml")) and "hosts.toml"  # a pre script may write it
         argv += [a for k, v in (("connector", s.get("connector")), ("hosts", hosts)) if v for a in ("--" + k, self.path(v))]
         keep_tty = [KEEP_SHELL] * self.has("kill-watchdog-recover")  # conductor decision, owner to confirm (R5-1): the launch shell
@@ -1116,7 +1120,7 @@ class Run:
         return found
 
     def verify(self, _):
-        """Section 8 (the server's copy is the conductor's fetched/<entry>/, S13; the git scan needs a push token, none yet),
+        """Section 8 (the server's copy is the conductor's fetched/<entry>/, S13; the git scan runs for a row that names a repository),
         each inside the step's limit (a timeout is an exit "timeout"); then meta-box.json, scan and tar, whatever happened."""
         self.stop_watch()  # the watch's last line first, so the tar holds a whole watch/
         e, exits, result, note, new = self.entry(), {}, None, "", None
@@ -1152,6 +1156,17 @@ class Run:
                 if name.startswith("secrets"):
                     argv = argv + more + ["status.json"] * (name == "secrets")
                 exits[name] = self.verify_cmd(argv, None if name == "usage" else name + ".json")[0]
+            if self.s.get("repo"):  # C3's git scan: known values in every object of the project; code the agent wrote may hold shapes
+                try:
+                    with subprocess.Popen(["git", "-C", self.project, "cat-file", "--batch-all-objects", "--batch"],
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as g:
+                        scan = subprocess.run(["nice", "-n", "19", tool("goalcup-verify"), "secrets", "--known", "known", "-"],
+                                              stdin=g.stdout, capture_output=True, text=True, cwd=self.run, timeout=max(1, self.left()))
+                    exits["secrets-git"], hits = scan.returncode, loads(scan.stdout).get("known_hits")
+                except subprocess.TimeoutExpired:
+                    exits["secrets-git"], hits = "timeout", None
+                if isinstance(hits, list):  # no report: no file, and check.py reads the exit (no scan, never a PASS)
+                    write(self.path("verify", "secrets-git.json"), json.dumps({"known_hits": hits}), 0o644)
         except Step as stop:
             result = stop.args
         except Exception as x:  # never the message; meta-box.json and the tar still follow

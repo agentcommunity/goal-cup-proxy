@@ -142,7 +142,13 @@ Prerequisites: a clean checkout at the commit to release, `tmux`, the pad's usua
 staging approval and fetch credentials) with `PAD_STAGING_URL` set, staging's test approval answering 200
 (needs #389's migration and staging deploy), the Claude and ChatGPT sign-ins in
 `GOALCUP_SIGNIN_HOME` (default `~/gc-signin/home`), Claude Code and Codex at their harness files' `release_versions` first on `PATH`, and Hermes at its `release_versions` under `HARNESS_INSTALLS`
-(default `~/dev/harness-installs/hermes-cli-<version>/bin`). Then run `python3 scripts/pad/release-rows`: it builds
+(default `~/dev/harness-installs/hermes-cli-<version>/bin`).
+The sign-in chain's `claude-signin-direct` row starts with `--repo`, as a competition run does. Before each run of the
+chain, make an empty public GitHub repository (`gh repo create <owner>/gc-pad-<yyyymmdd> --public`) and name it in
+`PAD_PUSH_REPO` (`<owner>/<name>`). Put a fine-grained token that may push to it (Contents read and write) in
+`~/.pad-keys/push`, one line, mode 0600; pad refuses a `gho_` or `ghp_` token. The model can see this token, so give it
+only the pad's repositories. After the round, check that `main` there holds the run's commits, then delete the repository.
+Then run `python3 scripts/pad/release-rows`: it builds
 HEAD into `~/gc-release-build/<sha8>`, runs the pad's selftest on that build and stops if a control did not read as wanted,
 checks the new build reaches staging, runs the rows of
 `scripts/pad/runs/release/` in chains at once, and ends with `scripts/pad/table` and the release check.

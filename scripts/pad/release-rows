@@ -10,7 +10,8 @@ staging (goalcup start --test in tmux, 25 s for the approval address); then runs
 another within a chain, and ends with scripts/pad/table and --release-check HEAD. The exec verdicts stay the owner's
 judgement: it prints how. Settings from the environment: PAD_STAGING_URL (required), GOALCUP_SIGNIN_HOME
 (~/gc-signin/home), GOALCUP_EXEC_HOME (~/gc-exec/home), HARNESS_INSTALLS
-(~/dev/harness-installs); model keys and the staging credentials as for any pad run. Python 3.9: no tomllib.
+(~/dev/harness-installs), PAD_PUSH_REPO (the sign-in chain's --repo row: an empty public repository, new for each run);
+model keys and the staging credentials as for any pad run. Python 3.9: no tomllib.
 Exit: 0 every new row ran (pad exit 0 or 3, no FAIL) and the release check passes, 1 otherwise, 2 a usage
 error or a refusal before any row.
 """
@@ -49,7 +50,8 @@ def settings(env):
     return {"url": url.rstrip("/"),
             "SIGNIN_HOME": home(env.get("GOALCUP_SIGNIN_HOME") or "~/gc-signin/home"),
             "EXEC_HOME": home(env.get("GOALCUP_EXEC_HOME") or "~/gc-exec/home"),
-            "HARNESS_INSTALLS": home(env.get("HARNESS_INSTALLS") or "~/dev/harness-installs")}
+            "HARNESS_INSTALLS": home(env.get("HARNESS_INSTALLS") or "~/dev/harness-installs"),
+            **({"PUSH_REPO": env["PAD_PUSH_REPO"]} if env.get("PAD_PUSH_REPO") else {})}
 
 
 def fill(text, values):
