@@ -87,7 +87,8 @@ The rules of the shape:
   recover starts the same binary, and a per-app firewall sees one path per build).
 - **Null mode.** Apart from a respawn: if the recorder crashes three times in ten minutes, each
   within a minute of its start, the watchdog runs a relay-only recorder, says so in
-  `status.json`, and retries a normal boot after 30 seconds, then 1, 2 and 5 minutes, never more
+  `status.json` (on a full disk the file keeps its last state, which `goalcup status` shows as
+  off), and retries a normal boot after 30 seconds, then 1, 2 and 5 minutes, never more
   than 5 minutes apart. The crash count
   resets once a recorder stays up 60 seconds. Each retry waits up to 8 seconds for a moment with
   no traffic; a connection still open then is cut, and the harness reconnects to the next recorder
@@ -97,7 +98,7 @@ The rules of the shape:
 - **The memory guard is a guard, not a cap** (D79). Held bytes stay under a stated size (512 MiB,
   or an eighth of memory if that is smaller, at least 128 MiB). Past it, a gap is written and
   recording goes on. A write error ends the recorder and the watchdog starts another (D78).
-- **Browser.** `goalcup approve` opens a browser only for an `https://` link (`open` or
+- **Browser.** `goalcup start` opens a browser for the approval only for an `https://` link (`open` or
   `xdg-open`); any other link is printed, not opened.
 - **No proxy credential.** The harness gets `HTTPS_PROXY=http://127.0.0.1:<port>` and nothing else
   to present.
@@ -142,14 +143,19 @@ A harness's own session files are a second record of the same work. The native r
 low-priority thread. For each row a connector names it walks the root, follows no symlink, and
 reads the files raw, never parsing them.
 
-- **Tail.** An append file (a JSON lines transcript) is read from the last offset to its end each
-  pass, after it has settled for a second. A file that changes with bytes still unread is a
+Each row has one of three forms (`form` in [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#the-connector-contract)):
+
+- **`append`.** A file that grows (a JSON lines transcript) is read from the last offset to its end
+  each pass, after it has settled for a second. A file that changes with bytes still unread is a
   `source_changed` gap.
-- **Snapshot.** A database (with its `-wal` and `-shm` files) is copied whole as raw bytes when it
-  changed and its interval has passed, and again at every seal. The copy is a stream like any other.
-- The reader reads only as much as the recorder has room for, and a row it cannot find is named in
-  an event, not skipped silently. At the seal it finishes what is open, with `cut_at_seal` for
-  anything the seal's time ran out on.
+- **`snapshot`.** A file rewritten whole (a JSON session file) is copied whole each time it changes
+  and settles.
+- **`final`.** A database (with its `-wal`, `-shm` and `-journal` files) is copied whole as raw
+  bytes when it changed and its interval has passed, and again at every seal.
+
+Every copy is a stream like any other. The reader reads only as much as the recorder has room for, and a row it cannot find is named in
+an event, not skipped silently. At the seal it finishes what is open, with `cut_at_seal` for
+anything the seal's time ran out on.
 
 ## 6. Masking
 

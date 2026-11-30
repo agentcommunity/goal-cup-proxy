@@ -3,8 +3,8 @@
 # (Amazon Linux 2023, user vercel-sandbox) with the pad's tools and every harness in harnesses/*.toml at
 # its pinned version, installed as the non-root user (Claude Code refuses bypass mode as root).
 # No key, no goalcup build, no sign-in ever enters it. Writes the snapshot id to image.id. A failed install prints its
-# log tail; the version check runs either way, and a harness not at its pin is left out and named in one "left out"
-# line. Its own row then fails at setup ("<id> not installed") or records the version it found.
+# log tail; the version check runs either way, and a harness not at its pin stays as installed (or missing) and is
+# named in one "not at its pin" line. Its own row then fails at setup ("<id> not installed") or records the version it found.
 # Usage: scripts/pad/image        (Sandbox control only; the build runs in the box)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -47,7 +47,7 @@ EOF
       "$h" "$v" "$i" "$h" "$h" "$c" "$v" "$h"
   done
   echo 'rm -f "$log"'
-  echo '[ -z "$left" ] || echo "image: left out:$left"'
+  echo '[ -z "$left" ] || echo "image: not at its pin:$left"'
 } > "$tmp/user.sh"
 
 box=$(sbx create --name "pad-image-$(date -u +%Y%m%d%H%M)-$RANDOM" --minutes 120 | sed -nE 's/.*"name":"([^"]+)".*/\1/p')

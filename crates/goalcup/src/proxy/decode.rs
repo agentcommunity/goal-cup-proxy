@@ -35,7 +35,9 @@ const ZSTD_STREAM_OVERHEAD: u64 = 512 * 1024;
 /// The longest zstd frame header prefix that holds the window: magic, descriptor, dictionary ID
 /// and frame content size.
 const ZSTD_HEAD_MAX: usize = 17;
-/// Unsupported coding tokens kept for GAP 3's `codings` tail, and the bytes kept of each.
+/// The most codings one body may list, and the unsupported tokens kept for GAP 3's `codings`
+/// tail. A guard: each coding is a decoder of about 74 KiB made at the head, outside `held`, and
+/// one stack frame per piece.
 const MAX_CODINGS: usize = 4;
 const MAX_CODING_BYTES: usize = 32;
 
@@ -69,8 +71,8 @@ pub struct Unsupported {
 }
 
 /// The codings named by `values`, in order of application: the `content-encoding` field values,
-/// then the transfer codings other than `chunked`. `identity` is skipped. Any other unknown token
-/// makes the whole body unsupported.
+/// then the transfer codings other than `chunked`. `identity` is skipped. Any other unknown token,
+/// or more than [`MAX_CODINGS`] codings, makes the whole body unsupported.
 pub fn parse_codings(values: &[&str]) -> Result<Vec<Coding>, Unsupported> {
     let tokens = values
         .iter()
@@ -90,6 +92,9 @@ pub fn parse_codings(values: &[&str]) -> Result<Vec<Coding>, Unsupported> {
             }
         };
         codings.push(coding);
+    }
+    if codings.len() > MAX_CODINGS {
+        return Err(unsupported(tokens));
     }
     Ok(codings)
 }
@@ -119,7 +124,7 @@ pub enum Step {
     /// The coding broke part way, or the body ended inside it. The decoded prefix already went
     /// out; the caller writes GAP `decode_failed` and ends the stream `decode_error`.
     Fault,
-    /// The `decoder_window` guard: the window did not fit `Recorder::room()`, so the body is not
+    /// The `decoder_window` guard: the window did not fit `Recorder::wire_room()`, so the body is not
     /// decoded and no piece went out. The caller writes GAP `memory_guard` with `lost` 0 and tail
     /// `{"guard":"decoder_window","limit":limit,"wire":wire()}`, and relays on.
     NotDecoded { limit: u64 },
@@ -196,7 +201,7 @@ impl BodyDecoder {
 enum Halt {
     /// Not a valid stream of its coding (or incomplete at the end of the body).
     Invalid,
-    /// A window did not fit `Recorder::room()` before the first piece went out; the room at that
+    /// A window did not fit `Recorder::wire_room()` before the first piece went out; the room at that
     /// moment, this body's own earlier windows still held.
     Window(u64),
 }
@@ -210,10 +215,10 @@ struct Guard {
 
 impl Guard {
     /// Counts a stage's `window` in the recorder's guard. Before the first piece went out, a
-    /// window that does not fit `room()` stops decoding. After it, the body is part recorded and
+    /// window that does not fit `wire_room()` stops decoding. After it, the body is part recorded and
     /// the window is only counted (a later zstd frame), so PRD-02's guard sees it.
     fn admit(&mut self, window: u64) -> Result<(), Halt> {
-        let room = self.rec.room();
+        let room = self.rec.wire_room();
         if !self.emitted && room < window {
             return Err(Halt::Window(room));
         }
@@ -557,13 +562,13 @@ struct Brotli {
 /// holds its full window, up to 16 MiB, from the first push. Untouched calloc pages that look
 /// small in RSS are still this memory once the allocator hands out reused heap.
 ///
-/// An allocation larger than `room()` sets `over` to that room and is still made: the crate's
+/// An allocation larger than `wire_room()` sets `over` to that room and is still made: the crate's
 /// Huffman table sites use an empty slice unchecked, so refusing memory could panic. If no piece
 /// of the body went out yet, [`Brotli::feed`] then answers `Halt::Window` and the state, with its
 /// memory, is dropped at once. A refused body is so over the guard for a moment by up to its
 /// declared window, and refusals on several worker threads stack: the transient is bounded by
-/// worker threads x 16 MiB. PRD-02's margin between `room()` and its soft guard is a quarter of
-/// soft, so it holds that transient only when the soft guard is at least 64 MiB x worker threads.
+/// worker threads x 16 MiB. The stall mark is twice the soft guard (at least 256 MiB), so a
+/// transient of [`RELAY_THREADS`](super::RELAY_THREADS) x 16 MiB never reaches it.
 struct BrotliHeap {
     rec: Recorder,
     over: Option<u64>,
@@ -601,7 +606,7 @@ impl<T: Clone + Default> Allocator<T> for BrotliHeap {
 
     fn alloc_cell(&mut self, len: usize) -> BrotliCells<T> {
         let bytes = (len * std::mem::size_of::<T>()) as u64;
-        let room = self.rec.room();
+        let room = self.rec.wire_room();
         if room < bytes {
             self.over.get_or_insert(room);
         }

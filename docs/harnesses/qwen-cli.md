@@ -53,12 +53,13 @@ The connector sets both variables to the isolated home, so `settings.json`, `.en
 - Qwen's own subagents (tool `agent`, default type `general-purpose`), teams and Arena run in the same process (source). Fork subagents cannot spawn more.
 - The built-in `claude-code` and `codex` subagents "delegate to separately installed native tools": Claude Code through an ACP executor, Codex through `codex app-server --stdio` (docs, [sub-agents](https://qwenlm.github.io/qwen-code-docs/en/users/features/sub-agents/)). Qwen does not fall back to its own model if the tool is missing.
 - Exit codes and SIGTERM: unknown.
+- The sandbox (`--sandbox`, `tools.sandbox`, `QWEN_SANDBOX`) runs the whole CLI again in a container that gets the proxy variables only with `QWEN_SANDBOX_PROXY_COMMAND` (source, `serve/sandbox.ts`, `llm.tsx`). `QWEN_SANDBOX` beats the flag and the settings (source, `sandboxConfig.ts`). The connector sets `QWEN_SANDBOX=false`, so the sandbox is off for the run, and the `first_screen` line says so. `tools.executionSandbox`, which runs tools only, still works.
 
 ## 8. Things Goal Cup cannot isolate
 
 - Wire only: a `claude-code` or `codex` subagent inherits the run environment, so its model calls go through the proxy and are recorded when the host is listed. Its session files go to that tool's own folder in the real home (`~/.claude`, `~/.codex`), which goalcup does not read or touch. Starting another harness this way is not allowed by [RULES](../RULES.md).
 - System settings files (section 3) and a `--proxy` flag typed by the participant are not checked.
-- `--sandbox` and `qwen serve` (a background mode, opt-in) keep their own environment (source, unverified).
+- `qwen serve` (a background mode, opt-in) keeps its own environment (source, unverified).
 
 ## 9. Quirks and open questions
 

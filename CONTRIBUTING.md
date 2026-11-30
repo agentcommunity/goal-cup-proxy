@@ -1,7 +1,6 @@
 # Contributing
 
-How do I send a change to Goal Cup, and what will a maintainer ask for? For outside contributors
-and their agents.
+For an outside contributor's agent sending a change.
 
 Harness connectors are data contributions. Bug fixes, docs and tests are welcome too. Open an issue
 first for anything large. Read [AGENTS.md](AGENTS.md) once: its rules bind people and agents alike.
@@ -30,7 +29,7 @@ you did, say so privately ([SECURITY.md](SECURITY.md)) and rotate it.
 ## License and who answers for a PR
 
 Contributions are accepted under the [Apache License 2.0](LICENSE) (section 5). No DCO sign-off is
-required (D47). Coding agents are welcome, but a human opens the PR, states in it that they read
+required. Coding agents are welcome, but a human opens the PR, states in it that they read
 the whole diff, and answers review questions. A `Co-Authored-By:` trailer says what an agent wrote.
 
 ## The gate
@@ -45,8 +44,8 @@ sh scripts/gate.sh full   # before a release
 ```
 
 A local run is not required. If you ran one, paste its last line (`gate <tier>: PASS in <N>s` or
-`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is the skill's
-[step 3](skills/adding-a-capture-harness/SKILL.md#the-recipe); a facts-only PR's is
+`FAIL`), the platform and the Rust version in the PR. A connector's offline proof is
+[step 3 of the skill](skills/adding-a-capture-harness/SKILL.md#the-recipe); a facts-only PR's is
 `python3 scripts/check-links.py`. If the gate, yours or CI's, fails in a test your change did not
 touch, name that test in the PR: a maintainer fixes core.
 
@@ -54,7 +53,7 @@ touch, name that test in the PR: a maintainer fixes core.
 
 - A change reaches `main` only through a pull request. No force pushes, no branch deletion.
 - One required status check: `check` ([what CI runs](README.md#the-gate)). On a first-time fork PR it
-  may show pending until a maintainer approves the workflow run (GitHub's default).
+  stays pending until a maintainer approves the workflow run.
 - Checks are strict: update your branch by merging upstream `main` into it, and push.
 - One approving review. Paths in [`.github/CODEOWNERS`](.github/CODEOWNERS) (connectors, masking,
   the record format, the pad and its skill, packaging, the server, `.github/`, `SECURITY.md`,
@@ -66,24 +65,20 @@ touch, name that test in the PR: a maintainer fixes core.
 
 ## Adding a harness
 
-A harness is data: no `.rs` file, no test, no decoder. [The skill](skills/adding-a-capture-harness/SKILL.md)
-is the one recipe, for you or your coding agent: which case is yours, the checklist of files, and
-the test pad run. A maintainer acknowledges a connector PR within 7 days, which is not a promise to
-merge, and reruns the pad on staging; a pass gives the tier. The Edition 01 cutoff:
-[RULES](docs/RULES.md#timeline).
-
-A new rule that connectors cannot express (D42, D84; [when](docs/HARNESS-ONBOARDING.md#do-i-need-a-core-change))
-is a separate core PR with a `docs/DECISIONS.md` entry. Pad results are synthetic: they say
-"recorded in a test", not "works for every user". Never commit a real trace, a key, `pad-out/` or
-`target/`, and read any fixture by eye first.
+Follow [the skill](skills/adding-a-capture-harness/SKILL.md): it is the one recipe, and its "When data
+is not enough" section says when a harness needs a core PR first. A maintainer answers a connector PR
+within 7 days, which is not a promise to merge, and runs the staging pad, which sets the tier. The
+Edition 01 cutoff: [RULES](docs/RULES.md#timeline).
 
 ### Reviewing a connector pull request
 
-A connector is trusted data compiled into every build, so a code owner reads each field. Check:
+A connector is trusted data compiled into every build, so a code owner reads each field. The
+loader refuses a model address and a variable the code owns
+([load checks](docs/CONNECTOR-SCHEMA.md#load-checks)). Check what it cannot:
 
-- the connector sets no base URL and no endpoint setting;
-- no proxy or CA variable appears outside `ca_env`;
+- no setting in `no_prompts` or `update_off` names an endpoint;
 - `env` holds no key, token or user path, and no variable that names a command, hook or host;
+- no CA variable of the harness appears in `env`; it goes in `ca_env`;
 - `secret_files` covers the harness's key files, and no `native` row copies a file that holds
   keys, tokens or a search index;
 - every host added to `connectors/model-hosts.toml` has a vendor doc link, and is a model host,

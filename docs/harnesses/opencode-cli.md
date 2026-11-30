@@ -10,7 +10,7 @@ Source words: "docs" is [opencode.ai/docs](https://opencode.ai/docs/cli/) for 1.
 
 - `opencode` with no argument starts the TUI in the current folder ([docs](https://opencode.ai/docs/cli/)). `opencode --continue` (`-c`) reopens the last session, `--session <id>` a named one. Both connectors use `--continue` to resume (2.x: not on its CLI page, taken from 1.x and the source).
 - OpenCode 2 is started `opencode --standalone` (the connector's `args`): it "run[s] with a private server" instead of the shared background service ([docs](https://opencode.ai/v2/docs/cli)).
-- `opencode run "<prompt>"` is the one-shot form; it is not chat mode and is not used. [RULES](../RULES.md) lists `--pure`, `OPENCODE_PURE=1`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`, `--attach` and `share` as modes that switch recording off.
+- `opencode run "<prompt>"` is the one-shot form; it is not chat mode and is not used. [RULES](../RULES.md) lists `--pure`, `OPENCODE_PURE=1`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`, `--attach` and `share` as modes that switch recording off. goalcup unsets `OPENCODE_PURE` and `OPENCODE_DISABLE_PROJECT_CONFIG` at launch, and `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR` and `OPENCODE_CONFIG_CONTENT` too, so config comes from the isolated home and the project.
 
 ## 2. Install and record a version
 
@@ -66,7 +66,7 @@ Both versions set the four XDG folders under the isolated home. `opencode.db` is
 
 ## Run without permission prompts
 
-1.x: `"permission": "allow"` in `opencode.json`; `external_directory`, `doom_loop` and `.env` reads default to `ask` otherwise ([docs](https://opencode.ai/docs/permissions/)). The `opencode-cli` connector's `no_prompts` row writes it. 2.x names the key `permissions`, an ordered rule list ([docs](https://opencode.ai/v2/docs/config)), so the base (2.x) has no `no_prompts` row; only the `1.x` row has one. The 2.x CLI has a switch `--auto`: "Auto-approve permissions that are not explicitly denied" (listed by `opencode --help` on 2.2.2, and on the root command of the 2.4.2 package, read 26 Nov 2026; the current [CLI page](https://opencode.ai/v2/docs/cli) no longer lists it). It is the base's `no_prompts_args`, so `goalcup start` and `continue` add it when the participant said yes at setup; the `1.x` row sets `no_prompts_args = []`. A `deny` rule still denies. The combination `--standalone --continue --auto` awaits a live rehearsal.
+1.x: `"permission": "allow"` in `opencode.json`; `external_directory`, `doom_loop` and `.env` reads default to `ask` otherwise ([docs](https://opencode.ai/docs/permissions/)). The `opencode-cli` connector's `no_prompts` row writes it. 2.x names the key `permissions`, an ordered rule list ([docs](https://opencode.ai/v2/docs/config)), so the base (2.x) has no `no_prompts` row; only the `1.x` row has one. The 2.x CLI has a switch `--auto`: "Auto-approve permissions that are not explicitly denied" (source: the root command in `packages/cli/src/commands/commands.ts`, at every tag from v2.0.0 to v2.4.3 and on `dev`, read 30 Nov 2026; listed by `opencode --help` on 2.2.2 and 2.4.2; the [CLI page](https://opencode.ai/v2/docs/cli) does not list it). It is the base's `no_prompts_args`, so `goalcup start` and `continue` add it when the participant said yes at setup; the `1.x` row sets `no_prompts_args = []`. A `deny` rule still denies. `--standalone`, `--continue` and `--auto` are separate switches of that root command, so `--standalone --continue --auto` parses on every 2.x release (source).
 
 ## Pad result
 

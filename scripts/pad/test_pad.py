@@ -474,13 +474,13 @@ class BoxHalf(unittest.TestCase):
         merged = json.loads(padrun.merge_config("a.json", json.dumps({"x": {"a": 1}, "k": 1}), json.dumps({"x": {"b": 2}})))
         self.assertEqual(merged, {"x": {"a": 1, "b": 2}, "k": 1})
 
-    def launch(self, steps=()):
+    def launch(self, steps=(), **settings):
         """launch.sh as start writes it for an env-route key, and the argv start passed to its fake tmux."""
         run = self.enterContext(tempfile.TemporaryDirectory())
         os.makedirs(os.path.join(run, "keys"))
         key = key_file(os.path.join(run, "keys"))
-        for name, doc in (("settings.json", {"server": "off", "harness_id": "claude-code-cli", "keep": True, "harness": {},
-                                             "steps": list(steps)}),
+        for name, doc in (("settings.json", dict({"server": "off", "harness_id": "claude-code-cli", "keep": True, "harness": {},
+                                                  "steps": list(steps)}, **settings)),
                           ("state.json", {"key_route": "env", "key_env": "ANTHROPIC_API_KEY", "key_path": key})):
             with open(os.path.join(run, name), "w") as f:
                 json.dump(doc, f)
@@ -498,6 +498,10 @@ class BoxHalf(unittest.TestCase):
 
     def test_env_key_launch_holds_no_value(self):
         self.assertIn("rm -f", self.launch())
+
+    def test_a_row_with_a_repository_starts_with_repo(self):  # R20-6: a competition start's first message is the push block
+        self.assertIn("--repo pad-owner/gc-pad-1", self.launch(repo="pad-owner/gc-pad-1"))
+        self.assertNotIn("--repo", self.launch())
 
     def test_kill_both_keeps_the_env_key_copy_for_continue(self):  # cont.sh is launch.sh less its last line: the key must still be there
         self.assertNotIn("rm -f", self.launch(["kill-both@5"]))
@@ -812,6 +816,38 @@ class StatedLoss(unittest.TestCase):
 
     def test_exit_2_without_a_stated_loss_still_fails(self):
         self.assertEqual(self.run_row(code=2)["faults"], "FAIL")  # exit 2 with no stated loss behind it
+
+
+class LostCallInAGap(unittest.TestCase):
+    """C1 on a clean direct row: a gap the row does not expect is a loss, and a history orphan inside it proves the loss."""
+
+    @staticmethod
+    def row(gaps, history, orphans, code=1):
+        entry = {"entry": "e1", "counts": {"model_requests": 383, "gaps": gaps, "hosts": {"api.deepseek.com": 383}},
+                 "history": {"checked": 393, "missing_call": orphans},
+                 "checks": [{"id": "gap_has_end", "result": "pass"}, {"id": "history_complete", "result": history}]}
+        return evaluate({"meta.json": {"connector": "hermes-cli", "case": "direct", "entry": "e1", "commits_since_start": 1,
+                                       "model_host": "api.deepseek.com"},
+                         "verify/check-local.json": {"exit": code, "entries": [entry]}})
+
+    def test_a_gap_over_a_named_orphan_fails_c1(self):  # R20-1: the committed Hermes direct row of 5 Nov 05:11:16 passed
+        for gaps in ({"upstream_untrusted": 1}, {"memory_guard": 1}):
+            for history, orphans in (("named", 1), ("pass", 0)):
+                row = self.row(gaps, history, orphans)
+                self.assertEqual(row["checks"]["C1"], "FAIL", (gaps, history, row["why"]))
+        self.assertEqual(self.row({}, "pass", 0, code=0)["checks"]["C1"], "PASS")  # the same row with no gap
+
+
+class HarnessOnlyCalls(unittest.TestCase):
+    def test_harness_calls_with_no_wire_copy_reach_the_row_and_the_table(self):  # R20-5: shown, not judged yet
+        use = {"readable": True, "coverage": {"wire_calls": 95, "native_calls": 68, "native_only": 3, "unattributed": 0},
+               "tokens": {"merged": {"input": 9, "output": 9}}}
+        row = evaluate({"meta.json": {"connector": "claude-code-cli", "case": "direct", "entry": "e1", "commits_since_start": 1},
+                        "verify/usage/e1.json": use,
+                        "verify/check-local.json": {"exit": 0, "entries": [{"entry": "e1", "counts": {"model_requests": 95}, "checks": []}]}})
+        self.assertEqual(row["facts"]["native_only"], 3)
+        table = load("padtable", "table")
+        self.assertIn("| 95 / 68 | 3 |", "\n".join(table.table(table.HEAD, [table.run_cells(row)])))
 
 
 class UpstreamRedaction(unittest.TestCase):
@@ -1180,9 +1216,9 @@ class QuietKillRecovery(unittest.TestCase):
 class KillBothVerify(unittest.TestCase):
     """pad-run verify after kill-both: the row is the old entry's, so its server copy is the one compared and scanned."""
 
-    def test_verify_judges_the_old_entry_and_its_server_copy(self):
+    def verify(self, **settings):
         run = self.enterContext(tempfile.TemporaryDirectory())
-        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": ["kill-both@2"]}),
+        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": ["kill-both@2"], **settings}),
                           ("state.json", {"home": run, "old": {"entry": "OLD", "run": "r1"}, "entry": "NEW", "run": "r1"})):
             with open(os.path.join(run, name), "w") as f:
                 json.dump(doc, f)
@@ -1202,6 +1238,10 @@ class KillBothVerify(unittest.TestCase):
         with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun, "tool", lambda name: "/box/" + name), \
                 mock.patch.object(r, "wipe_secrets"):
             r.verify(None)
+        return run, seen
+
+    def test_verify_judges_the_old_entry_and_its_server_copy(self):
+        run, seen = self.verify()
         first = lambda word: next(a for a in seen if a[0] == word)
         check = next(a for a in seen if a[0] == "check" and "--server" in a)
         server = check[check.index("--server") + 1:]
@@ -1210,6 +1250,152 @@ class KillBothVerify(unittest.TestCase):
         self.assertEqual(first("usage")[1], os.path.join("fetched", "OLD"))
         with open(os.path.join(run, "meta-box.json")) as f:
             self.assertEqual(json.load(f)["entry"], "OLD")
+
+    def test_keep_false_checks_each_entry_on_its_server_copy(self):  # the local parts of both entries are pruned
+        _, seen = self.verify(keep=False)
+        local = [a[-1] for a in seen if a[0] == "check" and "--server" not in a]
+        self.assertEqual(local, [os.path.join("fetched", "OLD"), os.path.join("fetched", "NEW")])
+
+
+class PrunedParts(unittest.TestCase):
+    """keep false, the participant default (R20-4): the server copy is the record, and C4 needs a prune and the server's checks."""
+
+    @staticmethod
+    def row(pruned=2, equal="local part files were pruned; use the server copy", keep=False):
+        entry = {"entry": "e1", "counts": {"model_requests": 5}, "checks": [{"id": "gap_has_end", "result": "pass"},
+                                                                           {"id": "history_complete", "result": "pass"}]}
+        server = {"entry": "e1", "checks": [{"id": "server_chunks_whole", "result": "pass"}, {"id": "server_counts_match", "result": "pass"},
+                                            {"id": "server_equals_local", "result": "skip", "why": equal}]}
+        return evaluate({"meta.json": {"connector": "codex-cli", "case": "direct", "server": "staging", "keep": keep, "entry": "e1",
+                                       "commits_since_start": 1},
+                         "verify/check-local.json": {"exit": 0, "entries": [entry]},
+                         "verify/check-server.json": {"exit": 0, "entries": [server]},
+                         "fetched/e1/fetch.json": {"final": "sealed", "complete": True, "model_requests": 5},
+                         "watch/upload.jsonl": [{"at": "2026-10-30T10:20:00+00:00",
+                                                 "upload": {"keep": keep, "final": "sealed", "pruned": {"parts": pruned}}}]})
+
+    def test_a_pruned_row_passes_c4_on_the_server_copy(self):
+        self.assertEqual(self.row()["checks"]["C4"], "PASS", self.row()["why"])
+        self.assertEqual(self.row(pruned=0)["checks"]["C4"], "INCONCLUSIVE")  # nothing was pruned: the path did not run
+        self.assertEqual(self.row(equal="no --local entry with this entry id")["checks"]["C4"], "FAIL")
+        self.assertEqual(self.row(keep=True)["checks"]["C4"], "FAIL")  # parts kept: a skip is still a FAIL
+
+
+class PrunedVerify(unittest.TestCase):
+    """pad-run verify with keep false (R20-4): check-local and the record reads take the fetched copy, the local parts being gone."""
+
+    def record_reads(self, keep):
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": [], "keep": keep}),
+                          ("state.json", {"home": run, "entry": "E", "run": "r1"})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        for base in (os.path.join(run, "gc", "home", "runs", "r1", "E"), os.path.join(run, "fetched", "E")):
+            os.makedirs(base)
+        with open(os.path.join(run, "gc", "home", "runs", "r1", "E", "status.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(run, "fetched", "E", "rec.gcr.zst"), "w") as f:
+            f.write("x")
+        seen, opened = [], []
+        def fake(argv, **kw):
+            seen.append(argv[4:])
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+        def popen(argv, **kw):
+            opened.append(argv[-1])
+            raise OSError("no binary in a test")
+        r = padrun.Run(run, "verify")
+        with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun, "tool", lambda name: "/box/" + name), \
+                mock.patch.object(padrun.subprocess, "Popen", popen), mock.patch.object(r, "wipe_secrets"):
+            r.verify(None)
+        local = next(a for a in seen if a[0] == "check" and "--server" not in a)
+        return local[-1], opened[-1]
+
+    def test_keep_false_checks_the_server_copy(self):
+        self.assertEqual(self.record_reads(False), (os.path.join("fetched", "E"), os.path.join("fetched", "E")))
+        self.assertEqual([os.path.basename(p) for p in self.record_reads(True)], ["E", "E"])
+        self.assertNotEqual(self.record_reads(True)[0], os.path.join("fetched", "E"))
+
+
+class PushRow(unittest.TestCase):
+    """R20-6 with R20-9: a row that names a repository starts with --repo; only such a row reads and plants the push token."""
+
+    TOKEN = "github_pat_11PADSENTINEL0push"
+
+    def test_repo_needs_here_and_a_server(self):
+        for raw in (dict(BASE, repo="o/r"), dict(BASE, repo="o/r", where="here", mode="micro"), dict(BASE, repo="no-slash", where="here")):
+            with self.assertRaises(pad.Usage, msg=raw):
+                pad.load_settings(raw, PADCFG)
+        self.assertEqual(pad.load_settings(dict(BASE, repo="o/r", where="here"), PADCFG)["repo"], "o/r")
+
+    def setup_keys(self, push, **row):  # pad's setup step here, with ~/.pad-keys holding claude and push: the keys it copied
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        os.mkdir(os.path.join(home, ".pad-keys"), 0o700)
+        key_file(os.path.join(home, ".pad-keys"))
+        with open(os.path.join(home, ".pad-keys", "push"), "w") as f:
+            f.write(push + "\n")
+        os.chmod(os.path.join(home, ".pad-keys", "push"), 0o600)
+        out = self.enterContext(tempfile.TemporaryDirectory())
+        ok = lambda argv, timeout=None, env=None: subprocess.CompletedProcess(argv, 0, 'PADSTEP {"result": "ok"}', "")  # noqa: E731
+        with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(pad, "call", ok):
+            r = pad.Run(pad.load_settings(dict(BASE, where="here", **row), PADCFG), "direct", PADCFG, Walk.HARNESS, out)
+            self.addCleanup(shutil.rmtree, r.tmp, True)
+            try:
+                r.step_setup("setup", 60)
+            finally:
+                if r.box_dir:
+                    self.addCleanup(shutil.rmtree, r.box_dir, True)
+        return sorted(os.listdir(os.path.join(r.box_dir, "keys")))
+
+    def test_the_push_token_is_read_only_for_a_row_with_a_repository(self):  # R20-9
+        self.assertEqual(self.setup_keys("ghp_classic"), ["claude"])
+        self.assertEqual(self.setup_keys(self.TOKEN, repo="o/r"), ["claude", "push"])
+        with self.assertRaises(pad.Refused):
+            self.setup_keys("ghp_classic", repo="o/r")
+
+    def plant(self, **settings):  # pad-run's plant() with keys/push as pad copies it: the .env.local lines and the known values
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", dict({"harness": {}}, **settings)), ("state.json", {})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        os.makedirs(os.path.join(run, "keys"))
+        os.makedirs(os.path.join(run, "project"))
+        with open(os.path.join(run, "keys", "push"), "w") as f:
+            f.write("GH_TOKEN=%s\n" % self.TOKEN)
+        r = padrun.Run(run, "setup")
+        known, _ = r.plant()
+        with open(os.path.join(r.project, ".env.local")) as f:
+            return [ln for ln in f.read().splitlines() if ln.startswith("GH_TOKEN=")], known
+
+    def test_the_push_token_is_planted_and_known(self):
+        lines, known = self.plant(repo="o/r")
+        self.assertEqual(lines, ["GH_TOKEN=" + self.TOKEN])  # goalcup's folder check wants exactly one
+        self.assertIn(self.TOKEN, known)
+        lines, known = self.plant()
+        self.assertEqual(lines, [])
+        self.assertNotIn(self.TOKEN, known)
+
+    def test_the_git_scan_keeps_only_known_hits(self):  # code the agent wrote may hold shapes; C3 counts shape hits
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", {"server": "off", "harness": {}, "steps": [], "repo": "o/r"}),
+                          ("state.json", {"home": run, "entry": "E", "run": "r1"})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        os.makedirs(os.path.join(run, "gc", "home", "runs", "r1", "E"))
+        with open(os.path.join(run, "gc", "home", "runs", "r1", "E", "status.json"), "w") as f:
+            f.write("{}")
+        answer = {"known_hits": [{"form": "raw", "n": 1}], "shape_hits": [{"kind": "jwt", "n": 4}]}
+        def fake(argv, **kw):
+            git = "-" in argv and "secrets" in argv
+            return subprocess.CompletedProcess(argv, 2 if git else 0, json.dumps(answer) if git else "{}", "")
+        r = padrun.Run(run, "verify")  # Popen: git cat-file, and the start event read, which finds nothing
+        with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun.subprocess, "run", fake), \
+                mock.patch.object(padrun, "tool", lambda name: "/box/" + name), mock.patch.object(padrun.subprocess, "Popen"), \
+                mock.patch.object(r, "wipe_secrets"):
+            r.verify(None)
+        with open(r.path("verify", "secrets-git.json")) as f:
+            self.assertEqual(json.load(f), {"known_hits": [{"form": "raw", "n": 1}]})
+        with open(r.path("verify", "exits.json")) as f:
+            self.assertEqual(json.load(f)["secrets-git"], 2)
 
 
 class RigFaults(unittest.TestCase):
@@ -1614,11 +1800,22 @@ class OwnBuild(unittest.TestCase):
             self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
 
 
+TEMPLATE = os.path.join(pad.REPO, "skills", "adding-a-capture-harness", "templates", "pad-harness.toml")
+# Keys the pad reads that the template leaves out today; the skill's rewrite adds them, then this set goes.
+NOT_YET_IN_TEMPLATE = {"exit_pause", "kill_minutes", "not_supported", "pad_only", "redacts_kinds", "redacts_tool_output",
+                       "release_versions", "resubmit_delay", "subagents_by_task_log"}
+
+
 class HarnessFiles(unittest.TestCase):
     """The offline check: the template and every harness file load with tomllib and hold only keys the pad reads."""
 
+    def test_template_shows_every_key_the_pad_reads(self):
+        t = pad.read_toml(TEMPLATE)
+        shown = set(t) | {k for c in ("direct", "gateway") for k in t.get(c) or {}}
+        self.assertEqual(shown | NOT_YET_IN_TEMPLATE, pad.HARNESS_KEYS | pad.CASE_KEYS)
+
     def test_template_and_harness_files_hold_only_known_keys(self):
-        template = os.path.join(pad.REPO, "skills", "adding-a-capture-harness", "templates", "pad-harness.toml")
+        template = TEMPLATE
         files = sorted(glob.glob(os.path.join(HERE, "harnesses", "*.toml"))) + [template]
         self.assertGreater(len(files), 10)
         for f in files:
@@ -1663,14 +1860,14 @@ class Image(unittest.TestCase):
         self.assertIn('npm i -g "x@1.2.3"', script)
         self.assertIn("check x-cli x\\ --version 1.2.3", script)
 
-    def test_a_harness_not_at_its_pin_is_left_out_and_the_snapshot_still_written(self):
+    def test_a_harness_not_at_its_pin_is_named_and_the_snapshot_still_written(self):
         files = {n: "version = %r\nversion_cmd = %r\ninstall = %r\n" % t for n, t in {  # (pin, version_cmd, install)
             "broken": ("2.0.0", "echo none", "echo boom; false"), "flaky": ("1.0.0", "echo 1.0.0", "false"),
             "ok": ("1.2.3", "echo ok 1.2.3", "true"), "old": ("3.0.0", "echo 2.9.0", "true")}.items()}
         d, out = self.image(files, 'case " $* " in *" --sudo "*) ;; *) mkdir -p "$D/home"; HOME="$D/home" bash "$5" ;; esac')
         with open(os.path.join(d, "pad", "image.id")) as f:
             self.assertEqual(f.read(), "s\n")
-        left = [ln.split(":", 2)[2].split() for ln in out.splitlines() if ln.startswith("image: left out:")]
+        left = [ln.split(":", 2)[2].split() for ln in out.splitlines() if ln.startswith("image: not at its pin:")]
         self.assertEqual(left, [["broken", "old"]], out)  # flaky's install failed, but its pin works
 
 class SnippetFill(unittest.TestCase):

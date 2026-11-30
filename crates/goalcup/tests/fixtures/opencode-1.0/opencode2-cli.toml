@@ -9,6 +9,8 @@ resume = ["--continue"]
 no_prompts_args = ["--auto"]
 home = { XDG_CONFIG_HOME = "{home}/.config", XDG_DATA_HOME = "{home}/.local/share", XDG_STATE_HOME = "{home}/.local/state", XDG_CACHE_HOME = "{home}/.cache" }
 env = { OPENCODE_DISABLE_AUTOUPDATE = "1" }
+# RULES bans the first two; the CONFIG three move config out of the isolated home, where no hint reads it.
+unset = ["OPENCODE_PURE", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"]
 host_hints = [
   { file = "{home}/.config/opencode/*.json", key = "providers.*.settings.baseURL" },
   { file = "{home}/.config/opencode/*.jsonc", key = "providers.*.settings.baseURL" },
@@ -22,7 +24,7 @@ host_hints = [
 secret_files = [
   "{home}/.local/share/opencode/auth.json", "{home}/.config/opencode/config.json",
   "{home}/.config/opencode/opencode.json", "{home}/.config/opencode/opencode.jsonc",
-  "{home}/.local/share/opencode/opencode.db",
+  "{home}/.local/share/opencode/opencode.db*",
 ]
 
 [usage]

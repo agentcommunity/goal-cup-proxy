@@ -30,12 +30,12 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 
 ## 4. Session format and identity
 
-- One SQLite database for all sessions. The `task` tool starts a child session with `parentID` set, in the same database (source). The connector copies `kilo*.db*` as a set when the run ends (`final`); `goalcup-verify` does not read that copy. Table and column names for Kilo: unknown. Threads come from the wire alone: Kilo's requests carry `x-session-id` and `x-parent-session-id` headers (`WIRE_IDS` in `usage/hints.rs`), so the session id is whatever value Kilo sends there.
+- One SQLite database for all sessions. The `task` tool starts a child session with `parentID` set, in the same database (source). The connector does not copy it: the same database holds Kilo's sign-in, access and refresh tokens in `account` and `control_account` and saved keys in `credential`, which Kilo fills from `auth.json` at every start (source, `packages/core/src`). So Kilo is wire only. Threads come from the wire alone: Kilo's requests carry `x-session-id` and `x-parent-session-id` headers (`WIRE_IDS` in `usage/hints.rs`), so the session id is whatever value Kilo sends there.
 
 ## 5. Auth
 
 - A key comes from the environment (`DEEPSEEK_API_KEY` and the like), `kilo auth login` (stored in `$XDG_DATA_HOME/kilo/auth.json`), or an `apiKey` in a config file (source). Kilo's own gateway needs a Kilo account; other providers do not.
-- Does the harness have a variable that moves its config and login? No single one; the four XDG variables move config, data, state and cache together, so the connector sets all four and the participant signs in once, in `goalcup setup`. The connector lists `auth.json` and the global config files as secret files.
+- Does the harness have a variable that moves its config and login? No single one; the four XDG variables move config, data, state and cache together, so the connector sets all four and the participant signs in once, in `goalcup setup`. The connector lists `auth.json`, the database and the global config files as secret files.
 
 ## 6. Network
 
@@ -48,12 +48,11 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 ## 7. Config files and which one wins
 
 - Global files, all read and merged in this order, a later file winning on the same key: `config.json`, `kilo.json`, `kilo.jsonc`, `opencode.json`, `opencode.jsonc`, all in `$XDG_CONFIG_HOME/kilo/` (source, `config.ts`). When Kilo writes its global config (first run, `/auto-approve`, "always run") it writes into the first file that exists of `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json`, `config.json`; in an empty home that is `kilo.jsonc` (measured).
-- Project files (source, `paths.ts`): `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json` from the launch folder up to the worktree root, then the same names in `.kilocode/` and `.kilo/`. Project settings win over global ones (docs). After all files come `KILO_CONFIG`, `KILO_CONFIG_CONTENT` and managed settings, each later one winning (source).
+- Project files (source, `paths.ts`): `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json` from the launch folder up to the worktree root, then the same names in `.kilocode/` and `.kilo/`. Project settings win over global ones (docs). After all files come `KILO_CONFIG`, `KILO_CONFIG_CONTENT` and managed settings, each later one winning (source). goalcup unsets `KILO_CONFIG`, `KILO_CONFIG_DIR` and `KILO_CONFIG_CONTENT` at launch, so config comes from the isolated home and the project.
 - Every file is read as JSON with comments, whatever its extension (source). The connector's hint rows read `provider.*.options.baseURL` from the global and project files above and read a `.jsonc` file the same way.
 
 ## 8. Things Goal Cup cannot isolate
 
-- `KILO_CONFIG`, `KILO_CONFIG_DIR` and `KILO_CONFIG_CONTENT` in the participant's environment can name a provider `baseURL` no hint reads; its host is then a tunnel, which the per-host flag shows.
 - Kilo also reads `.kilo/` and `.kilocode/` in the real home directory (source); goalcup does not move `HOME`, so a `baseURL` there is not hinted either.
 - A participant logged in to Kilo sends model calls to Kilo's gateway: recorded, but a different wire.
 - Managed and organisation settings: unknown.
@@ -65,7 +64,7 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 
 ## Run without permission prompts
 
-`permission` takes one action for every tool, `"allow"`, `"ask"` or `"deny"`, and a global `"*"` rule sets the default (docs). The connector's `no_prompts` row writes `permission = "allow"` into `opencode.json` in the global config folder. That file is merged after `kilo.json` and `kilo.jsonc`, so a `kilo.jsonc` Kilo writes on its first run does not undo it; if `opencode.json` exists first, Kilo writes into it and keeps the key. Only `opencode.jsonc` or a project file can override it, and those are the participant's own choice. See [HARNESS-SETUP](../HARNESS-SETUP.md).
+`permission` takes one action for every tool, `"allow"`, `"ask"` or `"deny"`, and a global `"*"` rule sets the default (docs). The connector's `no_prompts` row writes `permission = "allow"` into `opencode.json` in the global config folder. That file is merged after `kilo.json` and `kilo.jsonc`, so a `kilo.jsonc` Kilo writes on its first run does not undo it; if `opencode.json` exists first, Kilo writes into it and keeps the key. Only `opencode.jsonc` or a project file can override it, and those are the participant's own choice. The rows are in [the connector](../../connectors/kilo-cli.toml).
 
 ## Pad result
 

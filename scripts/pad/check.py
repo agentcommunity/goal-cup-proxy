@@ -7,10 +7,7 @@ import datetime
 import json
 import os
 import re
-import subprocess
 import sys
-
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Every key read from another PRD's seam, so a seam change is a one-line edit here. S6: PRD-08 section 4
 # (s6_ keys per entry). S7: PRD-09 section 7 (t_ keys per thread). S13: PRD-07 section 7 fetch.json.
@@ -22,7 +19,7 @@ SEAM = {k: tuple(v.split(".")) for k, v in {
     "s6_native": "counts.native_files", "s6_errors": "provider_errors.wire", "s6_history": "history",
     "s6_log": "harness_log", "s6_bytes": "bytes", "s7_readable": "readable", "s7_reason": "reason",
     "s7_wire": "coverage.wire_calls", "s7_native": "coverage.native_calls", "s7_wire_only": "coverage.wire_only",
-    "s7_unattributed": "coverage.unattributed", "s7_tokens": "tokens.merged", "s7_models": "models",
+    "s7_unattributed": "coverage.unattributed", "s7_native_only": "coverage.native_only", "s7_tokens": "tokens.merged", "s7_models": "models",
     "s7_threads": "threads", "t_parent": "parent", "t_models": "models", "t_wire": "wire_calls",
     "t_native": "native_calls", "s13_requests": "model_requests", "s13_final": "final", "s13_complete": "complete",
     "s4_mode": "mode", "s4_port": "port", "s4_harness_pid": "harness.pid", "s4_requests": "written.model_requests",
@@ -80,10 +77,11 @@ SCANS = (("secrets", "the local record and the run's files"), ("secrets-out", "t
 GATEWAY = "ai-gateway.vercel.sh"
 COPY = "connector copy"  # pad's variant mark for a connector file from disk (P13): a check row, not a fault
 
-def verify_cmds(e, f=None, files=False):
+def verify_cmds(e, f=None, files=False, rec=None):
     """Section 8's goalcup-verify commands as (name, argv): e the entry folder, f the fetched copy's folder or None, files
-    to pass the harness-files manifest. pad-run runs them in the box and selftest in a fold, so they cannot drift apart."""
-    cmds = [("check-local", ["check", "--json", "--known", "known"] + ["--harness-files", "harness-files.json"] * files + [e])]
+    to pass the harness-files manifest, rec the record check-local reads when not e (keep false: the server copy).
+    pad-run runs them in the box and selftest in a fold, so they cannot drift apart."""
+    cmds = [("check-local", ["check", "--json", "--known", "known"] + ["--harness-files", "harness-files.json"] * files + [rec or e])]
     cmds += [("check-server", ["check", "--json", "--server", f, "--local", e, "--known", "known"])] * bool(f)
     return cmds + [("secrets", ["secrets", "--known", "known", e] + [f] * bool(f)),
                    ("usage", ["usage", f or e, "--json", "--out", os.path.join("verify", "usage")])]
@@ -373,8 +371,7 @@ def local(r, few):
         r.mark("C1", "FAIL", "%s fail: %s" % (cid, r.failed[cid]))
     if read(r):  # the local log check counts only where that log was read
         tm, wk = r.check("threads_match"), r.check("wire_keeps_up")
-        totals = dig(r.entry, "s6_log") == "totals" and wk == "skip"
-        r.flag(tm not in ("pass", "named") or not (wk in ("pass", "named") or totals), "C1", "INCONCLUSIVE" if None in
+        r.flag(tm not in ("pass", "named") or wk not in ("pass", "named"), "C1", "INCONCLUSIVE" if None in
                (tm, wk) else "FAIL", "local log check: threads_match %s, wire_keeps_up %s" % (tm, wk))  # None: not in the report
     case_rows(r)
     # A failed check is already filed under its own C; with none, exit 0, or exit 1 whose only named losses are an
@@ -382,18 +379,12 @@ def local(r, few):
     # expects a refused call, tls_refused GAPs (PRD-03 acceptance 7).
     code, named = dig(r.local, "s6_exit"), {k.split(":")[0] for k, n in r.gaps()[1].items() if n}
     allowed = expected_gaps(r)  # meta key expect_gaps is selftest-only (see expected_gaps)
-    hist = dig(r.entry, "s6_history") or {}  # a gap over a named history orphan: C1's section 8 rule, not a fault row's
-    unexpected = sum(n for k, n in r.gaps()[1].items() if n and k.split(":")[0] not in allowed)
-    orphans = hist.get("missing_call") or 0
-    # Off time is explained only when its gap kind (recorder_down) is expected for the row. A covered orphan bounds the
-    # count of other gaps (a count, not a per-gap match, until PRD-09 reports orphans as [{thread, sid, at, in_gap}]) and
-    # never explains off time.
+    # Off time is explained only when its gap kind (recorder_down) is expected for the row.
     off = any(dig(e, "s6_off") for e in r.entries)
-    covered = r.check("history_complete") == "named" and 0 < unexpected <= orphans
     stated = r.loss_exit(code)  # exit 2 from the stated loss alone: the named gaps are still judged
     # Any check the verifier names (not only history_complete) can give exit 1, so under exit 2 it keeps the exit rule.
     other_named = any(c.get("result") == "named" for e in r.entries for c in dig(e, "s6_checks") or [] if isinstance(c, dict))
-    explained = (code == 1 or stated) and named and (not off or "recorder_down" in allowed) and (covered or named <= allowed)
+    explained = (code == 1 or stated) and named and (not off or "recorder_down" in allowed) and named <= allowed
     r.flag(r.meta.get("case") in ("direct", "gateway") and set(fault_kinds(r.meta)) <= set(CLEAN) and (not r.failed or stated)
            and code != 0 and not explained and not (stated and not named and not off and not other_named),  # nothing else could give exit 1
            "C1", "FAIL", "verifier exit %s, the %s case expects 0 or only the GAPs %s" % (
@@ -401,17 +392,20 @@ def local(r, few):
     own = sorted(i for i in r.failed if i not in ("secrets", "history_complete"))  # `secrets` is C3's, `history_complete` C1's
     half = "local checks failed: %s" % ", ".join(own) if own else "no local check failed (keep from the settings)"
     r.flag(own, "C4", "FAIL", half)
-    r.flag(r.meta.get("keep") is False, "C4", "FAIL", "parts pruned (keep false)")
     if r.meta.get("server", "off") == "off":
         return r.mark("C4", "INCONCLUSIVE", "server off: local pass at best; " + half)
     up = load(r.folder, "watch/upload.jsonl", 1)
-    r.flag(up and dig(up[-1], "s9_keep") is False, "C4", "FAIL", "parts pruned (upload.json keep false)")
+    pruned = r.meta.get("keep") is False  # the participant default: pad-run checked the server copy, the local parts are gone
+    r.flag(not pruned and up and dig(up[-1], "s9_keep") is False, "C4", "FAIL", "parts pruned (upload.json keep false)")
+    r.flag(pruned and not (up and (dig(up[-1], "s9_pruned") or 0) > 0), "C4", "INCONCLUSIVE", "keep false, but no part was pruned")
     if not isinstance(r.fetch, dict):
         return r.mark("C4", "FAIL", "server copy not fetched")
     srv = [e for d in (r.server, r.server_new) for e in dig(d, "s6_entries") or [] if isinstance(e, dict)]
     for cid in ("server_chunks_whole", "server_equals_local", "server_counts_match"):
-        got = worst(srv, cid).get("result")  # a skip on server_equals_local (pruned parts) is FAIL too
-        r.flag(got != "pass", "C4", "FAIL" if got else "INCONCLUSIVE", "%s %s" % (cid, got or "not in a server report"))
+        c = worst(srv, cid)
+        got = c.get("result")  # a skip on server_equals_local is FAIL, but where the local parts were pruned: nothing to compare
+        gone = pruned and cid == "server_equals_local" and got == "skip" and "pruned" in str(c.get("why"))
+        r.flag(got != "pass" and not gone, "C4", "FAIL" if got else "INCONCLUSIVE", "%s %s" % (cid, got or "not in a server report"))
     r.flag(not dig(r.fetch, "s13_final") or dig(r.fetch, "s13_complete") is not True, "C4", "FAIL",
            "fetch.json is not final and complete")
     if r.meta.get("new_entry"):  # kill-both: the part recorded after goalcup continue is a second entry
@@ -862,6 +856,7 @@ def facts(r):
            if isinstance(p, dict) and p.get("role") == "recorder" and isinstance(p.get("rss_kb"), (int, float))]
     alarm = [x.get("at") for x in load(r.folder, "watch/live.jsonl", 1) if x.get("result") == "fail" or x.get("fail")]
     return {"wire_requests": dig(u, "s7_wire"), "harness_calls": dig(u, "s7_native") if got else None,
+            "native_only": dig(u, "s7_native_only") if got else None,
             "harness_log": dig(e, "s6_log") if got else None, "local_log": "read" if got else "none",
             "history": {"state": hstate, "answers": hist.get("checked"),
                         "orphans": hist.get("missing_call"),
@@ -902,26 +897,6 @@ def verdict(folder, script):
         return "pending"
     return words[0] if words and words[0] in ("PASS", "FAIL") else "pending"
 
-def trusted_at(repo, pad_commit):
-    """The commit the pad was trusted at, or None. Needs a passing, complete selftest, a trust note naming the same
-    commit with a non-empty read, and no change since to scripts/pad, crates/goalcup-verify, or what the verifier reads (connectors/, crates/goalcup-format)."""
-    try:
-        with open(os.path.join(repo, "pad-out", "selftest.json")) as f:
-            st = json.load(f)
-        with open(os.path.join(repo, "pad-out", "trust.json")) as f:
-            tr = json.load(f)
-        at = st["commit"]
-        ok = (st["exit"] == 0 and st["all_ran"] is True and tr["commit"] == at and isinstance(tr["read"], str)
-              and tr["read"] != "" and isinstance(at, str) and at and pad_commit)
-        if not ok:
-            return None
-        r = subprocess.run(["git", "-C", repo, "diff", "--quiet", at, pad_commit, "--", "scripts/pad", "crates/goalcup-verify",
-                            "connectors", "crates/goalcup-format"],
-                           capture_output=True, timeout=30)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return None
-    return at if r.returncode == 0 else None
-
 def evaluate(folder):
     meta = load(folder, "meta.json")
     if not isinstance(meta, dict):
@@ -933,7 +908,7 @@ def evaluate(folder):
     got = [r.v[c] for c in CHECKS] + ([fault] if fault else [])
     row = {k: meta.get(k) for k in ("connector", "harness_version", "case", "mode", "prompt", "variant", "where",
                                     "server", "image", "run", "entry", "started", "minutes")}
-    row.update(os=meta.get("os"), goalcup=meta.get("goalcup"), pad_trusted_at=trusted_at(REPO, meta.get("pad_commit")), pad_only=meta.get("pad_only") or [], checks={c: r.v[c] for c in CHECKS}, faults=fault, why=r.why,
+    row.update(os=meta.get("os"), goalcup=meta.get("goalcup"), pad_only=meta.get("pad_only") or [], checks={c: r.v[c] for c in CHECKS}, faults=fault, why=r.why,
                exec={s: verdict(folder, s) for _, s in watchers(meta) if s not in JUDGED}, notes=owner_notes(r),
                result="FAIL" if "FAIL" in got else "PASS" if set(got) == {"PASS"} else "INCONCLUSIVE", facts=facts(r))
     return row

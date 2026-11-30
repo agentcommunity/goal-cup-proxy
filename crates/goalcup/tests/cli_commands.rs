@@ -73,6 +73,113 @@ fn help_lists_exactly_the_eight_commands() {
     assert_eq!(names, COMMANDS);
 }
 
+/// Text names a command that a test of its own will not see cut: (file, command, reason). An
+/// entry that no longer excuses a hit fails as stale.
+const NAMED_ALLOWED: &[(&str, &str, &str)] = &[(
+    "server/worker/src/auth.ts",
+    "login",
+    "#408 cuts this 401 text",
+)];
+
+/// Every code span `` `goalcup <word> [up to three more words]` `` in a text file below `dir`.
+fn goalcup_spans(root: &Path, dir: &str, out: &mut Vec<(String, usize, String)>) {
+    let path = root.join(dir);
+    if path.is_dir() {
+        let mut entries: Vec<_> = std::fs::read_dir(&path)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        entries.sort();
+        for entry in entries {
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            if !["fixtures", "node_modules", "target"].contains(&&*name) && !name.starts_with('.') {
+                goalcup_spans(root, &format!("{dir}/{name}"), out);
+            }
+        }
+        return;
+    }
+    // History names cut commands on purpose; a binary file has no text.
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    if dir == "docs/DECISIONS.md" {
+        return;
+    }
+    for (n, line) in text.lines().enumerate() {
+        for (at, _) in line.match_indices("`goalcup ") {
+            let Some(len) = line[at + 1..].find('`') else {
+                continue;
+            };
+            let words: Vec<&str> = line[at + 1..at + 1 + len].split(' ').collect();
+            let command = words[1];
+            if words.len() <= 4
+                && words.iter().all(|w| !w.is_empty())
+                && command.starts_with(|c: char| c.is_ascii_lowercase())
+                && command.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+            {
+                out.push((dir.to_string(), n + 1, command.to_string()));
+            }
+        }
+    }
+}
+
+/// Point 6: text never sends a participant or an agent to a command that does not exist (R19-5).
+#[test]
+fn every_goalcup_command_named_in_the_text_is_real() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut spans = Vec::new();
+    let mut dirs: Vec<String> = [
+        "docs",
+        "skills",
+        "scripts",
+        "packaging",
+        "connectors",
+        "server/worker/src",
+    ]
+    .map(String::from)
+    .to_vec();
+    for entry in std::fs::read_dir(&root).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".md") {
+            dirs.push(name);
+        }
+    }
+    for entry in std::fs::read_dir(root.join("crates")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        dirs.push(format!("crates/{name}/src"));
+    }
+    for dir in &dirs {
+        goalcup_spans(&root, dir, &mut spans);
+    }
+    assert!(spans.len() > 100, "too few commands found: {}", spans.len());
+    let mut used = vec![false; NAMED_ALLOWED.len()];
+    let mut hits = Vec::new();
+    for (file, line, command) in &spans {
+        if COMMANDS.contains(&&**command) || command == goalcup::cli::RECORDER_SUBCOMMAND {
+            continue;
+        }
+        match NAMED_ALLOWED
+            .iter()
+            .position(|(f, c, _)| f == file && c == command)
+        {
+            Some(n) => used[n] = true,
+            None => hits.push(format!("{file}:{line}: `goalcup {command}`")),
+        }
+    }
+    assert!(hits.is_empty(), "no such command:\n{}", hits.join("\n"));
+    let stale: Vec<_> = NAMED_ALLOWED
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|((file, command, _), _)| format!("{file}: {command}"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "NAMED_ALLOWED entries that excuse nothing any more:\n{}",
+        stale.join("\n")
+    );
+}
+
 #[test]
 fn harness_help_names_the_built_in_ids() {
     let homes = Homes::new();

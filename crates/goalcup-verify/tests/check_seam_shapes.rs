@@ -142,3 +142,27 @@ fn report_counts_carry_hosts_and_pinned_tunnels() {
     assert_eq!(c["hosts"], last["hosts"]);
     assert_eq!(c["tunnel_hosts"], last["tunnel_hosts"]);
 }
+
+/// R15-1: past 4,096 tunnel hosts the COUNT sums the rest under `other hosts`, and the recount
+/// agrees (point 1).
+#[test]
+fn tunnel_hosts_past_the_limit_recount_under_other_hosts() {
+    let mut e = Entry::new("tunnel-hosts-limit");
+    e.exchange(EndReason::Complete);
+    for i in 0..5_000 {
+        let meta = json!({"host": format!("h{i}.example.test"), "port": 443, "mode": "tunnel",
+            "listed": null, "kind": null, "reason": "not_listed", "alpn": null, "tls": null,
+            "fingerprint": null});
+        let s = e.open(StreamKind::Conn, 0, 0, meta);
+        e.end(s, EndReason::Complete, 0, json!({"up": 1, "down": 1}));
+    }
+    e.count();
+    let (_, v) = check(&e.seal(), &[]);
+    no_fail(&v);
+    assert_eq!(result(&v, "inv7"), "pass");
+    let t = v["entries"][0]["counts"]["tunnel_hosts"]
+        .as_object()
+        .unwrap();
+    assert_eq!(t.len(), 4_097);
+    assert_eq!(t["other hosts"]["conns"], 904);
+}

@@ -3,14 +3,12 @@
 
 The fake release is a SHA256SUMS file and one tarball for this machine's target, in the layout
 scripts/package-release.sh writes. install.sh reads it through GOALCUP_RELEASE_BASE=file://...,
-so nothing touches the network. The run guard cases put a fake `goalcup` in the prefix that
-prints a chosen `status --json` line and exits with a chosen code.
+so nothing touches the network.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import platform
 import shutil
@@ -18,34 +16,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 INSTALL = Path(__file__).resolve().parent.parent / "packaging" / "install.sh"
 VERSION = "9.8.7"
 BINARIES = ("goalcup", "goalcup-verify")
-# The tokens the two guard lines start with.
-BLOCKED = "INSTALL_BLOCKED: "
-UNSURE = "INSTALL_UNSURE: "
 PROFILES = (".zshrc", ".bashrc", ".profile", ".bash_profile")
-
-
-def status_line(mode: object) -> str:
-    """One `goalcup status --json` line as 1.0 prints it: {run, status, upload}, keys sorted, so
-    the `run` object (which has its own `mode`) comes before `status`. A note after `mode` holds
-    another `mode` key inside the status object, one level down."""
-    document = {
-        "run": {"v": 1, "run": "r0123456789abcdef", "mode": "practice", "deadline": None},
-        "status": {
-            "v": 1, "updated": "2026-10-30T10:00:00Z", "pid": 4242, "harness": None,
-            "losing": {"streams_in_gap": 0, "dropped_bytes": 0}, "mode": mode,
-            "notes": [{"what": "x", "mode": "sealed", "text": "a \"quoted\" } { word"}],
-            "off": {"spans": 0, "ms": 0, "since": None},
-        },
-        "upload": None,
-    }
-    return json.dumps(document, separators=(",", ":")) + "\n"
 
 
 def this_target() -> str:
@@ -74,10 +51,7 @@ def make_release(root: Path, version: str = VERSION, broken: str | None = None) 
         if binary == broken:
             path.write_text("#!/bin/sh\necho 'GLIBC_2.34 not found' >&2\nexit 1\n")
         else:
-            # A new goalcup with no run on this computer: exit 1, nothing on stdout.
-            path.write_text("#!/bin/sh\n"
-                            'if [ "$1" = status ]; then echo "goalcup: no run" >&2; exit 1; fi\n'
-                            f'echo "{binary} {version}"\n')
+            path.write_text(f'#!/bin/sh\necho "{binary} {version}"\n')
         path.chmod(0o755)
     for text in ("LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.md"):
         (stage / text).write_text(text)
@@ -98,27 +72,19 @@ class InstallTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.home = self.root / "home"
         self.home.mkdir()
-        # A goalcup first on PATH that has no run, so a real goalcup on the machine running the
-        # tests (possibly recording) is never asked.
-        self.pathbin = self.root / "pathbin"
-        self.fake_goalcup(self.pathbin / "goalcup", stderr="goalcup: no run", rc=1)
-        self.base_path = f"{self.pathbin}{os.pathsep}{os.environ['PATH']}"
+        self.base_path = os.environ["PATH"]
 
     def scratch(self) -> Path:
         return Path(tempfile.mkdtemp(dir=self.root))
 
-    def fake_goalcup(self, path: Path, *, stdout: str = "", stderr: str = "", rc: int = 0,
-                     hang: bool = False) -> Path:
-        """A goalcup that logs its arguments to the returned file and answers `status --json`
-        with `stdout`, `stderr` and exit code `rc`. Its own files live outside the install."""
+    def fake_goalcup(self, path: Path, *, stdout: str) -> Path:
+        """A goalcup that logs its arguments to the returned file and prints `stdout`. Its own
+        files live outside the install."""
         path.parent.mkdir(parents=True, exist_ok=True)
         aux = self.scratch()
-        log, out, err = aux / "log", aux / "out", aux / "err"
+        log, out = aux / "log", aux / "out"
         out.write_text(stdout)
-        err.write_text(stderr)
-        script = f'#!/bin/sh\necho "$@" >> "{log}"\n'
-        script += "exec sleep 60\n" if hang else f'cat "{out}"\ncat "{err}" >&2\nexit {rc}\n'
-        path.write_text(script)
+        path.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\ncat "{out}"\n')
         path.chmod(0o755)
         return log
 
@@ -294,79 +260,19 @@ class InstallTests(unittest.TestCase):
                     result = self.install(newer, "--prefix", str(prefix), PATH=path)
                     self.assert_old_install(result, prefix, before)
 
-    # --- never update over a recording run ----------------------------------------------------
-
-    def guarded(self, **answer: object) -> tuple[Path, Path, dict[str, bytes | None]]:
-        """An install whose goalcup answers `status --json` as `answer` says."""
-        prefix = self.scratch() / "prefix"
-        self.old_install(prefix)
-        log = self.fake_goalcup(prefix / "bin" / "goalcup", **answer)  # type: ignore[arg-type]
-        return prefix, log, self.tree(prefix)
-
-    def assert_upgraded(self, result: subprocess.CompletedProcess[str], prefix: Path) -> None:
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.versions(prefix), [f"{b} 9.8.8" for b in BINARIES])
-        self.assertNotIn(BLOCKED, result.stderr)
-
-    def test_each_live_mode_blocks_the_install(self) -> None:
-        for mode in ("recording", "losing", "writer_slow", "null"):
-            with self.subTest(mode=mode):
-                prefix, log, before = self.guarded(stdout=status_line(mode))
-                result = self.install(self.newer(), "--prefix", str(prefix))
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn(BLOCKED, result.stderr)
-                self.assertEqual(log.read_text().strip(), "status --json")
-                self.assertEqual(self.tree(prefix), before)
-
-    def test_a_mode_that_is_not_recording_goes_on_only_when_sealed(self) -> None:
-        prefix, _, _ = self.guarded(stdout=status_line("sealed"))
-        result = self.install(self.newer(), "--prefix", str(prefix))
-        self.assert_upgraded(result, prefix)
-        self.assertNotIn(UNSURE, result.stderr)
-
-    def test_force_skips_the_guard(self) -> None:
-        for label, args, env in (("flag", ("--force",), {}), ("env", (), {"GOALCUP_FORCE": "1"})):
-            with self.subTest(label):
-                prefix, log, _ = self.guarded(stdout=status_line("recording"))
-                result = self.install(self.newer(), "--prefix", str(prefix), *args, **env)
-                self.assert_upgraded(result, prefix)
+    def test_a_live_run_does_not_block_the_install(self) -> None:
+        # Each part pins its own binary, so the installer never asks the old goalcup anything.
+        # `--force` is still accepted: 1.x told participants to pass it.
+        for args in ((), ("--force",)):
+            with self.subTest(args=args):
+                prefix = self.scratch() / "prefix"
+                self.old_install(prefix)
+                log = self.fake_goalcup(prefix / "bin" / "goalcup",
+                                        stdout='{"status":{"mode":"recording"}}\n')
+                result = self.install(self.newer(), "--prefix", str(prefix), *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.versions(prefix), [f"{b} 9.8.8" for b in BINARIES])
                 self.assertFalse(log.exists())
-
-    def test_no_run_yet_goes_on_quietly(self) -> None:
-        prefix, _, _ = self.guarded(stderr="goalcup: There is no run on this computer yet.", rc=1)
-        result = self.install(self.newer(), "--prefix", str(prefix))
-        self.assert_upgraded(result, prefix)
-        self.assertEqual(result.stderr, "")
-
-    def test_an_answer_that_cannot_be_read_gives_the_unsure_line_and_refuses(self) -> None:
-        signed = json.dumps({"payload": {"health": "online", "capture": {"run": "running"}},
-                             "public_key": "ab" * 32, "signature": "cd" * 64}, indent=2) + "\n"
-        cases = {"not json": {"stdout": "goalcup 9.8.7\n"},
-                 "empty": {"stdout": ""},
-                 "exit 3": {"stderr": "goalcup: could not read status.json", "rc": 3},
-                 "a goalcup from before 1.0": {"stdout": signed},
-                 "an object for a mode": {"stdout": status_line({"mode": "recording"})},
-                 "a mode it does not know": {"stdout": status_line("practice")},
-                 "exit 1 with output": {"stdout": status_line("sealed"), "rc": 1}}
-        for label, answer in cases.items():
-            with self.subTest(label):
-                prefix, _, before = self.guarded(**answer)
-                result = self.install(self.newer(), "--prefix", str(prefix))
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertIn(UNSURE, result.stderr)
-                self.assertEqual(self.tree(prefix), before)
-
-    def test_a_hanging_status_is_stopped_after_10_seconds_and_refuses(self) -> None:
-        prefix, _, before = self.guarded(hang=True)
-        started = time.monotonic()
-        result = self.install(self.newer(), "--prefix", str(prefix))
-        took = time.monotonic() - started
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(UNSURE, result.stderr)
-        self.assertIn("--force", result.stderr)
-        self.assertEqual(self.tree(prefix), before)
-        self.assertGreaterEqual(took, 9.5)
-        self.assertLess(took, 25)
 
 
 if __name__ == "__main__":

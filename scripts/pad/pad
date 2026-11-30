@@ -64,7 +64,7 @@ LIMITS = {"setup": 5, "pre": 3, "start": 3, "wait-calls": 4, "look": 1, "wait-re
 KEYS = {"harness", "key", "case", "mode", "server", "prompt", "minutes", "steps", "where",
         "gateway_key", "version", "build", "connector", "hosts", "keep", "keep_going", "keep_going_count",
         "cap_usd", "box_extra_minutes", "box_vcpus", "goalcup_home", "model_host", "pre_keys", "staging_url",
-        "versions", "here_path"}
+        "versions", "here_path", "repo"}
 OVERRIDES = ("cap_usd", "box_extra_minutes", "box_vcpus")  # a row may replace these pad.toml values for itself
 # Every key a harness file (harnesses/<id>.toml) may hold: what pad, pad-run, image and table read, and check.py through
 # meta.json. Any other is refused.
@@ -413,6 +413,8 @@ def load_settings(raw, pad):
         raise Usage("versions is a list of versions, not with version")  # G.21 puts them in a shell command
     if "model_host" in s and not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", str(s["model_host"])):
         raise Usage("model_host is a host name")
+    if "repo" in s and not (s["where"] == "here" and s["server"] != "off" and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", str(s["repo"]))):
+        raise Usage("repo is <owner>/<name> of an empty public repository, and only with where = \"here\" and a server")
     if "pre_keys" in s and not (isinstance(s["pre_keys"], list) and all(isinstance(k, str) for k in s["pre_keys"])):
         raise Usage("pre_keys is a list of strings")  # a signed-in home shows fewer first screens
     if s["key"] == "none" and s["case"] == "gateway":
@@ -701,12 +703,13 @@ class Run:
         s, deadline = self.s, time.time() + limit
         left = lambda: max(1, deadline - time.time())  # noqa: E731
         names = self.key_names()
+        push = ["push"] * ("repo" in s)  # the push token, only for a row that names a repository (R20-9)
         stage = self.box_dir = tempfile.mkdtemp(prefix="pad-run-", dir=None if s["where"] == "here" else self.tmp)
         if s["where"] == "here":  # pad-run works on 0600 copies in the run folder; ~/.pad-keys stays whole
-            for name in names + ["push"] * os.path.lexists(os.path.expanduser("~/.pad-keys/push")):
+            for name in names + push:
                 (check_push_token if name == "push" else check_key_file)(os.path.expanduser("~/.pad-keys/" + name))
             os.mkdir(os.path.join(stage, "keys"), 0o700)
-            for name in names:
+            for name in names + push:
                 with open(os.path.expanduser("~/.pad-keys/" + name), "rb") as a, \
                         os.fdopen(os.open(os.path.join(stage, "keys", name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as b:
                     shutil.copyfileobj(a, b)
@@ -1026,7 +1029,7 @@ class Run:
             json.dump(dict(self.meta, spend_usd_est=self.usd, priced_high=self.high, over_cap=self.over_cap, connector=s["harness"],
                            case=self.case, mode=s["mode"], prompt=s["prompt"], variant=self.variant(), where=s["where"],
                            server=s["server"], keep=s["keep"], minutes=s["minutes"],
-                           started=at, push="not tested", pad_trusted_at=None, pad_commit=self.pad_commit,
+                           started=at, push="tested" if s.get("repo") else "not tested", pad_commit=self.pad_commit,
                            goalcup=goalcup_id(REPO, build_commit(self.build)),
                            os=os_id(s["where"]), steps=[list(ln) for ln in self.lines],
                            hosts_sha256=self.hosts_sha, model_host=self.harness.get("model_host"),

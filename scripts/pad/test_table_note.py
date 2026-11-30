@@ -20,7 +20,7 @@ def load(name, file):
 table = load("padtable_note", "table")
 NOTE = "subagents shown by their task logs, not tied to individual calls"
 ROWS = [{"connector": "hermes-cli", "case": c, "mode": "full", "variant": [], "result": "PASS",
-         "pad_trusted_at": "c" * 40, "harness_version": "0.22.5", "os": "darwin-arm64", "started": "2026-11-03T19:0%dZ" % i,
+         "harness_version": "0.22.5", "os": "darwin-arm64", "started": "2026-11-03T19:0%dZ" % i,
          "checks": {k: "PASS" for k in table.CHECKS}} for i, c in enumerate(table.CASES)]
 
 
@@ -62,7 +62,6 @@ class ConnectorIds(unittest.TestCase):
                 (c / n).write_text("")
             (c / "dir.toml").mkdir()
             self.assertEqual(table.connector_ids(Path(d)), ["a-cli"])
-
 
     def test_opencode_has_one_line(self):
         rows = [dict(ROWS[0], connector="opencode-cli")]

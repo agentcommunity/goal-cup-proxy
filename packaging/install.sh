@@ -10,10 +10,7 @@
 # upgrade. Options (after `sh -s --`, or as environment variables):
 #   --version <x.y.z>   GOALCUP_VERSION   install that release instead of the latest
 #   --prefix <dir>      GOALCUP_PREFIX    install under <dir> instead of ~/.local
-#   --force             GOALCUP_FORCE=1   install even if a Goal Cup run is recording
 # For tests, GOALCUP_RELEASE_BASE (https:// or file://) replaces the GitHub release URL.
-#
-# Run guard (INSTALL_BLOCKED, INSTALL_UNSURE): see packaging/README.md.
 #
 # The whole script is one function called on the last line, so a download cut short runs nothing.
 set -eu
@@ -92,100 +89,6 @@ sha256() {
     fi
 }
 
-# status_mode <file>: the `mode` of the top-level `status` object of `goalcup status --json`, as a
-# bare word (a JSON string loses its quotes, a JSON null stays null), or nothing. The participant
-# may have no jq or python3, so awk walks the JSON. The `run` object also has a `mode` key and
-# may come first, so a plain grep for "mode" could read the wrong one.
-status_mode() {
-    LC_ALL=C awk '
-    { s = s $0 }
-    END {
-        n = split(s, ch, ""); d = 0; instr = 0; want = 0; top = ""; last = ""; word = ""
-        for (i = 1; i <= n; i++) {
-            c = ch[i]
-            if (instr) {
-                if (c == "\\") { i++; tok = tok "?" }
-                else if (c == "\"") { instr = 0; last = tok; if (want) { print tok; exit } }
-                else tok = tok c
-            } else if (want) {
-                if (c ~ /[a-z_]/) word = word c
-                else if (c == "\"" && word == "") { instr = 1; tok = "" }
-                else if (word != "" || (c != " " && c != "\t")) { if (word != "") print word; exit }
-            } else if (c == "\"") { instr = 1; tok = "" }
-            else if (c == "{" || c == "[") d++
-            else if (c == "}" || c == "]") d--
-            else if (c == ":") {
-                if (d == 1) top = last
-                if (d == 2 && top == "status" && last == "mode") want = 1
-            }
-        }
-        if (want && word != "") print word
-    }' "$1"
-}
-
-# Ask the goalcup that would be replaced whether a run is recording; stop if one is. Called before
-# anything in the prefix is touched.
-guard_recording_run() {
-    [ "$force" != 1 ] || return 0
-    existing="$prefix/bin/goalcup"
-    if [ ! -f "$existing" ] || [ ! -x "$existing" ]; then
-        existing=$(command -v goalcup 2>/dev/null || true)
-    fi
-    case $existing in
-    /*) ;;
-    *) return 0 ;; # no goalcup to replace: a first install
-    esac
-
-    status_out="$work/status.out"
-    status_rc="$work/status.rc"
-    status_pid="$work/status.pid"
-    # macOS has no `timeout`: run it in the background and kill it after 10 s. The helper writes
-    # the exit status to a file when goalcup ends, so no job-control behaviour of the shell is
-    # needed. Its own output goes nowhere, so nothing it starts can hold this script's pipes.
-    (
-        "$existing" status --json >"$status_out" 2>/dev/null </dev/null &
-        child=$!
-        printf '%s\n' "$child" >"$status_pid"
-        code=0
-        wait "$child" || code=$?
-        printf '%s\n' "$code" >"$status_rc.tmp" && mv "$status_rc.tmp" "$status_rc"
-    ) >/dev/null 2>&1 &
-    started=$(date +%s)
-    while [ ! -f "$status_rc" ]; do
-        if [ $(($(date +%s) - started)) -gt 10 ]; then
-            if [ -f "$status_pid" ]; then
-                kill -9 "$(cat "$status_pid")" 2>/dev/null || true
-            fi
-            break
-        fi
-        sleep 0.1 2>/dev/null || sleep 1
-    done
-
-    # Only a sealed run or no run at all is clear. Anything else (a live mode, a mode it does not
-    # know, a hang, another exit code, output it cannot read, a goalcup from before 1.0) refuses.
-    verdict=unsure
-    rc=$(cat "$status_rc" 2>/dev/null || true)
-    if [ "$rc" = 0 ]; then
-        case $(status_mode "$status_out") in
-        sealed) verdict=clear ;;
-        recording | losing | writer_slow | null) verdict=blocked ;;
-        esac
-    elif [ "$rc" = 1 ] && [ ! -s "$status_out" ]; then
-        verdict=clear # no run on this computer yet
-    fi
-
-    case $verdict in
-    blocked)
-        printf '%s\n' "INSTALL_BLOCKED: goalcup is in the middle of a run, so it was not updated. Finish the run with \`goalcup seal\`, then install again." >&2
-        exit 1
-        ;;
-    unsure)
-        printf '%s\n' "INSTALL_UNSURE: goalcup could not tell whether a run is going, so it was not updated. Finish any run with \`goalcup seal\`, then install again. If no run is going, install with: curl -fsSL https://github.com/agentcommunity/goal-cup-proxy/releases/latest/download/install.sh | sh -s -- --force" >&2
-        exit 1
-        ;;
-    esac
-}
-
 # Restore one promoted binary. The staging files themselves record which renames completed,
 # including when a signal arrives between a rename and the next shell command.
 restore() {
@@ -243,7 +146,6 @@ path_line() {
 main() {
     version="${GOALCUP_VERSION:-}"
     prefix="${GOALCUP_PREFIX:-}"
-    force="${GOALCUP_FORCE:-}"
     while [ $# -gt 0 ]; do
         case "$1" in
         --version | --prefix)
@@ -251,8 +153,8 @@ main() {
             if [ "$1" = --version ]; then version=$2; else prefix=$2; fi
             shift 2
             ;;
-        --force) force=1 && shift ;;
-        *) die "unknown option '$1' (known: --version <x.y.z>, --prefix <dir>, --force)" ;;
+        --force) shift ;; # the run guard is gone; an older line that passes it still works
+        *) die "unknown option '$1' (known: --version <x.y.z>, --prefix <dir>)" ;;
         esac
     done
     version=${version#v}
@@ -314,9 +216,6 @@ main() {
             die "$destination is not a regular file; nothing was installed"
         fi
     done
-
-    # Last check before the first change: never replace goalcup while a run is recording.
-    guard_recording_run
 
     mkdir -p "$prefix/bin" 2>/dev/null && [ -w "$prefix/bin" ] ||
         die "cannot write to $prefix/bin; nothing was installed. Fix the folder's owner (sudo chown -R \"\$USER\" \"$prefix\") or pick another folder with: sh -s -- --prefix <dir>"

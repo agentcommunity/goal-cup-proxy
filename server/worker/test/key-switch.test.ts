@@ -101,6 +101,18 @@ test("H23: key_fp is the first 12 hex of sha256, logged once per key with the ki
   assert.ok(!lines.some((l) => l.includes(key)));
 });
 
+test("H23: the staging Worker names its deployment on every database call; production never does", async () => {
+  const headers = stubFetch();
+  const base = { DB_BACKEND: "supabase", SUPABASE_URL: "https://p.example", SUPABASE_KEY: "sb_secret_t21" };
+  const staging = await getDb({ ...base, STAGING: "on" } as unknown as Env);
+  await staging.credential("ab".repeat(32), "2026-12-01T09:00:00Z");
+  await staging.closeRun("m", "r0000000000000001", "2026-12-01T09:00:00Z");
+  for (const env of [base, { ...base, STAGING: "off" }]) {
+    await (await getDb(env as unknown as Env)).credential("cd".repeat(32), "2026-12-01T09:00:00Z");
+  }
+  assert.deepEqual(headers.map((h) => h["x-goalcup-deployment"]), ["staging", "staging", undefined, undefined]);
+});
+
 // ---- G-CODE: static check over the Worker's source -----------------------------------------------
 
 const SRC = join(import.meta.dirname, "..", "src");

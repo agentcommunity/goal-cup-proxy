@@ -73,6 +73,16 @@ impl Pattern {
             .is_some_and(|s| s[..self.parts.len()].iter().any(|&on| on))
     }
 
+    /// True when a file in the folder `rel_dir` whose name matches the one-component glob `name`
+    /// (`*` and `?`) may match: the last part takes the name, and the two globs share a name.
+    pub fn may_take(&self, rel_dir: &Path, name: &str) -> bool {
+        let last = self.parts.len() - 1;
+        let name: Vec<char> = name.chars().collect();
+        self.states(rel_dir).is_some_and(|s| {
+            s[last] && matches!(&self.parts[last], Part::Glob(g) if globs_meet(&name, g))
+        })
+    }
+
     /// The set of pattern positions reachable after consuming `rel`'s components. Position `i`
     /// means parts `..i` are matched; `parts.len()` means the whole pattern is.
     fn states(&self, rel: &Path) -> Option<Vec<bool>> {
@@ -171,4 +181,15 @@ fn glob_matches(name: &[char], pattern: &[char]) -> bool {
         j += 1;
     }
     j == pattern.len()
+}
+
+/// True when some name matches both one-component globs (`*` any run, `?` one character).
+fn globs_meet(a: &[char], b: &[char]) -> bool {
+    match (a.first(), b.first()) {
+        (None, None) => true,
+        (Some('*'), _) => globs_meet(&a[1..], b) || (!b.is_empty() && globs_meet(a, &b[1..])),
+        (_, Some('*')) => globs_meet(a, &b[1..]) || (!a.is_empty() && globs_meet(&a[1..], b)),
+        (Some(x), Some(y)) => (*x == '?' || *y == '?' || x == y) && globs_meet(&a[1..], &b[1..]),
+        _ => false,
+    }
 }

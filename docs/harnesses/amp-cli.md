@@ -30,7 +30,7 @@ Source words: "docs" is [ampcode.com/docs](https://ampcode.com/docs/cli) as read
 | Logs | `$HOME/.cache/amp/logs/` (`cli.log`, `threads/T-<uuid>.log`) (live) | same | unknown |
 | Env vars that move these | `HOME`; `XDG_*` honoured when set (measured) | same | unknown |
 
-The connector is the only one that sets `HOME`, plus the four XDG folders, all under the isolated home. Because `HOME` moves, goalcup writes `$HOME/.profile` to put the handed `PATH` back after a login shell resets it. That writer is proven only by its unit test (section 9).
+The connector is the only one that sets `HOME`, plus the four XDG folders, all under the isolated home. Because `HOME` moves, goalcup writes `$HOME/.profile` to put the handed `PATH` back after a login shell resets it. That writer is proven only by its unit test (section 9). With `HOME` moved, the agent's git finds no global config of the participant's (unless they exported `GIT_CONFIG_GLOBAL`), so no `user.name` or `user.email`: in a real run the push block has the agent set them in the repository; in a practice run git uses what it can detect, or the commit fails until the agent sets them.
 
 ## 4. Session format and identity
 
@@ -72,7 +72,7 @@ The connector is the only one that sets `HOME`, plus the four XDG folders, all u
 
 ## Run without permission prompts
 
-None needed: Amp runs tools without asking by default (strings in the binary; a Mac run made 19 commits with no prompt). Do not add `amp.permissions` rules that ask. The connector has no `no_prompts` row. See [HARNESS-SETUP](../HARNESS-SETUP.md#what-setup-writes-per-harness).
+None needed: Amp runs tools without asking by default (strings in the binary; a Mac run made 19 commits with no prompt). Do not add `amp.permissions` rules that ask. The connector has no `no_prompts` row.
 
 ## Pad result
 

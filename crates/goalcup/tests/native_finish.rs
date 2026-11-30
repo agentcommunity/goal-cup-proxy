@@ -159,7 +159,7 @@ fn a_row_that_finds_nothing_is_named_once_five_minutes_after_the_first_request()
     let missing = || notes(&calls, "native_missing");
     let after = Duration::from_secs(300);
     let mut m = Missing::new(&sources(&rows));
-    m.took("b");
+    m.took(&rec, "b");
     m.check(&rec, 0, after, Mono(1));
     m.check(&rec, 0, after, Mono(1 << 50));
     assert!(missing().is_empty(), "no model request, no note");
@@ -171,4 +171,25 @@ fn a_row_that_finds_nothing_is_named_once_five_minutes_after_the_first_request()
     m.check(&rec, 9, after, Mono(t0 + 900_000_000_000));
     let named: Vec<_> = missing().iter().map(|n| n["row"].clone()).collect();
     assert_eq!(named, [Value::from("a")]);
+}
+
+/// A row named missing that then takes a file is noted found, once; a row never named is not.
+#[test]
+fn a_named_row_that_takes_a_file_is_noted_found_once() {
+    let root = Path::new("/nonexistent");
+    let rows = [("a", root, "*", true), ("b", root, "*", true)];
+    let (rec, calls) = Recorder::for_tests(0);
+    let after = Duration::from_secs(300);
+    let mut m = Missing::new(&sources(&rows));
+    m.took(&rec, "b");
+    m.check(&rec, 1, after, Mono(1));
+    m.check(&rec, 1, after, Mono(1 + 300_000_000_000));
+    m.took(&rec, "a");
+    m.took(&rec, "a");
+    m.took(&rec, "b");
+    let found: Vec<_> = notes(&calls, "native_found")
+        .iter()
+        .map(|n| n["row"].clone())
+        .collect();
+    assert_eq!(found, [Value::from("a")]);
 }

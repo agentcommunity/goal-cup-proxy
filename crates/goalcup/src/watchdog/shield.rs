@@ -10,14 +10,11 @@
 /// The signals a terminal sends its foreground group, which a [`Shield`] catches.
 pub const CAUGHT: [libc::c_int; 4] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP, libc::SIGHUP];
 
-/// What [`Shield::harness_exited`] gives back: the keys the participant types.
-pub const GIVEN_BACK: [libc::c_int; 3] = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
-
 /// The handler: it does nothing, so the signal neither ends nor stops the watchdog.
 extern "C" fn absorb(_: libc::c_int) {}
 
 /// The terminal's signals caught (and `SIGTTOU` ignored), each restored to what it was before
-/// when it is given back ([`Shield::harness_exited`]) or when the shield drops.
+/// when the shield drops.
 #[derive(Debug)]
 pub struct Shield {
     saved: Vec<(libc::c_int, libc::sigaction)>,
@@ -52,34 +49,6 @@ impl Shield {
             }
         }
         Ok(shield)
-    }
-
-    /// The harness has exited: [`GIVEN_BACK`] are what they were before. `SIGHUP` and `SIGTTOU`
-    /// stay held until the shield drops, so a window closed after the harness exited does not cut
-    /// the seal or the upload short.
-    ///
-    /// A key typed while the harness ran went to the whole group, so the same signal can still be
-    /// pending, not yet taken by any thread. Given back as it is, it would reach the default action
-    /// and end the wrap-up. So each one is first set to `SIG_IGN`, which discards it if pending
-    /// (POSIX `sigaction`: blocked or not, on any thread), and only then put back. No call waits.
-    /// A key that lands between the two is ignored; one typed after counts as typed after the
-    /// harness exited and gets the default action, as it would without a watchdog.
-    ///
-    /// Returns `false` when a pending key could not be discarded; the caller logs it.
-    pub fn harness_exited(&mut self) -> bool {
-        let (back, kept): (Vec<_>, Vec<_>) = self
-            .saved
-            .drain(..)
-            .partition(|(signal, _)| GIVEN_BACK.contains(signal));
-        self.saved = kept;
-        let mut discarded = true;
-        for (signal, _) in &back {
-            // SAFETY: integers only; `signal` returns the previous action, which `restore` below
-            // replaces with the saved one.
-            discarded &= unsafe { libc::signal(*signal, libc::SIG_IGN) } != libc::SIG_ERR;
-        }
-        restore(&back);
-        discarded
     }
 }
 
@@ -123,45 +92,5 @@ impl Modes {
         } else {
             Err(std::io::Error::last_os_error())
         }
-    }
-}
-
-/// Wait for the child `pid` to exit, and continue it each time it stops (`WUNTRACED`).
-///
-/// A harness that suspends itself (Ctrl-Z in its own key handling, `kill(0, SIGTSTP)`) would
-/// otherwise stop while the watchdog kept waiting for an exit, and the participant's shell, whose
-/// foreground job is the watchdog, would never get the terminal back. `SIGCONT` goes to the
-/// stopped child's process group, which is the watchdog's own: a Ctrl-Z stops the harness's
-/// children too, and `SIGCONT` is harmless to the watchdog. It is the only signal ever sent to
-/// that group. The watchdog never stops itself.
-///
-/// The child is reaped here, so the caller must not wait for it again.
-pub fn wait_resuming(pid: u32) -> std::io::Result<std::process::ExitStatus> {
-    use std::os::unix::process::ExitStatusExt;
-    let pid = libc::pid_t::try_from(pid).map_err(|_| std::io::Error::other("pid out of range"))?;
-    loop {
-        let mut status = 0;
-        // SAFETY: `waitpid` writes the one integer it is handed.
-        let reaped = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
-        if reaped == -1 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if libc::WIFSTOPPED(status) {
-            // SAFETY: integers only.
-            unsafe {
-                let group = libc::getpgid(pid);
-                if group > 0 {
-                    libc::kill(-group, libc::SIGCONT);
-                } else {
-                    libc::kill(pid, libc::SIGCONT);
-                }
-            }
-            continue;
-        }
-        return Ok(std::process::ExitStatus::from_raw(status));
     }
 }

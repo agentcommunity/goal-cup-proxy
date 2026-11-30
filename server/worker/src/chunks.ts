@@ -219,7 +219,11 @@ async function storeBody(ctx: Ctx, request: Request, contentLength: number, key:
     }
     // Under the bucket lock R2 refuses an existing key with an error (10069), not null. The key names
     // the SHA-256 R2 checked when it first stored the object, so an object there holds these bytes.
-    if ((await ctx.env.TRACES.head(key).catch(() => null)) !== null) {
+    const stored = await ctx.env.TRACES.head(key).catch((h: unknown) => {
+      console.error(`r2-head-failed ${key}: ${String(h)}`);
+      return null;
+    });
+    if (stored !== null) {
       console.warn(`r2-put-already-stored ${key}: ${text}`);
       return;
     }

@@ -11,6 +11,7 @@
 #[allow(unused)]
 mod common;
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// Exceptions: (file from the repository root, literal text, reason). An empty text exempts the
@@ -87,17 +88,43 @@ fn names_token(lower: &str, name: &str) -> bool {
 
 /// Every string literal (plain, byte, raw) with its first line; comments and char literals skipped.
 fn string_literals(source: &str) -> Vec<(usize, String)> {
+    lex(source)
+        .into_iter()
+        .filter(|(_, _, string)| *string)
+        .map(|(line, text, _)| (line, source[text].to_string()))
+        .collect()
+}
+
+/// The source with every comment, char literal and string literal's text blanked to spaces (line
+/// breaks kept), so a scan reads only code.
+fn code(source: &str) -> String {
+    let mut b = source.as_bytes().to_vec();
+    for (_, range, _) in lex(source) {
+        b[range]
+            .iter_mut()
+            .filter(|c| **c != b'\n')
+            .for_each(|c| *c = b' ');
+    }
+    String::from_utf8(b).unwrap()
+}
+
+/// What is not code: (first line, byte range, whether it is a string literal's text) for every
+/// comment, char literal and string literal (plain, byte, raw).
+fn lex(source: &str) -> Vec<(usize, Range<usize>, bool)> {
     let b = source.as_bytes();
     let (mut out, mut line, mut i) = (Vec::new(), 1, 0);
     while i < b.len() {
         if b[i..].starts_with(b"//") {
-            i += b[i..]
+            let len = b[i..]
                 .iter()
                 .position(|c| *c == b'\n')
                 .unwrap_or(b.len() - i);
+            out.push((line, i..i + len, false));
+            i += len;
             continue;
         }
         if b[i..].starts_with(b"/*") {
+            let (start, first) = (i, line);
             let mut depth = 0;
             while i < b.len() {
                 if b[i..].starts_with(b"/*") || b[i..].starts_with(b"*/") {
@@ -111,6 +138,7 @@ fn string_literals(source: &str) -> Vec<(usize, String)> {
                     i += 1;
                 }
             }
+            out.push((first, start..i, false));
             continue;
         }
         match b[i] {
@@ -127,6 +155,7 @@ fn string_literals(source: &str) -> Vec<(usize, String)> {
                     (b.get(i + 1 + len) == Some(&b'\'')).then_some(i + 1 + len)
                 };
                 if let Some(end) = end {
+                    out.push((line, i..end + 1, false));
                     i = end + 1;
                     continue;
                 }
@@ -152,9 +181,10 @@ fn string_literals(source: &str) -> Vec<(usize, String)> {
                     }
                     j += 1;
                 }
-                let text = &source[i + 1..j.min(b.len())];
-                out.push((line, text.to_string()));
-                line += text.matches('\n').count();
+                let text = i + 1..j.min(b.len());
+                let lines = source[text.clone()].matches('\n').count();
+                out.push((line, text, true));
+                line += lines;
                 i = j + 1 + if raw { hashes } else { 0 };
                 continue;
             }
@@ -224,4 +254,326 @@ fn one_system_no_harness_or_host_names_in_core() {
         "ALLOWED entries that excuse nothing any more:\n{}",
         stale.join("\n")
     );
+}
+
+/// Each `src` file of the three crates, from the repository root, with its code (see [`code`]).
+fn src_code(root: &Path) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    for dir in [
+        "crates/goalcup/src",
+        "crates/goalcup-format/src",
+        "crates/goalcup-verify/src",
+    ] {
+        rust_files_below(&root.join(dir), &mut files);
+    }
+    files.sort();
+    files
+        .iter()
+        .map(|path| {
+            let file = path.strip_prefix(root).unwrap().to_string_lossy();
+            let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{file}: {e}"));
+            (file.replace('\\', "/"), code(&source))
+        })
+        .collect()
+}
+
+fn line_of(code: &str, at: usize) -> usize {
+    code[..at].matches('\n').count() + 1
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The index of the bracket that closes the one at `open`.
+fn closing(code: &str, open: usize) -> usize {
+    let mut depth = 0;
+    for (i, c) in code[open..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => continue,
+        }
+        if depth == 0 {
+            return open + i;
+        }
+    }
+    code.len()
+}
+
+/// `text` split at each `sep` outside brackets (and outside `<>` when `angles`).
+fn split_top(text: &str, sep: char, angles: bool) -> Vec<&str> {
+    let (mut out, mut depth, mut from, mut last) = (Vec::new(), 0, 0, ' ');
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            '<' if angles => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '>' if angles && last != '-' => depth -= 1,
+            c if c == sep && depth == 0 => {
+                out.push(&text[from..i]);
+                from = i + c.len_utf8();
+            }
+            _ => {}
+        }
+        last = c;
+    }
+    out.push(&text[from..]);
+    out
+}
+
+/// Every `struct` or `enum` (per `keyword`) with braces: (offset, name, whether `pub`, the text
+/// from the item before it (its attributes), its body).
+fn items<'a>(code: &'a str, keyword: &str) -> Vec<(usize, &'a str, bool, &'a str, &'a str)> {
+    let mut out = Vec::new();
+    for (at, _) in code.match_indices(keyword) {
+        if code[..at].ends_with(is_ident) || !code[at + keyword.len()..].starts_with(' ') {
+            continue;
+        }
+        let rest = code[at + keyword.len()..].trim_start();
+        let name = &rest[..rest.find(|c| !is_ident(c)).unwrap_or(rest.len())];
+        let Some(open) = code[at..].find(['{', ';', '(']).map(|i| at + i) else {
+            continue;
+        };
+        if !code[open..].starts_with('{') {
+            continue;
+        }
+        let before = code[..at].rfind(['}', ';', '{']).map_or(0, |i| i + 1);
+        let public = code[..at].trim_end().ends_with("pub");
+        let body = &code[open + 1..closing(code, open)];
+        out.push((at, name, public, &code[before..at], body));
+    }
+    out
+}
+
+/// The named fields in a struct body (or a struct-like enum variant's): (whether `pub`, name,
+/// type), attributes dropped.
+fn fields(body: &str) -> Vec<(bool, &str, &str)> {
+    let mut out = Vec::new();
+    for mut field in split_top(body, ',', true) {
+        field = field.trim();
+        while field.starts_with("#[") {
+            field = field[closing(field, 1) + 1..].trim_start();
+        }
+        let public = field.starts_with("pub ");
+        if public {
+            field = field[4..].trim_start();
+        } else if field.starts_with("pub(") {
+            field = field[closing(field, 3) + 1..].trim_start();
+        }
+        let Some((name, ty)) = field.split_once(':') else {
+            continue;
+        };
+        if !ty.starts_with(':') && !name.trim().is_empty() && name.trim().chars().all(is_ident) {
+            out.push((public, name.trim(), ty.trim()));
+        }
+    }
+    out
+}
+
+/// Fails on each hit (file, key, where) no `allowed` entry (file, key, reason) excuses, then on
+/// each entry that excuses nothing any more.
+fn check(rule: &str, hits: Vec<(String, String, String)>, allowed: &[(&str, &str, &str)]) {
+    let mut used = vec![false; allowed.len()];
+    let mut left = Vec::new();
+    for (file, key, at) in hits {
+        match allowed.iter().position(|(f, k, _)| *f == file && *k == key) {
+            Some(n) => used[n] = true,
+            None => left.push(at),
+        }
+    }
+    assert!(left.is_empty(), "{rule}:\n{}", left.join("\n"));
+    let stale: Vec<_> = allowed
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|((file, key, _), _)| format!("{file}: {key}"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "allowed entries that excuse nothing any more:\n{}",
+        stale.join("\n")
+    );
+}
+
+/// A `matches!` that names three or more variants of one enum is a set the compiler cannot check:
+/// a new variant lands on the `false` side with no error (CR5-4, `yields_calls`). Write a `match`
+/// that names every variant. (file, first alternative, reason); a stale entry fails.
+const SETS_ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "crates/goalcup/src/cli/status.rs",
+        "State::Recover { .. }",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/cli/text.rs",
+        "Upload::Sending",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/cli/upload.rs",
+        "Outcome::Done",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/cli/upload.rs",
+        "Outcome::StillRecording",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/mask/stream.rs",
+        "MaskWalk::Dots(3)",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/pipeline/handle.rs",
+        "StreamKind::Conn",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/pipeline/mask_worker.rs",
+        "StreamKind::Conn",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup/src/pipeline/seal.rs",
+        "SealReason::Deadline",
+        "GUARDED: next src PR",
+    ),
+    (
+        "crates/goalcup-verify/src/honesty.rs",
+        "MemoryGuard",
+        "GUARDED: next src PR",
+    ),
+];
+
+#[test]
+fn a_set_of_three_or_more_variants_is_an_exhaustive_match() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let variant = |alt: &&str| {
+        let alt = alt.trim().trim_start_matches('&').trim_start();
+        let name = &alt[..alt.find(|c| !is_ident(c)).unwrap_or(alt.len())];
+        name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.contains(|c: char| c.is_ascii_lowercase())
+            && !["Some", "None", "Ok", "Err"].contains(&name)
+    };
+    let mut hits = Vec::new();
+    for (file, code) in src_code(&root) {
+        for (at, _) in code.match_indices("matches!(") {
+            let open = at + "matches!".len();
+            let body = &code[open + 1..closing(&code, open)];
+            let Some(comma) = split_top(body, ',', false).first().map(|s| s.len()) else {
+                continue;
+            };
+            let pattern = body[(comma + 1).min(body.len())..]
+                .trim()
+                .trim_end_matches(',');
+            let pattern = pattern.split(" if ").next().unwrap();
+            let alts: Vec<_> = split_top(pattern, '|', false)
+                .into_iter()
+                .filter(variant)
+                .collect();
+            if alts.len() >= 3 {
+                let first = alts[0].trim().to_string();
+                let at = format!("{file}:{}: {first}", line_of(&code, at));
+                hits.push((file.clone(), first, at));
+            }
+        }
+    }
+    check(
+        "a set of three or more variants is a match",
+        hits,
+        SETS_ALLOWED,
+    );
+}
+
+/// Every `pub` field of a non-serde `pub struct` in `src` is read somewhere in `src`: rustc's
+/// dead_code cannot see it, because the modules are `pub` for the tests (R15-3, `took_ms`).
+/// (file, field, reason); a stale entry fails.
+const FIELDS_ALLOWED: &[(&str, &str, &str)] = &[];
+
+#[test]
+fn no_pub_field_is_only_written() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let files = src_code(&root);
+    let all: String = files.iter().map(|(_, code)| code.as_str()).collect();
+    // `.name`, or the shorthand `name,` / `name }`; a same-named field elsewhere hides a hit.
+    let read = |name: &str| {
+        all.match_indices(name).any(|(at, _)| {
+            let after = &all[at + name.len()..];
+            !after.starts_with(is_ident)
+                && (all[..at].ends_with('.')
+                    || !all[..at].ends_with(is_ident) && after.trim_start().starts_with([',', '}']))
+        })
+    };
+    let mut hits = Vec::new();
+    for (file, code) in &files {
+        for (at, name, public, attributes, body) in items(code, "struct") {
+            if !public || attributes.contains("Serialize") || attributes.contains("Deserialize") {
+                continue;
+            }
+            for (_, field, _) in fields(body).into_iter().filter(|f| f.0) {
+                if !read(field) {
+                    let at = format!("{file}:{}: {name}::{field}", line_of(code, at));
+                    hits.push((file.clone(), field.to_string(), at));
+                }
+            }
+        }
+    }
+    check("a pub field nothing reads", hits, FIELDS_ALLOWED);
+}
+
+/// Point 4: a struct or enum field whose name holds a secret word (secret, token, password,
+/// credential as a whole `_`-separated word, or api_key, private_key) has a type with its own redacting Debug (like
+/// `upload::client::Token`), never `String`, `Vec<u8>` or `&str`, so `{:?}`, a panic message or
+/// serde cannot print it. `tokens` is a count and `secret_files` are paths. (file, field, reason);
+/// a stale entry fails.
+const SECRETS_ALLOWED: &[(&str, &str, &str)] = &[(
+    "crates/goalcup/src/cli/approve.rs",
+    "credential",
+    "GUARDED: Polled has no Debug or Serialize; wrap it in the next src PR",
+)];
+
+#[test]
+fn a_secret_field_is_never_a_plain_string() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let secret = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        name != "secret_files"
+            && (name
+                .split('_')
+                .any(|w| ["secret", "token", "password", "credential"].contains(&w))
+                || ["api_key", "private_key"].iter().any(|w| name.contains(w)))
+    };
+    let plain = |ty: &str| {
+        let ty: String = ty.split_whitespace().collect();
+        let ty = ty
+            .strip_prefix("Option<")
+            .and_then(|t| t.strip_suffix('>'))
+            .unwrap_or(&ty);
+        ty == "String" || ty == "Vec<u8>" || ty.starts_with('&') && ty.ends_with("str")
+    };
+    let mut hits = Vec::new();
+    for (file, code) in src_code(&root) {
+        let mut bodies: Vec<_> = items(&code, "struct")
+            .into_iter()
+            .map(|(at, name, _, _, body)| (at, name, body))
+            .collect();
+        for (at, name, _, _, body) in items(&code, "enum") {
+            for variant in split_top(body, ',', true) {
+                if let Some(open) = variant.find('{') {
+                    bodies.push((at, name, &variant[open + 1..closing(variant, open)]));
+                }
+            }
+        }
+        for (at, name, body) in bodies {
+            for (_, field, ty) in fields(body) {
+                if secret(field) && plain(ty) {
+                    let at = format!("{file}:{}: {name}::{field}: {ty}", line_of(&code, at));
+                    hits.push((file.clone(), field.to_string(), at));
+                }
+            }
+        }
+    }
+    check("a secret field is a plain string", hits, SECRETS_ALLOWED);
 }

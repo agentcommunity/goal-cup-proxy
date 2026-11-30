@@ -430,8 +430,9 @@ fn an_unread_harness_version_is_said_and_the_run_starts() {
 }
 
 /// Runs a real start whose harness script is `body`, with a note for 1.2.3. Returns the start
-/// screen, the number of `version_note` events in the record and the `start` event.
-fn start_with_note(body: &str) -> (String, usize, Value) {
+/// screen, the number of `version_note` events in the record, the `start` event and the text of
+/// the run's `server.json`.
+fn start_with_note(body: &str) -> (String, usize, Value, String) {
     let note = "[[versions]]\nmatch = \"1.2.3\"\nsay = \"Tester 1.2.3 loses calls.\"\n";
     let fix = scripted(&format!("#!/bin/sh\n{body}\n"), note);
     let w = FakeWorker::start();
@@ -454,14 +455,30 @@ fn start_with_note(body: &str) -> (String, usize, Value) {
         .iter()
         .filter(|ev| ev["ev"] == "note" && ev["what"] == "version_note");
     let start = events.iter().find(|ev| ev["ev"] == "start").cloned();
-    (shown, notes.count(), start.unwrap_or_default())
+    let server = fix.gc().join("runs").join(RUN_ID).join("server.json");
+    let server = std::fs::read_to_string(server).unwrap_or_default();
+    (shown, notes.count(), start.unwrap_or_default(), server)
+}
+
+/// Point 4 (X3-2): a version line shaped like a key is masked where it is read, so neither the
+/// start event nor `server.json` (what the run-open body sent) holds the key.
+#[test]
+fn a_version_line_shaped_like_a_key_is_masked() {
+    let key = ["sk-", "proj-", &"a1B2".repeat(6)].concat();
+    let (_, _, start, server) = start_with_note(&format!("echo using {key}"));
+    assert_eq!(
+        start["harness_version"],
+        format!("using {}", "*".repeat(key.len()))
+    );
+    assert!(server.contains("harness_version"), "{server}");
+    assert!(!server.contains(&key), "{server}");
 }
 
 /// A version with a note is told to the participant and recorded as a note event, and the run
 /// still opens.
 #[test]
 fn a_version_note_is_said_and_recorded_and_the_run_still_opens() {
-    let (shown, recorded, _) = start_with_note("echo tester v1.2.3");
+    let (shown, recorded, _, _) = start_with_note("echo tester v1.2.3");
     assert!(shown.contains("Tester 1.2.3 loses calls."), "{shown}");
     assert!(shown.contains(text::PART_RECORDED), "{shown}");
     assert_eq!(recorded, 1);
@@ -471,7 +488,7 @@ fn a_version_note_is_said_and_recorded_and_the_run_still_opens() {
 #[test]
 fn another_version_gets_no_note() {
     for version in ["1.2.4", "1.2.30"] {
-        let (shown, recorded, _) = start_with_note(&format!("echo tester v{version}"));
+        let (shown, recorded, _, _) = start_with_note(&format!("echo tester v{version}"));
         assert!(!shown.contains("loses calls"), "{shown}");
         assert_eq!(recorded, 0);
     }
@@ -487,7 +504,7 @@ fn the_start_event_names_the_build_and_the_row() {
         ("echo tester v1.2.4", json!("1.2.4"), Value::Null),
         ("[ \"$1\" != --version ]", Value::Null, Value::Null),
     ] {
-        let (_, _, start) = start_with_note(body);
+        let (_, _, start, _) = start_with_note(body);
         assert_eq!(
             (&start["harness_semver"], &start["version_row"]),
             (&semver, &row),
@@ -533,13 +550,45 @@ fn a_proxy_network_is_refused_before_anything_starts() {
     assert!(!inside.contains("proxy networks"), "{inside}");
 }
 
+/// G141: on a network that inspects TLS, `goalcup start` stops at once with one plain line,
+/// before any server call and before anything is created.
+#[test]
+fn an_inspected_network_is_refused_before_any_server_call() {
+    use common::upstream::{Script, Upstream};
+    let fix = Fix::new("{home}/skills", "");
+    let worker = FakeWorker::start();
+    let host = "api.anthropic.com";
+    let inspector = Upstream::start(Script::ok(b"").with_tls(&[host], &[common::pki::HTTP11]));
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_goalcup"));
+    cmd.args(["start", "--practice", "--connector"])
+        .arg(&fix.connector)
+        .current_dir(&fix.project)
+        .env("GOALCUP_SERVER", worker.url())
+        .env("GOALCUP_HOME", fix.gc())
+        .env("HOME", fix.t.home())
+        .env(
+            "GOALCUP_TEST_UPSTREAM",
+            format!("{host}={}", inspector.addr()),
+        );
+    for var in common::home::OFF_RUN {
+        cmd.env_remove(var);
+    }
+    let out = cmd.output().unwrap();
+    let all =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(all.contains("inspects encrypted traffic"), "{all}");
+    assert_eq!(worker.calls(), 0, "{all}");
+    assert!(!fix.gc().exists(), "{all}");
+}
+
 /// G34: setup's yes adds the connector's no_prompts_args, for the harness it was given for only;
-/// without that yes the start screen says approvals stay on.
+/// without that yes the start screen says approvals stay on. The start records which it was.
 #[test]
 fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
     let extra = "args = [\"go\"]\nno_prompts_args = [\"--no-asking\", \"{workspace}\"]\n";
     let fix = Fix::new("{home}/skills", extra);
-    let start = |setup: Option<Value>| -> (Vec<String>, String) {
+    let start = |setup: Option<Value>| -> (Vec<String>, String, Vec<Value>) {
         let file = setup_json(&fix.gc());
         match setup {
             Some(v) => {
@@ -553,8 +602,20 @@ fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
         let mut out = Vec::new();
         let ready = prepare(&fix.args(), &fix.ctx(Server::Off), &mut out)
             .unwrap_or_else(|s| panic!("{}", s.text));
-        (ready.plan.argv.clone(), String::from_utf8(out).unwrap())
+        let notes = ready
+            .facts
+            .notes
+            .iter()
+            .filter(|n| n["what"] == "no_prompts_args")
+            .cloned()
+            .collect();
+        (
+            ready.plan.argv.clone(),
+            String::from_utf8(out).unwrap(),
+            notes,
+        )
     };
+    let note = |added: bool| vec![json!({"ev": "note", "what": "no_prompts_args", "added": added})];
     let ws = fix.project.to_string_lossy().into_owned();
     let left = text::no_prompts_left("Tester");
     for setup in [
@@ -563,13 +624,15 @@ fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
         Some(json!({"v": 1, "harness": "other", "prompts_off": true})),
         Some(json!({"v": 1, "harness": "tester", "prompts_off": false})),
     ] {
-        let (argv, screen) = start(setup);
+        let (argv, screen, notes) = start(setup);
         assert_eq!(argv, ["go"]);
         assert!(screen.contains(&left), "{screen}");
+        assert_eq!(notes, note(false));
     }
-    let (argv, screen) = start(Some(
+    let (argv, screen, notes) = start(Some(
         json!({"v": 1, "harness": "tester", "prompts_off": true}),
     ));
     assert_eq!(argv, ["go", "--no-asking", ws.as_str()]);
     assert!(!screen.contains(&left), "{screen}");
+    assert_eq!(notes, note(true));
 }

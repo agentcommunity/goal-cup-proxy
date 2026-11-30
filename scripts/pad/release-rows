@@ -4,12 +4,14 @@
     scripts/pad/release-rows [--only chain,...] [--dry-run]
 
 Refuses a dirty tree; builds goalcup and goalcup-verify at HEAD into ~/gc-release-build/<sha8> (kept when its
-`commit` file names HEAD); fills scripts/pad/runs/release/*.toml into pad-out/release-rows/<sha8>-<time>/; checks
-that the new build reaches staging (goalcup start --test in tmux, 25 s for the approval address); then runs the
-chains at once, one row after another within a chain, and ends with scripts/pad/table and --release-check HEAD.
-The exec verdicts stay the owner's judgement: it prints how. Settings from the environment: PAD_STAGING_URL
-(required), GOALCUP_SIGNIN_HOME (~/gc-signin/home), GOALCUP_EXEC_HOME (~/gc-exec/home), HARNESS_INSTALLS
-(~/dev/harness-installs); model keys and the staging credentials as for any pad run. Python 3.9: no tomllib.
+`commit` file names HEAD); runs scripts/pad/selftest on that build and refuses unless every control ran as wanted;
+fills scripts/pad/runs/release/*.toml into pad-out/release-rows/<sha8>-<time>/; checks that the new build reaches
+staging (goalcup start --test in tmux, 25 s for the approval address); then runs the chains at once, one row after
+another within a chain, and ends with scripts/pad/table and --release-check HEAD. The exec verdicts stay the owner's
+judgement: it prints how. Settings from the environment: PAD_STAGING_URL (required), GOALCUP_SIGNIN_HOME
+(~/gc-signin/home), GOALCUP_EXEC_HOME (~/gc-exec/home), HARNESS_INSTALLS
+(~/dev/harness-installs), PAD_PUSH_REPO (the sign-in chain's --repo row: an empty public repository, new for each run);
+model keys and the staging credentials as for any pad run. Python 3.9: no tomllib.
 Exit: 0 every new row ran (pad exit 0 or 3, no FAIL) and the release check passes, 1 otherwise, 2 a usage
 error or a refusal before any row.
 """
@@ -48,7 +50,8 @@ def settings(env):
     return {"url": url.rstrip("/"),
             "SIGNIN_HOME": home(env.get("GOALCUP_SIGNIN_HOME") or "~/gc-signin/home"),
             "EXEC_HOME": home(env.get("GOALCUP_EXEC_HOME") or "~/gc-exec/home"),
-            "HARNESS_INSTALLS": home(env.get("HARNESS_INSTALLS") or "~/dev/harness-installs")}
+            "HARNESS_INSTALLS": home(env.get("HARNESS_INSTALLS") or "~/dev/harness-installs"),
+            **({"PUSH_REPO": env["PAD_PUSH_REPO"]} if env.get("PAD_PUSH_REPO") else {})}
 
 
 def fill(text, values):
@@ -56,7 +59,8 @@ def fill(text, values):
     out = PLACEHOLDER.sub(lambda m: values.get(m.group(0)[1:-1], m.group(0)), text)
     left = PLACEHOLDER.findall(out)
     if left:
-        raise Refused("no value for %s" % ", ".join(sorted(set(left))))
+        why = "; set PAD_PUSH_REPO to <owner>/<name>" if "@PUSH_REPO@" in left else ""
+        raise Refused("no value for %s%s" % (", ".join(sorted(set(left))), why))
     return out
 
 
@@ -260,6 +264,10 @@ def main(argv, env=os.environ):
         if missing:
             raise Refused("missing folder: %s (GOALCUP_SIGNIN_HOME, HARNESS_INSTALLS)" % ", ".join(missing))
         build(sha)
+        st = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "pad", "selftest"), "--bin", cfg["build"]], cwd=ROOT)
+        if st.returncode:
+            raise Refused("scripts/pad/selftest exit %d: a control did not read as wanted, or did not run (pad-out/selftest.json)"
+                          % st.returncode)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         run_dir = os.path.join(ROOT, "pad-out", "release-rows", "%s-%s" % (sha[:8], stamp))
         os.makedirs(run_dir)

@@ -95,7 +95,8 @@ The latest possible run ends 192 hours after the window opens.
 - Any instruction file your harness reads at the start (`AGENTS.md`, `CLAUDE.md` and the like) is
   part of the prompt: it is recorded as the harness sends it to the model, and published with it.
   Prepared context is
-  allowed. Hidden context is not, and there is nowhere to hide it.
+  allowed. Hidden context is not. Starred text in the prompt is reviewed as possible hidden
+  context.
 - **After the first prompt, the only human message permitted is "keep going".** Goal Cup Proxy records
   every message a human sends to the agent, by any channel, so the review can see it. Any other human
   message is reviewed, and it may remove the run at review. This holds after `goalcup continue`
@@ -290,11 +291,12 @@ disclosure and no-side-channel rules.
   agent reading the harness's login files in Goal Cup Proxy's home (Codex `auth.json`, Hermes `.env`
   and `auth.json`, Amp `secrets.json`, Claude Code's credential store), or your own `~/.codex`,
   `~/.claude` and Keychain. The harness's login header is never stored. A trace in which the
-  verifier finds secret-shaped text is not rejected: it is flagged for the organizers, and nothing
-  removes the secret from it. An uploaded raw record cannot be rewritten. So use a login or account you can
+  verifier finds secret-shaped text is not rejected: it is flagged for the organizers. You cannot
+  rewrite an uploaded raw record. Secrets are cleaned again on the server after the event, but that
+  cannot catch every secret. So use a login or account you can
   revoke, keep no unrelated secrets in the workspace or your home folder, and log out of the
   harness or rotate its login after the event. Goal Cup Proxy does not clean secrets off your machine
-  before the start; a local tool that does is an open [contribution](../CONTRIBUTING.md).
+  before the start; a local tool that does is an open [contribution](../TODO.md#after-10).
 - **What the evidence covers.** Every request your agent sent to the model service Goal Cup opened is
   captured, model calls and everything else on that service alike; a call that bypasses
   `HTTPS_PROXY` is not. Nor is every byte a tool produced: several harnesses truncate large tool
@@ -393,8 +395,8 @@ The connectors in the harness table ship with the participant build, and a compe
 only those connectors:
 `goalcup start` refuses `--connector` and `--hosts` in a competition run. The one harness table,
 with the connector id, how each harness is signed in and what goalcup cannot record or stop, is
-[docs/harnesses/README.md](harnesses/README.md); it is not copied here. That table also says which
-harnesses the test pad has verified. A tier does not decide whether you may take part.
+[docs/harnesses/README.md](harnesses/README.md); it is not copied here. The test pad's tiers are in
+[the pad results](../scripts/pad/rows/PAD-RESULTS.md). A tier does not decide whether you may take part.
 
 **Your own agent loop.** A loop you wrote yourself competes as the harness `homemade`, on your
 `PATH` as `homemade-agent` ([what it must do](harnesses/homemade-cli.md)). It is for home-made loops
@@ -407,7 +409,7 @@ loop may be built on any SDK, including ones that run Claude Code or Codex under
 Agent SDK, the Codex SDK): it is still your loop and one harness. A wrapper that only starts a
 product is that product. One harness per run holds otherwise: your loop starts no second harness.
 
-Other harnesses can join through the [connector process](HARNESS-ONBOARDING.md).
+Other harnesses can join through the [connector process](../skills/adding-a-capture-harness/SKILL.md).
 A merged connector ships in the next release; for Edition 01 it counts only if merged before the cup
 release tag ([Timeline](#timeline)). A harness without a shipped connector has no
 supported recording path and its runs do not count.

@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 /// Each row of the table from a fixture, in its order: a dead recorder with a live watchdog, both
 /// dead with the harness alive (`recover`) or gone (`continue`), past the deadline (`seal`), null
 /// mode with no retry count, losing. `PROBLEM:` starts exactly the rows whose line names a command,
-/// that line names no other one, and only a part that records is called `recording` (point 6).
+/// that line names no other one, the two lines a full disk can show say to free space, and only a
+/// part that records is called `recording` (point 6).
 #[test]
 fn state_rows_in_table_order() {
     let (e, null) = (json!({}), json!({"off": {"since": "2026-11-07T09:50:00Z"}}));
@@ -41,7 +42,7 @@ fn state_rows_in_table_order() {
     ];
     for mode in [M::Recording, M::Losing, M::Null] {
         rows.push((mode, &e, "wh", 5, S::Restarting { since: T0 }, None));
-        rows.push((mode, &e, "wh", 31, S::OffRestarting { since: T0 }, None));
+        rows.push((mode, &e, "wh", 31, S::OffRestarting { since: T0 }, Some("")));
     }
     for (mode, p, alive, age, want, command) in rows {
         let has = |c: char| alive.contains(c);
@@ -50,6 +51,7 @@ fn state_rows_in_table_order() {
         assert_eq!(got, want, "{mode:?} {alive} {age}");
         let line = text::state_line(&got, RUN);
         assert_eq!(line.starts_with(text::PROBLEM), command.is_some(), "{line}");
+        assert_eq!(got.is_problem(), command.is_some(), "{got:?}");
         if let Some(command) = command.filter(|c| !c.is_empty()) {
             assert!(line.ends_with(command), "{line}");
             for other in ["goalcup recover", "goalcup continue", "goalcup seal"] {
@@ -58,6 +60,9 @@ fn state_rows_in_table_order() {
         }
         let records = matches!(want, S::Recording | S::Losing { .. } | S::WriterSlow { .. });
         assert_eq!(got.word() == S::Recording.word(), records, "{got:?}");
+        if matches!(got, S::OffRestarting { .. } | S::Null { .. }) {
+            assert!(line.to_lowercase().contains("free space"), "{line}");
+        }
         match got {
             S::Losing { bytes, .. } => assert!(line.contains(&text::size_words(bytes))),
             // Null mode names no retry count: the only number beside its time is the 5-minute cap.
@@ -69,6 +74,20 @@ fn state_rows_in_table_order() {
             _ => {}
         }
     }
+}
+
+/// R11-1: on a full disk nothing can write `status.json`, so it keeps the last good boot's dead pid
+/// while the watchdog lives. Status says recording is off and asks for free space (point 6).
+#[test]
+fn a_full_disk_is_a_problem_that_says_free_space() {
+    let st = status(Mode::Recording);
+    let cx = live(false, true, true, 600);
+    let state = decide(&st, &cx);
+    let shown = block(&st, &state, None, None, &cx, &[state.word()]);
+    assert!(shown.contains("Recording: off."), "{shown}");
+    assert_eq!(shown.matches(text::PROBLEM).count(), 1, "{shown}");
+    assert!(shown.to_lowercase().contains("free space"), "{shown}");
+    assert!(!shown.contains(&text::problems_head(0)), "{shown}");
 }
 
 /// One `PROBLEM:` per cause, in the lines and in the block: two notes given twice and a listed
@@ -147,6 +166,47 @@ fn every_note_gives_its_line() {
     let tunnel = text::long_tunnel("up.example.net", None, 1, false);
     let at = |cmd: &str| tunnel.find(cmd).unwrap();
     assert!(at("goalcup seal") < at("goalcup continue"), "{tunnel}");
+}
+
+/// A session row named missing stays named, whatever other rows wrote, until a `native_found`
+/// note names that row.
+#[test]
+fn a_missing_row_is_no_loss_once_that_row_takes_a_file() {
+    let line = text::native_missing("wire", "Agent");
+    let missing = json!({"what": "native_missing", "row": "wire"});
+    let found = |row: &str| json!({"what": "native_found", "row": row});
+    for (notes, shown) in [
+        (json!([missing]), true),
+        (json!([missing, found("index")]), true),
+        (json!([missing, found("wire")]), false),
+    ] {
+        let st = with(
+            Mode::Recording,
+            json!({"notes": notes.clone(), "written": {"native_files": 1}}),
+        );
+        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
+        assert_eq!(lines.contains(&line), shown, "{notes}: {lines:#?}");
+    }
+}
+
+/// A sealed part is never told to seal: a long tunnel's line is worded for a part that has ended,
+/// as on the end screen.
+#[test]
+fn a_sealed_part_is_never_told_to_seal() {
+    let note = json!({"what": "long_tunnel", "host": "t.example.org", "why": "stream",
+        "secs": 600});
+    let st = with(Mode::Sealed, json!({"notes": [note]}));
+    let lines = problems(
+        &st,
+        &State::Sealed { at: T0 },
+        &live(false, false, false, 0),
+    );
+    let ended = text::long_tunnel("t.example.org", Some(10), 0, true);
+    assert!(lines.contains(&ended), "{lines:#?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("goalcup seal")),
+        "{lines:#?}"
+    );
 }
 
 /// The two silence lines, each only while the harness runs: no request yet past 5 minutes, and
@@ -424,20 +484,4 @@ fn a_missing_row_with_a_redirect_names_the_variable() {
          no longer reads CLAUDE_CONFIG_DIR, its sessions go to your usual folder and are not \
          recorded; model requests still are."
     );
-}
-
-/// A session row with no file yet is named only while the part has written no session file at
-/// all: once one is written, the line goes.
-#[test]
-fn a_missing_row_is_no_loss_once_a_session_file_is_written() {
-    let line = text::native_missing("transcript", "Agent");
-    for (files, shown) in [(0, true), (1, false)] {
-        let st = with(
-            Mode::Recording,
-            json!({"notes": [{"what": "native_missing", "row": "transcript"}],
-                "written": {"native_files": files}}),
-        );
-        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
-        assert_eq!(lines.contains(&line), shown, "{files} files: {lines:#?}");
-    }
 }

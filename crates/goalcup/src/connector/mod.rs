@@ -501,8 +501,8 @@ mod tests {
         assert!(!e.contains("connector"), "{e}");
     }
 
-    // No arg matches two ids today (every `program` is unique; the only `old_ids` is
-    // opencode2-cli), so pin the message itself.
+    // No built-in name matches two ids (tests/connector_builtin.rs,
+    // every_name_of_a_connector_picks_it), so pin the message itself.
     #[test]
     fn ambiguous_names_only_the_matches() {
         let e = ConnectorError::Ambiguous {

@@ -13,7 +13,7 @@ use goalcup_format::read::{open_dir, part_files};
 use goalcup_format::{
     EndReason, FLAG_FIN, GapReason, Now, PartOptions, PartWriter, Recover, Recovered,
 };
-use goalcup_format::{StreamKind, index_name, part_name};
+use goalcup_format::{StreamKind, index_name, part_name, tunnel_key};
 use goalcup_verify::usage::{CallTable, Calls};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -162,6 +162,11 @@ impl Tally {
                         self.add("conns", 1);
                         self.add("tunnels", u64::from(s.tunnel));
                         if s.tunnel {
+                            let (has, len) = (
+                                self.tunnel_hosts.contains_key(&s.host),
+                                self.tunnel_hosts.len(),
+                            );
+                            s.host = tunnel_key(&s.host, has, len).to_string();
                             let t = self.tunnel_hosts.entry(s.host.clone()).or_insert_with(
                                 || json!({"conns": 0, "up": 0, "down": 0, "listed": null}),
                             );
@@ -289,8 +294,9 @@ pub fn totals(boots: &[Value], down_ms: &[u64]) -> Value {
             *hosts.entry(h.clone()).or_default() += n.as_u64().unwrap();
         }
         for (h, x) in b["tunnel_hosts"].as_object().unwrap() {
+            let key = tunnel_key(h, tunnels.contains_key(h), tunnels.len());
             let t = tunnels
-                .entry(h.clone())
+                .entry(key.to_string())
                 .or_insert_with(|| json!({"conns": 0, "up": 0, "down": 0, "listed": null}));
             for k in ["conns", "up", "down"] {
                 t[k] = json!(t[k].as_u64().unwrap() + x[k].as_u64().unwrap());

@@ -25,7 +25,7 @@
 //! A stream holds at most [`MAX_HELD_BYTES`] undecided bytes plus the up-to-three bytes of an
 //! incomplete UTF-8 sequence, and at most `MAX_CANDIDATES` live candidates. Past that it fails
 //! closed: the bytes before the earliest undecided byte leave masked; from there every byte is
-//! starred as `fail_closed` until the first of: a `\n` that no live candidate reaches, a message
+//! starred as `fail_closed` until the first of: a unit that no live candidate reaches, a message
 //! end (`boundary()`), a gap or the end. So it may mask more than the whole-record rules, never
 //! less: no byte any rule's match could cover is released raw.
 //!
@@ -355,7 +355,7 @@ static BEDROCK_SHORT: [&[u8]; 44] = each(b"bedrock-api-key-YmVkcm9jay5hbWF6b25hd
 /// The streaming recognizer of each shared literal, in `shapes.tsv` order. A recognizer never
 /// decides a span below the bound (the regex does); it says how long a candidate must be held,
 /// and how long a fail-closed window must run.
-static SHAPES: [Shape; 32] = [
+static SHAPES: [Shape; 38] = [
     prefixed(
         "anthropic_key",
         r"sk-ant-[A-Za-z0-9_\-]{20,}",
@@ -421,10 +421,12 @@ static SHAPES: [Shape; 32] = [
         source: r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?-u:[\x00-\xFF]){0,15872}?-----END [A-Z ]*PRIVATE KEY-----|(?-u:[\x00-\xFF]){0,15872})",
         form: Form::PrivateKey,
     },
+    // `xox?-` and `xapp-` one position at a time, as `stripe_key`: a mix is held a little
+    // longer; the regex decides the span.
     prefixed(
         "slack_token",
-        r"xox[baprs]-[A-Za-z0-9\-]{10,}",
-        &[b"x", b"o", b"x", b"baprs", b"-"],
+        r"x(?:ox[abeprs]|app)-[A-Za-z0-9\-]{10,}",
+        &[b"x", b"oa", b"xp", b"abeprs", b"-"],
         slack_value,
         10,
         None,
@@ -605,6 +607,55 @@ static SHAPES: [Shape; 32] = [
         hex_lower,
         64,
         Some(64),
+    ),
+    // Supabase, Cloudflare and NVIDIA keys, each prefix from the vendor's docs (R06-3).
+    prefixed(
+        "supabase_key",
+        r"sb_secret_[A-Za-z0-9_\-]{20,}",
+        &[b"s", b"b", b"_", b"s", b"e", b"c", b"r", b"e", b"t", b"_"],
+        token,
+        20,
+        None,
+    ),
+    prefixed(
+        "supabase_key",
+        r"sbp_[a-f0-9]{40,}",
+        &[b"s", b"b", b"p", b"_"],
+        hex_lower,
+        40,
+        None,
+    ),
+    prefixed(
+        "cloudflare_token",
+        r"cfk_[A-Za-z0-9]{40,}",
+        &[b"c", b"f", b"k", b"_"],
+        word,
+        40,
+        None,
+    ),
+    prefixed(
+        "cloudflare_token",
+        r"cf[ua]t_[A-Za-z0-9]{40,}",
+        &[b"c", b"f", b"ua", b"t", b"_"],
+        word,
+        40,
+        None,
+    ),
+    prefixed(
+        "cloudflare_token",
+        r"cfast_[A-Za-z0-9]{40,}",
+        &[b"c", b"f", b"a", b"s", b"t", b"_"],
+        word,
+        40,
+        None,
+    ),
+    prefixed(
+        "nvidia_key",
+        r"nvapi-[A-Za-z0-9_\-]{20,}",
+        &[b"n", b"v", b"a", b"p", b"i", b"-"],
+        token,
+        20,
+        None,
     ),
 ];
 
@@ -1856,7 +1907,7 @@ fn dedup(candidates: &mut Vec<Candidate>) {
     }
 }
 
-/// A fail-closed window in progress: every byte from `start` is starred until a `\n` arrives
+/// A fail-closed window in progress: every byte from `start` is starred until a unit arrives
 /// that no candidate begun inside the window reaches, or a message end, a gap or the end. Only
 /// recognizer state is kept, never the bytes.
 struct Redacting {
@@ -2071,7 +2122,7 @@ impl Scanner {
     }
 
     /// One unit during a fail-closed window. True when the unit is starred; false when the
-    /// window ended before it (a `\n` no live candidate includes).
+    /// window ended before it (a unit no live candidate includes).
     fn redact_unit(
         &mut self,
         policy: &Policy,
@@ -2086,7 +2137,7 @@ impl Scanner {
         let len = raw.len();
         if !red.saturated {
             let included = Self::follow(policy, red, self.ring, u, off, len);
-            if is(u, b'\n') && !included && off >= red.until {
+            if !included && off >= red.until {
                 self.end_window(off);
                 return false;
             }
@@ -2521,6 +2572,15 @@ mod tests {
         b"sgamp_",
         b"gcr_",
         b"fk-",
+        b"sb_secret_",
+        b"sbp_",
+        b"cfk_",
+        b"cfut_",
+        b"cfat_",
+        b"cfast_",
+        b"nvapi-",
+        b"xapp-",
+        b"xoxe-",
         b"ABSKQmVkcm9ja0FQSUtleS",
         b"bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t",
         b"QmVkcm9ja0FQSUtleS",

@@ -34,13 +34,14 @@ pub(super) enum Reader {
 }
 
 impl Reader {
-    /// True for a reader that yields native calls; the others give only parentage or labels.
+    /// True for a reader that yields native calls; the others give only parentage or labels. No
+    /// `_` arm: a new reader does not compile until it says which it is.
     pub(super) fn yields_calls(self) -> bool {
         use Reader::*;
-        matches!(
-            self,
-            CodexRollout | ClaudeTranscript | GeminiChat | QwenChat | KimiWire
-        )
+        match self {
+            CodexRollout | ClaudeTranscript | GeminiChat | QwenChat | KimiWire => true,
+            ClaudeMeta | HermesTask | HermesManifest | ThreadDb => false,
+        }
     }
 }
 

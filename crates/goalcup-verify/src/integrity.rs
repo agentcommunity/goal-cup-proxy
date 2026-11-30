@@ -6,7 +6,7 @@ use crate::honesty::Honesty;
 use crate::input::{self, Entry};
 use goalcup_format::dump::wall;
 use goalcup_format::read::Tail;
-use goalcup_format::{EndReason, FLAG_FIN, GapReason, Item, Record, StreamKind};
+use goalcup_format::{EndReason, FLAG_FIN, GapReason, Item, Record, StreamKind, tunnel_key};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -134,7 +134,8 @@ impl Recount {
             .iter()
             .for_each(|(k, v)| sat([self.hosts.entry(k.clone()).or_default()], [*v]));
         for (h, (n, up, down, l)) in &o.tunnel {
-            let t = self.tunnel.entry(h.clone()).or_default();
+            let key = tunnel_key(h, self.tunnel.contains_key(h), self.tunnel.len());
+            let t = self.tunnel.entry(key.to_string()).or_default();
             sat([&mut t.0, &mut t.1, &mut t.2], [*n, *up, *down]);
             if l.is_some() {
                 t.3.clone_from(l);
@@ -697,8 +698,10 @@ impl Pass {
                 let host = s("host").unwrap_or_default();
                 if s("mode").as_deref() == Some("tunnel") {
                     self.cur.add("tunnels", 1);
-                    self.cur.tunnel.entry(host.clone()).or_default().0 += 1;
-                    st.tunnel = Some(host);
+                    let has = self.cur.tunnel.contains_key(&host);
+                    let key = tunnel_key(&host, has, self.cur.tunnel.len()).to_string();
+                    self.cur.tunnel.entry(key.clone()).or_default().0 += 1;
+                    st.tunnel = Some(key);
                 } else {
                     st.host = Some(host);
                 }

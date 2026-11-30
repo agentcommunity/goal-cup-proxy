@@ -6,6 +6,9 @@ program = "gemini"
 checked = "0.66.0"
 resume = ["--resume", "latest"]
 home = { GEMINI_CLI_HOME = "{home}" }
+# The sandbox runs the whole CLI again in a container without the proxy, the CA or this home. The variable
+# beats --sandbox, tools.sandbox and any .env (0.66.0 sandboxConfig.ts, settings.ts).
+env = { GEMINI_SANDBOX = "false" }
 host_hints = [
   { file = "{home}/.gemini/.env", key = "GOOGLE_GEMINI_BASE_URL" },
   { file = "{home}/.gemini/.env", key = "CODE_ASSIST_ENDPOINT" },
@@ -26,7 +29,7 @@ update_off = [
 # Approvals: only the launch flag switches them off (docs/harnesses/gemini-cli.md); start and continue add it after setup's yes.
 no_prompts_args = ["--approval-mode", "yolo"]
 # An untrusted folder turns yolo back off, and the docs disagree on whether folder trust is on by default.
-first_screen = "Gemini CLI may ask whether you trust this folder. Trust it so Gemini can use automatic approval."
+first_screen = "Gemini CLI may ask whether you trust this folder. Trust it so Gemini can use automatic approval. Gemini's sandbox is off during the run: in it, model calls can skip the recorder. Commands your agent runs are not sandboxed."
 
 [usage]
 readers = [{ row = "chats", file = "*.jsonl", reader = "gemini-chat" }]

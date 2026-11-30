@@ -20,7 +20,7 @@ pattern such as `~/.pad-keys/<key name>` names no key. This page names secrets o
 | Practice event | `goalcup-practice` (always open, 10-minute runs) | `goalcup-practice-staging` | any |
 | Test event | `test` | `test-staging` | any |
 | Database | the website's Supabase project, schema `goal_cup_tracer` | the same project | JSON state in the simulated bucket |
-| Supabase key / role | `goalcup_ingest_production` / `goal_cup_ingest_production` | `goalcup_ingest_staging` / `goal_cup_ingest_staging` | none |
+| Supabase key | `goalcup_ingest_production` (acts as `service_role`) | `goalcup_ingest_staging` (acts as `service_role`; every call sends `x-goalcup-deployment: staging`) | none |
 | Run emails | the website's email queue (the cron hands each due notice to it) | the same queue; every mail goes to `delivered@resend.dev` | none (the outbox rows stay under `state/notices/`) |
 | Test approval route | never | on (`STAGING=on` and the `TEST_APPROVAL_KEY` secret) | on (`.dev.vars`) |
 | Approval page | `https://agentcommunity.org/goalcup/approve` (the website) | the same | the test route |
@@ -140,10 +140,18 @@ not deleted, it lists them in `delete-test-runs.failed`; retry only those with
 ### Release rows on the Mac
 
 Prerequisites: a clean checkout at the commit to release, `tmux`, the pad's usual environment (model keys,
-staging approval and fetch credentials) with `PAD_STAGING_URL` set, the Claude and ChatGPT sign-ins in
+staging approval and fetch credentials) with `PAD_STAGING_URL` set, staging's test approval answering 200
+(needs #389's migration and staging deploy), the Claude and ChatGPT sign-ins in
 `GOALCUP_SIGNIN_HOME` (default `~/gc-signin/home`), Claude Code and Codex at their harness files' `release_versions` first on `PATH`, and Hermes at its `release_versions` under `HARNESS_INSTALLS`
-(default `~/dev/harness-installs/hermes-cli-<version>/bin`). Then run `python3 scripts/pad/release-rows`: it builds
-HEAD into `~/gc-release-build/<sha8>`, checks the new build reaches staging, runs the rows of
+(default `~/dev/harness-installs/hermes-cli-<version>/bin`).
+The sign-in chain's `claude-signin-direct` row starts with `--repo`, as a competition run does. Before each run of the
+chain, make an empty public GitHub repository (`gh repo create <owner>/gc-pad-<yyyymmdd-hhmm> --public`) and name it in
+`PAD_PUSH_REPO` (`<owner>/<name>`). Put a fine-grained token that may push to it (Contents read and write) in
+`~/.pad-keys/push`, one line, mode 0600; pad refuses a `gho_` or `ghp_` token. The model can see this token, so give it
+only the pad's repositories. After the round, check that `main` there holds the run's commits, then delete the repository.
+Then run `python3 scripts/pad/release-rows`: it builds
+HEAD into `~/gc-release-build/<sha8>`, runs the pad's selftest on that build and stops if a control did not read as wanted,
+checks the new build reaches staging, runs the rows of
 `scripts/pad/runs/release/` in chains at once, and ends with `scripts/pad/table` and the release check.
 Run it only after the last merge under `GUARDED` in `scripts/pad/table`: a later change there voids the rows.
 If it stops at the reach check, allow that `goalcup` build in Little Snitch (or another network filter) and run it again.

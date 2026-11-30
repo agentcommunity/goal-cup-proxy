@@ -46,7 +46,7 @@ export interface Env {
    * answers 500 misconfigured. Leave it unset in production.
    */
   TEST_APPROVAL_KEY?: string;
-  /** "on" marks a staging deployment (the only non-local place TEST_APPROVAL_KEY may be set). */
+  /** "on" marks a staging deployment: every database call says so (x-goalcup-deployment), and it is the only non-local place TEST_APPROVAL_KEY may be set. */
   STAGING?: string;
 
   /**

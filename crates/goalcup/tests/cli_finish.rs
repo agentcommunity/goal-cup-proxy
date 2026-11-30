@@ -37,7 +37,7 @@ fn show(p: Value) -> String {
 
 /// Rule 1: the "nothing was lost" claim with no loss, and never with any one, whose line takes its
 /// place. An unlisted tunnel is not a loss, but with no model request written the claim is never
-/// made. A note's line is a loss, but a missing session row is not once a session file was written,
+/// made. A note's line is a loss, but a missing session row is not once that row took a file,
 /// and a note that loses nothing (an update, many connections, a version fallback) is none.
 #[test]
 fn nothing_lost_only_without_any_loss() {
@@ -65,7 +65,9 @@ fn nothing_lost_only_without_any_loss() {
         ("loss note", json!({"notes": [{"what": "local_model", "host": "127.0.0.1:11434"}]}), true),
         ("missing row, no session file", json!({"notes": [missing],
             "written": {"native_files": 0, "native_bytes": 0}}), true),
-        ("missing row, session files written", json!({"notes": [missing]}), false),
+        ("missing row, other rows wrote files", json!({"notes": [missing]}), true),
+        ("missing row, then found", json!({"notes": [missing,
+            {"what": "native_found", "row": "transcript"}]}), false),
         ("harness changed", json!({"notes": [{"what": "harness_changed"}]}), false),
         ("many connections", json!({"notes": [{"what": "fd_limit", "limit": 256}]}), false),
         ("version fallback", json!({"notes": [{"what": "version_note", "say": "Old rules."}]}),

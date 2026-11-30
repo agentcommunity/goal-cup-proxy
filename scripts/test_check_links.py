@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import subprocess
 import sys
 import tempfile
@@ -1124,6 +1126,31 @@ class LinkTests(unittest.TestCase):
         small = fastest(20_000)
         large = fastest(60_000)
         self.assertLess(large, small * 5)
+
+
+class HistoryTests(unittest.TestCase):
+    def test_history_references_count_outside_their_homes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "README.md": "PRD-11 section 2, seam S3, ledger B4; PRD and seams are words.\n",
+                    "docs/DECISIONS.md": "PRD-1 seam U2 ledger A1\n",
+                    "TODO.md": "PRD-2\n",
+                },
+            )
+            self.assertEqual(check_links.history_count(root), 3)
+
+    def test_a_count_above_the_ceiling_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            refs = " ".join("PRD-%d" % n for n in range(check_links.HISTORY_CEILING))
+            write_tree(root, {"README.md": refs + "\n"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_links.main(["--root", str(root)]), 0)
+                write_tree(root, {"docs/a.md": "seam S9\n"})
+                self.assertEqual(check_links.main(["--root", str(root)]), 1)
 
 
 class CheckTests(unittest.TestCase):

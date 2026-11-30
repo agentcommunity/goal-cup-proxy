@@ -572,3 +572,75 @@ fn no_record_text_in_any_output() {
     check(codex_entry("u-torn", true), 0, false);
     check(tmp("u-none").join("absent"), 3, false);
 }
+
+/// Codex writes a call's `token_count` only after that call's tools ran (rust-v0.165.0
+/// `session/turn.rs`: "Emit token counts only after pending tools resolve"). A `wait_agent` or a
+/// polled build can run longer than 120 s: the call still joins its own wire call.
+#[test]
+fn a_codex_count_written_after_a_long_tool_joins_its_call() {
+    let mut e = Entry::new("u-late-count");
+    let (c, up, down) = socket(&mut e, "/backend-api/codex/responses");
+    let (mut u, mut d) = (0, 0);
+    let done = |k| ev("completed", k, &usage(9, 0, 2, 0).0);
+    send(&mut e, up, &mut u, create("ws-a", None));
+    for v in [created("ws-a"), done("ws-a")] {
+        send(&mut e, down, &mut d, v);
+    }
+    // The call's tool runs 150 s; the follow-up call starts right after its `token_count`.
+    e.clock.ns += 150_000 * common::MS;
+    send(&mut e, up, &mut u, create("ws-b", Some("ws-a")));
+    for v in [created("ws-b"), done("ws-b")] {
+        send(&mut e, down, &mut d, v);
+    }
+    e.end(up, EndReason::Complete, u, json!({"close_code": 1000}));
+    e.end(down, EndReason::Complete, d, json!({"close_code": 1000}));
+    e.end(c, EndReason::Complete, 0, json!({"up": 900, "down": 900}));
+    rollout(&mut e, MAIN, None, &["00:02:30", "00:02:31"]);
+    e.count();
+    let mut recs = read_records(&e.seal().join("rec"));
+    edit_event(&mut recs, "start", 0, codex);
+    let t = table(&recs);
+    let main = t.threads.iter().find(|x| x.id == MAIN).unwrap();
+    assert_eq!((main.native_calls, main.native_only), (2, 0));
+    assert_eq!(joined(&t, Join::Matched), ["fake-ws-a", "fake-ws-b"]);
+    assert_eq!(joined(&t, Join::WireOnly), Vec::<&str>::new());
+}
+
+/// G57: Claude Code on Vertex (`:rawPredict`, `:streamRawPredict`) and Bedrock (`/invoke`,
+/// `/invoke-with-response-stream`) makes Anthropic calls; each is a call, never `other`. A
+/// Bedrock event stream is not read and stays `unknown`.
+#[test]
+fn claude_on_vertex_and_bedrock_makes_calls() {
+    let au = json!({"input_tokens": 300, "cache_read_input_tokens": 40, "output_tokens": 75});
+    let msg = json!({"type": "message", "id": "msg_fake_2", "model": "fake-claude-dated",
+        "stop_reason": "end_turn", "usage": au});
+    let stream = sse(&[
+        json!({"type": "message_start", "message": {"id": "msg_fake_3",
+            "model": "fake-claude-dated", "usage": au}}),
+        json!({"type": "message_stop"}),
+    ]);
+    let vertex = "/v1/projects/p/locations/us-east5/publishers/anthropic/models/fake-claude";
+    let req = json!({"anthropic_version": "vertex-2023-10-16", "messages": []});
+    let posts = json!([
+        [format!("{vertex}:streamRawPredict"), req, 200, stream, true, null],
+        [format!("{vertex}:rawPredict"), req, 200, msg, true, null],
+        ["/model/fake-claude/invoke", req, 200, msg, true, null],
+        ["/model/fake-claude/invoke-with-response-stream", req, 200, {"bytes": "AAAA"}, true, null]
+    ]);
+    let mut e = Entry::new("u-cloud");
+    for s in posts.as_array().unwrap() {
+        post(&mut e, s);
+    }
+    e.count();
+    let t = table(&read_records(&e.seal().join("rec")));
+    let got: Vec<_> = t.rows.iter().map(|r| (r.kind, r.outcome.clone())).collect();
+    let ok = (Kind::Call, Outcome::Ok);
+    assert_eq!(
+        got,
+        [ok.clone(), ok.clone(), ok, (Kind::Call, Outcome::Unknown)]
+    );
+    assert_eq!(
+        five(&t.rows[0].tokens),
+        [Some(300), Some(40), None, Some(75), None]
+    );
+}

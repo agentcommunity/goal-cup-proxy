@@ -780,8 +780,9 @@ fn pair_in(line: &str) -> Option<(&str, &str)> {
 
 /// The one name gate of section 9: `name` (a variable or dotenv name, the last segment of its
 /// key) contains, ignoring case, a credential word, and `value` is usable ([`is_usable`]),
-/// neither a URL (holds `://`) nor a path (starts with `/`, `~` or `.`), and not a name
-/// ([`is_name_like`]: a model id or a host, which starring would break usage reading).
+/// neither a URL (holds `://`) nor a path (starts with `~` or `.`, or is a `/` path that
+/// exists), and not a name ([`is_name_like`]: a model id or a host, which starring would break
+/// usage reading).
 fn gated(name: &str, value: &str) -> bool {
     const WORDS: [&str; 8] = [
         "key",
@@ -797,7 +798,8 @@ fn gated(name: &str, value: &str) -> bool {
     WORDS.iter().any(|word| name.contains(word))
         && is_usable(value.as_bytes())
         && !value.contains("://")
-        && !value.starts_with(['/', '~', '.'])
+        && !value.starts_with(['~', '.'])
+        && !(value.starts_with('/') && std::path::Path::new(value).exists())
         && !is_name_like(value)
 }
 

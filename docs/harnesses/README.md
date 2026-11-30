@@ -2,17 +2,14 @@
 
 One public page per harness, `docs/harnesses/<connector-id>.md`. It says where that harness keeps
 its sessions, config and logins on each OS, how it authenticates, and which hosts it calls.
-Hosts that a harness or the agent's own tools open on purpose but that carry no model calls (Codex's `ab.chatgpt.com`, Claude Code's Datadog intake, GitHub and the package registries) are listed as expected tunnels in the `expected` array of `connectors/model-hosts.toml`.
+Non-model hosts a harness opens are the `expected` array of `connectors/model-hosts.toml`.
 
-A connector describes only what Goal Cup Proxy does today. The sheet records the rest: what to
-check when Goal Cup Proxy gains a platform or a new way to capture, without asking each team again.
-A sheet is also a complete contribution on its own. A harness that does not fit Goal Cup Proxy yet
-sends its sheet with status `facts only`, and the sheet shows what to build.
+A sheet alone is a complete contribution: status `facts only` says what to build.
 
 ## The harnesses
 
 This is the one harness table; other pages link here and never copy it. Each Connector links to its
-sheet. Each harness has one connector file, `connectors/<id>.toml` (OpenCode 1 and 2 share `opencode-cli`, which has a `1.x` version row; runs started as `opencode2-cli` continue under it).
+sheet. Each harness has one connector file, `connectors/<id>.toml`.
 "Wire only" means the model calls are recorded through the proxy, but the session files are not.
 Rows are in connector-id order: a new one goes in its place, not at the end.
 
@@ -29,9 +26,9 @@ Rows are in connector-id order: a new one goes in its place, not at the end.
 | Goose 1.57.0 | [`goose-cli`](goose-cli.md) | HTTPS to the provider | `data/sessions/sessions.db`; subagents are rows in it | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
 | Hermes 0.22.5 to 0.22.7 | [`hermes-cli`](hermes-cli.md) | Chat Completions from its gateway process | delegation `manifest.json` and `task-*.log` files under `cache/delegation/live/`; `state.db` is not copied (its search index can hold text out of context) | Its `copilot-acp` child is wire only; goalcup stops the gateway for its own home before and after the run; a proxy or CA value in its `.env` is refused at start |
 | Your own loop (`homemade-agent`), no build checked | [`homemade-cli`](homemade-cli.md) | Whatever your loop calls, through `HTTPS_PROXY` | Any `*.jsonl` it writes below `GOALCUP_TRACE_DIR` | Calls that ignore `HTTPS_PROXY` or the certificate variables, and anything the loop does not trace |
-| Kilo CLI 7.8.25 | [`kilo-cli`](kilo-cli.md) | HTTPS to the provider, Kilo's gateway or Vercel AI Gateway | `kilo.db`; subagents are child sessions | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
+| Kilo CLI 7.8.25 | [`kilo-cli`](kilo-cli.md) | HTTPS to the provider, Kilo's gateway or Vercel AI Gateway | `kilo.db`, not copied (it holds its sign-in and saved keys); subagents are child sessions, linked from the wire | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
 | Kimi Code 2.4.1 | [`kimi-code-cli`](kimi-code-cli.md) | HTTPS to `api.kimi.com`, or a provider in `config.toml` | `sessions/<workspace>/<session>/agents/*/wire.jsonl`; index `session_index.jsonl` | None found |
-| OpenClaw 2026.10.9 | [`openclaw-cli`](openclaw-cli.md) | Chat Completions through provider plugins | `agents/<agent>/agent/openclaw-agent.sqlite`, `state/openclaw.sqlite`; neither is copied (they hold its sign-in), so wire only | Subagents are not recorded on the wire when they run in a Gateway started outside goalcup; its own proxy setting is refused at start (sheet section 8); an `agents.defaults.workspace` in its `openclaw.json` (OpenClaw's onboarding writes one) moves the agent out of the project (sheet section 1) |
+| OpenClaw 2026.10.9 | [`openclaw-cli`](openclaw-cli.md) | Chat Completions through provider plugins | `agents/<agent>/agent/openclaw-agent.sqlite`, `state/openclaw.sqlite`; neither is copied (they hold its sign-in), so wire only | Subagents are not recorded on the wire when they run in a Gateway started outside goalcup; its own proxy setting is refused at start (sheet section 8); a workspace its onboarding saves in `openclaw.json` would move the agent out of the project, so it is refused at start (sheet section 1) |
 | OpenCode 1.19.5 and 2.2.2 | [`opencode-cli`](opencode-cli.md) | HTTPS to the chosen provider, or OpenCode's gateway on `opencode.ai` | `opencode.db`, not copied (it holds saved keys and OAuth tokens); subagents are child sessions, linked from the wire | `opencode.ai` serves both the gateway and the console page where a participant copies a key; OpenCode 2 is started `--standalone`, so it does not attach to a shared background server |
 | Qwen Code 0.26.4 | [`qwen-cli`](qwen-cli.md) | Chat Completions to the provider | `projects/<p>/chats/<id>.jsonl`; subagents under `projects/<p>/subagents/` | Its built-in `claude-code` and `codex` subagents are wire only; a settings `proxy` is refused at start |
 
@@ -46,13 +43,13 @@ The full list of limits is in section 8 of each product sheet.
   `PATH` as `homemade-agent` and use `--harness homemade`: [what it must do](homemade-cli.md).
 - **A product not in the table** (for example Cursor CLI or Aider) is not in this build, and a run
   with it does not count. It joins with its own connector
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), or ask for it with a
+  ([the skill](../../skills/adding-a-capture-harness/SKILL.md)), or ask for it with a
   [harness request](https://github.com/agentcommunity/goal-cup-proxy/issues/new?template=harness_request.yml).
   A connector reaches participants only in a release, and counts for Edition 01 only if it is
   merged before the cup release tag (see [RULES](../RULES.md#timeline)). A `facts only` sheet is
   linked from this line, not added to the table.
-- **Desktop and IDE agents** (Cursor, Windsurf, Zed, VS Code agent mode) are not supported: use a
-  CLI. Cloud agents are not eligible ([RULES](../RULES.md#harness-support)).
+- **Desktop and IDE agents** (Cursor, Windsurf, Zed, VS Code agent mode) are not supported; a
+  vendor's terminal CLI is a CLI harness. Cloud agents are not eligible ([RULES](../RULES.md#harness-support)).
 
 ## What is public
 
@@ -71,11 +68,9 @@ on version X", or "unknown". Write "unknown" rather than guess. "Same as macOS" 
 
 The `Status:` line takes one of three values:
 
-- **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it. This is source
-  inclusion, not a claim that participant binaries are published or event practice is complete.
-- **core ready, connector pending**: no closed rule
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md#do-i-need-a-core-change)) needs a core change, but no
-  connector exists yet.
+- **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it.
+- **core ready, connector pending**: no loader rule
+  ([load checks](../CONNECTOR-SCHEMA.md#load-checks)) needs a core change, but no connector exists yet.
 - **facts only**: Goal Cup Proxy needs a core change first, a key fact is unknown, or the harness
   with its prompts off still blocks something a run needs (shell commands, `git push`; section 8
   says what; for that last one a maintainer decides in the PR whether it can take part).
@@ -87,7 +82,7 @@ sheet in its description and does not repeat it.
 
 When a release changes something a sheet says (a path, a variable, the session format, an auth
 flow, a host), open a PR that edits the sheet and updates "Facts for version" and "Last checked".
-If the harness has a connector, change the connector in the same PR and follow
-[HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md) again. A new build of a known harness needs no
+If the harness has a connector, change it in the same PR:
+[the skill](../../skills/adding-a-capture-harness/SKILL.md#which-case-is-yours), case "New build, facts changed". A new build of a known harness needs no
 connector change when the sheet's facts still hold: builds are recorded, never refused
 ([Harness versions](../CONNECTOR-SCHEMA.md#harness-versions)).

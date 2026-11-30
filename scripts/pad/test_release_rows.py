@@ -41,7 +41,7 @@ class Templates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             installs = os.path.join(t, "installs")
             values = {"BUILD": os.path.join(t, "build"), "SIGNIN_HOME": os.path.join(t, "signin"),
-                      "EXEC_HOME": os.path.join(t, "exec"), "HARNESS_INSTALLS": installs}
+                      "EXEC_HOME": os.path.join(t, "exec"), "HARNESS_INSTALLS": installs, "PUSH_REPO": "pad-owner/gc-pad-1"}
             padcfg = pad.read_toml(os.path.join(HERE, "pad.toml"))
             for row in rows:
                 with open(os.path.join(rr.TEMPLATES, row + ".toml")) as f:
@@ -58,6 +58,10 @@ class Templates(unittest.TestCase):
         with self.assertRaises(rr.Refused):
             rr.fill('build = "@NOPE@"\n', {"BUILD": "/b"})
 
+    def test_missing_push_repo_refusal_names_the_variable(self):
+        with self.assertRaisesRegex(rr.Refused, "PAD_PUSH_REPO"):
+            rr.fill('repo = "@PUSH_REPO@"\n', {})
+
     def test_no_personal_path_in_templates(self):
         for p in glob.glob(os.path.join(rr.TEMPLATES, "*.toml")):
             with open(p) as f:
@@ -71,7 +75,7 @@ class Main(unittest.TestCase):
         self.assertIn("PAD_STAGING_URL", err)
 
     def test_dry_run_lists_every_chain(self):
-        code, out, _ = run(["--dry-run"], {"PAD_STAGING_URL": URL, "HARNESS_INSTALLS": "/nowhere"})
+        code, out, _ = run(["--dry-run"], {"PAD_STAGING_URL": URL, "HARNESS_INSTALLS": "/nowhere", "PAD_PUSH_REPO": "o/r"})
         self.assertEqual(code, 0)
         for name, rows in rr.CHAINS.items():
             self.assertIn("%s: %s" % (name, " ".join(rows)), out)
@@ -197,6 +201,24 @@ class Preflight(unittest.TestCase):
                 self.assertRaises(rr.Refused) as got:
             rr.preflight("/b", URL, wait=5)
         self.assertIn("not installed", str(got.exception))
+
+
+class SelftestGate(unittest.TestCase):
+    def test_a_selftest_that_does_not_pass_stops_before_any_row(self):  # R20-3: the pad's own controls run on the round's build
+        ran = []
+
+        def fake(argv, **kw):
+            ran.append(argv)
+            return subprocess.CompletedProcess(argv, 3 if any(str(a).endswith("selftest") for a in argv) else 0, "", "")
+        clean = lambda *a: subprocess.CompletedProcess(a, 0, "ab" * 20 + "\n" if a[0] == "rev-parse" else "", "")
+        with mock.patch.object(rr, "git", clean), mock.patch.object(rr, "build", lambda sha: "/b"), \
+                mock.patch.object(rr.subprocess, "run", fake), mock.patch.object(rr, "preflight", side_effect=AssertionError("no preflight")), \
+                mock.patch.object(rr, "run_chains", side_effect=AssertionError("no row")):
+            code, out, err = run(["--only", "gateway"], {"PAD_STAGING_URL": URL})
+        self.assertEqual(code, 2)
+        self.assertIn("selftest", err)
+        argv = next(a for a in ran if str(a[1]).endswith("selftest"))
+        self.assertEqual(argv[2:], ["--bin", os.path.expanduser(os.path.join("~", "gc-release-build", "abababab"))])
 
 
 class ExecHelp(unittest.TestCase):

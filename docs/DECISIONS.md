@@ -8,7 +8,7 @@ superseded or retired is retained to explain history and references; follow the 
 Entries are short on purpose. The code and its tests are the detail. D1 to D26 are older decisions
 retained for references; some have been superseded or retired.
 
-From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D86
+From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D88
 first; they replace the clauses the status table names.
 
 ## Owner decisions in force
@@ -50,6 +50,10 @@ The owner's decisions for goalcup 1.0. Each points to the entry that carries it.
   (D75) (default, PRD-00 question 9).
 - The left guard class is a letter, a digit or `_` (D80) (default, PRD-00 question 10).
 - One test-only build feature stays, never in a release build (D84) (default, PRD-00 question 12).
+
+**4 Nov 2026**, owner (commit `35e2f2d7`):
+
+- Company networks are not supported: no proxy chaining, no added trust roots (D87).
 
 The open list is in [TODO](../TODO.md).
 
@@ -112,12 +116,12 @@ Update this table in the same PR as any entry it lists.
 | D67 | superseded | D86 (default, PRD-00 question 2) |
 | D68 | superseded | D84 (the connector contract freeze is removed) |
 | D69 | partly superseded | D71 (the clone, the practice folder, the five login variables and the push check are gone; no keys held, the four-step setup and no GitHub in setup stand), D84 (`goalcup login` in setup), and in part PRD-00 question 2 (the harness gets the participant's whole environment, which replaces the environment clause) |
-| D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode) |
+| D70 | partly superseded | D84 (pins and `--dev` are removed; the Worker refuses clients below `MIN_COMPETITION_VERSION` in every mode), D88 (the run guard) |
 | D71 | partly superseded | D84 (the `--dev` clause; the 0.6.1 clause that keeps the hidden `goalcup git-credential` and the `github.json` loader; the clause that reads and ignores an old `prep.json` holding `work_root`), D75 (the daemon restart in the run secrets clause), D76 (the v5 `seal.json` field) |
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
 | D73 | partly superseded | D75, D84 (the sentence on the daemon and the control API) |
 | D74 | partly superseded | D81 (the host rule and the tunnel list), D79 (the tunnel list's row cap) |
-| D75 to D86 | current | |
+| D75 to D88 | current | |
 
 ## D1. No API proxy. The harness's own transcript is the evidence.
 
@@ -434,7 +438,7 @@ per-connector allowlist rows. A new connector, a model bump or a new variable is
   `--host`, `--server`, `--url`. A `goal_flag` may not say it runs, evaluates or loads its value.
   How much the harness may do (model, sandbox, permissions) is not a capture rule.
 - **Review sees** what a rule cannot: a dropped flag that capture needs, a value that re-enables
-  self-update. These are on the reviewer checklist ([HARNESS-ONBOARDING](HARNESS-ONBOARDING.md)).
+  self-update. These are on the reviewer checklist ([CONTRIBUTING](../CONTRIBUTING.md#reviewing-a-connector-pull-request)).
 - **Closed lists stay core PRs with a DECISIONS entry:** the CA modes and
   CA-name shape (`capture_policy::ca_env_problem`), the shared provider host table
   (`providers.toml`), and the redaction rule forms (`harness::RedactionRule`). The field name or
@@ -456,6 +460,16 @@ use a tool that ignores `HTTPS_PROXY`. Traffic to an unlisted host is tunnelled 
 approval or permission option. The v5 `Launch` fields `allowed_tool_rule` and
 `process_handoff_digest` stay readable and are written empty. The verifier names no harness for
 them: both present and well-formed, or both absent.
+
+*29 Nov 2026, owner (audit X1-1, G157).* goalcup does not edit, read or note a harness's MCP server
+entries. Codex starts a stdio MCP server with a cleared environment, so a model call that server
+makes is not recorded and no gap is written. The Codex sheet and the participant guide say so and
+give the `env_vars` line that passes the proxy. The rollout still holds each MCP tool call and its
+result.
+
+*29 Nov 2026 (X4-1).* Gemini CLI and Qwen Code run with `GEMINI_SANDBOX` and `QWEN_SANDBOX` set to
+`false`: their sandbox runs the CLI again where nothing is recorded. The row removes a limit and sets
+none.
 
 ## D53. Record the harness build in v5.
 
@@ -658,7 +672,7 @@ Hermes runs however the participant set it up, as Codex does (D39, D57).
   scan (`key-scan.txt`), no secret-aware tee and no keyed-run upload rule: every run uploads
   under the same rules. Redaction of what the harness itself sends (D36, D60, `masked_key`) is
   unchanged.
-  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
+  - *Superseded: the harness gets the participant's environment; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns).*
 
 This supersedes D40's Hermes clause, D41's seed and key-scan clauses, D43 ruling 2, D49 and D50.
 
@@ -845,7 +859,7 @@ that stops to ask for approval stalls until its deadline (lx-codex and lx-claude
   config home, a key, the accepted values; read like `capture.model_host_from`, D62). `goalcup
   prep` reads them and, when one is not set, adds one recommendation with the doc's link to the
   harness home step. It never changes the setting and never fails or holds back a step for it.
-- **One setup guide for participants** (fix plan v8). [HARNESS-SETUP](HARNESS-SETUP.md) gathers
+- **One setup guide for participants** (fix plan v8). HARNESS-SETUP (deleted; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns)) gathered
   every setting a 168-hour run needs, per harness. Prep's recommendation links to the harness's
   section there, named by the connector's `participant.setup_section`, and prep's harness step
   always points to it ("Before a long run, read ...").
@@ -928,7 +942,7 @@ ok." Goal Cup Proxy reads, stores, logs and passes no key, GitHub token included
   `~/.config/git/config`; with both, start says the second is not used); `GH_CONFIG_DIR`, their
   own or `~/.config/gh`; and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, which a Linux
   keyring helper needs. A token variable such as `GH_TOKEN` is not carried.
-  - *Superseded: the harness gets the participant's environment; see [HARNESS-SETUP](HARNESS-SETUP.md#what-goalcup-sets-at-launch).*
+  - *Superseded: the harness gets the participant's environment; see [CONNECTOR-SCHEMA](CONNECTOR-SCHEMA.md#variables-the-code-owns).*
 - **What it gives up.** The agent can push to any repository the participant's login can (the
   owner accepts this). A `git config --global` the agent runs writes the participant's real git
   config, which `GIT_CONFIG_GLOBAL` names. A push over SSH is not seen by the recording proxy; the judged commit is
@@ -1423,3 +1437,40 @@ added by `goalcup start` and `continue` only when `setup.json` holds that yes fo
 connector with nothing to switch off gets no question.
 
 This supersedes D67.
+
+## D87. Company networks are not supported.
+
+*4 Nov 2026, owner (commit `35e2f2d7`: "participants rarely sit behind company proxies; goalcup
+refuses a proxy network instead"). Written down on 29 Nov 2026, after audits raised it again
+(G141; R12-3, R01-2, X4-2).*
+
+- goalcup never sends its own traffic through a participant's proxy. `goalcup setup` and
+  `goalcup start` refuse when `HTTPS_PROXY` or `ALL_PROXY` is set; `goalcup continue` does not check.
+- The recording proxy trusts `webpki-roots` and the system's roots only. On a Mac those are
+  Apple's built-in roots, not roots an admin or MDM added to the System keychain. The
+  participant's `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` are replaced for
+  the run, not merged (D43).
+- So TLS inspection and private certificate authorities count as a company network. *29 Nov 2026,
+  owner:* `goalcup setup` and `goalcup start` make one TLS handshake to `api.anthropic.com` with the
+  recording proxy's roots, and refuse when a certificate that names it does not chain to them. A
+  test on such a laptop then fails instead of recording nothing. `goalcup continue` does not check,
+  and a server trusted only through those variables is not checked. The
+  [guide](PARTICIPANT-GUIDE.md#1-what-you-need) says so.
+- To support them later, restore the reading of the roots the admin trusts in the System
+  keychain from `dc4b1c42` and add the participant's own CA files; never trust every certificate
+  in that keychain.
+
+## D88. An install during a run applies from the next part.
+
+*29 Nov 2026, owner (audit finding R21-3).*
+
+`install.sh` has no run guard. Each part pins its binary, so an update changes nothing for the
+part that is recording; it applies from the next `goalcup continue`. D70's guard kept a forced
+update talking to the running daemon. D75 and D84 removed the daemon and its control API, so that
+reason is gone. `--force` is still accepted and does nothing, for install lines from 1.x.
+
+One double fault is accepted (owner, decision 11): if a cleaner empties `<cache>/goalcup/bin` during a
+part and an update lands, the pin falls back to the installed path, so a restarted recorder can run the
+new build under the old watchdog.
+
+This supersedes D70's "Never update over a run".
