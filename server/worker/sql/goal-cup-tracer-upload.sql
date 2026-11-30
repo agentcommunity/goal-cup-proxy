@@ -4565,6 +4565,47 @@ BEGIN
 END
 $post$;
 
+-- ======================== 20261130173143_goal_cup_tracer_event_windows_jan_23.sql ========================
+-- what: Goal Cup moves to 23 January 2027 (owner, 30 Nov 2026): the cup's start window becomes 2027-01-23 00:00 UTC to 2027-01-24 00:00 UTC, and the dry run stays open until 2027-01-22 00:00 UTC (the day of the Worker's EVENT_ID switch). Today both production rows still hold the November windows, so every dry run is refused. Two UPDATEs of the two production rows; no staging row, no other column.
+-- undo: supabase/rollbacks/20261130173143_goal_cup_tracer_event_windows_jan_23.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_tracer_event_windows_jan_23_rollback.sql); a function body's undo is the pre-image db:apply saves
+-- goes with: website PR #517 (the site's copy for 23 January); goal-cup-proxy plan 2026-11-29 decision 12 and its SQL mirror; model: supabase/history/20261016120000_goal_cup_tracer_event_windows.sql
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Rules db:apply checks before it connects: no BEGIN, COMMIT or ROLLBACK at the top level (the tool owns the
+-- transaction); no backslash outside a string; DELETE FROM, TRUNCATE, DROP TABLE, DROP COLUMN or CASCADE only with an
+-- `-- apply: archive-manifest <committed file>` or `-- apply: no-data-removed <reason>` line in this leading block.
+-- A table leaves public only by ALTER TABLE ... SET SCHEMA archive.
+
+DO $pre$
+BEGIN
+  IF to_regclass('goal_cup_tracer.events') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.events is missing'; END IF;
+END
+$pre$;
+
+-- body: goal_cup_tracer_event_windows_jan_23
+
+UPDATE goal_cup_tracer.events
+   SET start_window_opens  = '2027-01-23T00:00:00Z',
+       start_window_closes = '2027-01-24T00:00:00Z'
+ WHERE id = 'goalcup-cup-2026' AND mode = 'competition' AND staging = false;
+
+UPDATE goal_cup_tracer.events
+   SET start_window_closes = '2027-01-22T00:00:00Z'
+ WHERE id = 'goalcup-dryrun-2026' AND mode = 'dry_run' AND staging = false;
+
+DO $post$
+BEGIN
+  IF EXISTS (SELECT 1 FROM goal_cup_tracer.events WHERE id = 'goalcup-cup-2026' AND staging = false
+             AND (start_window_opens, start_window_closes) IS DISTINCT FROM ('2027-01-23T00:00:00Z'::timestamptz, '2027-01-24T00:00:00Z'::timestamptz)) THEN
+    RAISE EXCEPTION 'goalcup-cup-2026 window did not move';
+  END IF;
+  IF EXISTS (SELECT 1 FROM goal_cup_tracer.events WHERE id = 'goalcup-dryrun-2026' AND staging = false
+             AND start_window_closes IS DISTINCT FROM '2027-01-22T00:00:00Z'::timestamptz) THEN
+    RAISE EXCEPTION 'goalcup-dryrun-2026 window did not move';
+  END IF;
+END
+$post$;
+
 -- ======================== 20261201100000_goal_cup_deployment_header.sql ========================
 -- Goal Cup Proxy: the staging Worker names its deployment in a header (2026-12-01).
 --
