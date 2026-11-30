@@ -71,8 +71,8 @@ pub struct Unsupported {
 }
 
 /// The codings named by `values`, in order of application: the `content-encoding` field values,
-/// then the transfer codings other than `chunked`. `identity` is skipped. Any other unknown token
-/// makes the whole body unsupported.
+/// then the transfer codings other than `chunked`. `identity` is skipped. Any other unknown token,
+/// or more than [`MAX_CODINGS`] codings, makes the whole body unsupported.
 pub fn parse_codings(values: &[&str]) -> Result<Vec<Coding>, Unsupported> {
     let tokens = values
         .iter()
