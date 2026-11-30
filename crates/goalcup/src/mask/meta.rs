@@ -17,8 +17,8 @@ const CREDENTIAL_PARTS: [&str; 5] = ["key", "token", "secret", "password", "auth
 /// Authorization schemes whose credential is the rest of the value. Masked in any header.
 const CREDENTIAL_SCHEMES: [&str; 2] = ["bearer", "basic"];
 
-/// The HTTP/2 host pseudo-header. Its name holds `auth`, but it is the host, which is never
-/// masked: only a userinfo before its last `@` is.
+/// The HTTP/2 host pseudo-header. Its name holds `auth`, but it is the host, so it is not masked
+/// whole as a credential: a userinfo before its last `@` is, and secret values, as in `host`.
 const AUTHORITY: &str = ":authority";
 
 /// Keys of the meta object itself (not of an object under it) whose values are never masked.
