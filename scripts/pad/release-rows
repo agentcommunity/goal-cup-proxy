@@ -59,7 +59,8 @@ def fill(text, values):
     out = PLACEHOLDER.sub(lambda m: values.get(m.group(0)[1:-1], m.group(0)), text)
     left = PLACEHOLDER.findall(out)
     if left:
-        raise Refused("no value for %s" % ", ".join(sorted(set(left))))
+        why = "; set PAD_PUSH_REPO to <owner>/<name>" if "@PUSH_REPO@" in left else ""
+        raise Refused("no value for %s%s" % (", ".join(sorted(set(left))), why))
     return out
 
 

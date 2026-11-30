@@ -1216,9 +1216,9 @@ class QuietKillRecovery(unittest.TestCase):
 class KillBothVerify(unittest.TestCase):
     """pad-run verify after kill-both: the row is the old entry's, so its server copy is the one compared and scanned."""
 
-    def test_verify_judges_the_old_entry_and_its_server_copy(self):
+    def verify(self, **settings):
         run = self.enterContext(tempfile.TemporaryDirectory())
-        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": ["kill-both@2"]}),
+        for name, doc in (("settings.json", {"server": "staging", "harness": {}, "steps": ["kill-both@2"], **settings}),
                           ("state.json", {"home": run, "old": {"entry": "OLD", "run": "r1"}, "entry": "NEW", "run": "r1"})):
             with open(os.path.join(run, name), "w") as f:
                 json.dump(doc, f)
@@ -1238,6 +1238,10 @@ class KillBothVerify(unittest.TestCase):
         with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun, "tool", lambda name: "/box/" + name), \
                 mock.patch.object(r, "wipe_secrets"):
             r.verify(None)
+        return run, seen
+
+    def test_verify_judges_the_old_entry_and_its_server_copy(self):
+        run, seen = self.verify()
         first = lambda word: next(a for a in seen if a[0] == word)
         check = next(a for a in seen if a[0] == "check" and "--server" in a)
         server = check[check.index("--server") + 1:]
@@ -1246,6 +1250,11 @@ class KillBothVerify(unittest.TestCase):
         self.assertEqual(first("usage")[1], os.path.join("fetched", "OLD"))
         with open(os.path.join(run, "meta-box.json")) as f:
             self.assertEqual(json.load(f)["entry"], "OLD")
+
+    def test_keep_false_checks_each_entry_on_its_server_copy(self):  # the local parts of both entries are pruned
+        _, seen = self.verify(keep=False)
+        local = [a[-1] for a in seen if a[0] == "check" and "--server" not in a]
+        self.assertEqual(local, [os.path.join("fetched", "OLD"), os.path.join("fetched", "NEW")])
 
 
 class PrunedParts(unittest.TestCase):
@@ -1791,11 +1800,22 @@ class OwnBuild(unittest.TestCase):
             self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
 
 
+TEMPLATE = os.path.join(pad.REPO, "skills", "adding-a-capture-harness", "templates", "pad-harness.toml")
+# Keys the pad reads that the template leaves out today; the skill's rewrite adds them, then this set goes.
+NOT_YET_IN_TEMPLATE = {"exit_pause", "kill_minutes", "not_supported", "pad_only", "redacts_kinds", "redacts_tool_output",
+                       "release_versions", "resubmit_delay", "subagents_by_task_log"}
+
+
 class HarnessFiles(unittest.TestCase):
     """The offline check: the template and every harness file load with tomllib and hold only keys the pad reads."""
 
+    def test_template_shows_every_key_the_pad_reads(self):
+        t = pad.read_toml(TEMPLATE)
+        shown = set(t) | {k for c in ("direct", "gateway") for k in t.get(c) or {}}
+        self.assertEqual(shown | NOT_YET_IN_TEMPLATE, pad.HARNESS_KEYS | pad.CASE_KEYS)
+
     def test_template_and_harness_files_hold_only_known_keys(self):
-        template = os.path.join(pad.REPO, "skills", "adding-a-capture-harness", "templates", "pad-harness.toml")
+        template = TEMPLATE
         files = sorted(glob.glob(os.path.join(HERE, "harnesses", "*.toml"))) + [template]
         self.assertGreater(len(files), 10)
         for f in files:

@@ -15,7 +15,12 @@ that is not a letter, digit, `_`, `-` or space, turn spaces into `-`, and number
 Fenced code blocks, inline code spans and HTML comments are ignored. A target starting with `/`
 is resolved from the root, as GitHub does.
 
-Exit status: 0 when nothing is broken, 1 when at least one link is, 2 on a usage error. Stdlib only.
+It also counts history references (`PRD-<n>`, `seam S<n>`/`U<n>`, `ledger <X><n>`) in those files outside
+`docs/DECISIONS.md` and `TODO.md`, where history lives. The count may fall but never rise above
+HISTORY_CEILING: when it falls, lower the ceiling to the new count in the same change.
+
+Exit status: 0 when nothing is broken, 1 when at least one link is or the history count is above the
+ceiling, 2 on a usage error. Stdlib only.
 """
 
 # Maintained stdlib-only GFM link/anchor subset; test_check_links.py is its
@@ -34,6 +39,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+HISTORY = re.compile(r"PRD-[0-9]+|seam [SU][0-9]+|ledger [A-Z][0-9]+")
+HISTORY_HOMES = {"docs/DECISIONS.md", "TODO.md"}
+HISTORY_CEILING = 20
 
 FENCE = re.compile(r"(?P<ind> {0,3})(?P<mark>`{3,}|~{3,})")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -1331,6 +1339,17 @@ def check(root: Path, files: list[Path] | None = None) -> list[tuple[str, int, s
     return broken
 
 
+def history_count(root: Path, files: list[Path] | None = None) -> int:
+    """History references in the *.md files outside HISTORY_HOMES."""
+    root = root.resolve()
+    files = files if files is not None else tracked_markdown(root)
+    return sum(
+        len(HISTORY.findall(p.read_text(encoding="utf-8", errors="replace")))
+        for p in files
+        if p.relative_to(root).as_posix() not in HISTORY_HOMES
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="tree to check")
@@ -1342,7 +1361,13 @@ def main(argv: list[str] | None = None) -> int:
     for file, line, target, reason in broken:
         print(f"{file}:{line}: {target} ({reason})")
     print(f"check-links: {len(broken)} broken link(s)")
-    return 1 if broken else 0
+    history = history_count(args.root)
+    if history > HISTORY_CEILING:
+        print(
+            f"check-links: {history} history references, ceiling {HISTORY_CEILING}: name the doc on main"
+            " or the behaviour instead (rg -n 'PRD-[0-9]+|seam [SU][0-9]+|ledger [A-Z][0-9]+' -g '*.md')"
+        )
+    return 1 if broken or history > HISTORY_CEILING else 0
 
 
 if __name__ == "__main__":
