@@ -125,7 +125,7 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
       'model_requests', h.model_requests,
       'counts', h.vitals -> 'counts', 'counts_dropped', h.vitals -> 'counts_dropped')
       ORDER BY h.received_at, h.id), '[]'::jsonb)
-    FROM goal_cup_tracer.heartbeats h WHERE h.entry_id = e.id),
+    FROM goal_cup_tracer.heartbeats h WHERE h.run_id = e.run_id AND h.entry_id = e.id),
   'chunks', (SELECT coalesce(jsonb_agg(jsonb_build_object(
       'offset', c."offset", 'length', c.length, 'sha256', c.sha256,
       'first_seq', c.first_seq, 'last_seq', c.last_seq, 'prev', c.prev, 'head', c.head,
