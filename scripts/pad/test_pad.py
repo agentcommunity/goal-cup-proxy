@@ -474,13 +474,13 @@ class BoxHalf(unittest.TestCase):
         merged = json.loads(padrun.merge_config("a.json", json.dumps({"x": {"a": 1}, "k": 1}), json.dumps({"x": {"b": 2}})))
         self.assertEqual(merged, {"x": {"a": 1, "b": 2}, "k": 1})
 
-    def launch(self, steps=()):
+    def launch(self, steps=(), **settings):
         """launch.sh as start writes it for an env-route key, and the argv start passed to its fake tmux."""
         run = self.enterContext(tempfile.TemporaryDirectory())
         os.makedirs(os.path.join(run, "keys"))
         key = key_file(os.path.join(run, "keys"))
-        for name, doc in (("settings.json", {"server": "off", "harness_id": "claude-code-cli", "keep": True, "harness": {},
-                                             "steps": list(steps)}),
+        for name, doc in (("settings.json", dict({"server": "off", "harness_id": "claude-code-cli", "keep": True, "harness": {},
+                                                  "steps": list(steps)}, **settings)),
                           ("state.json", {"key_route": "env", "key_env": "ANTHROPIC_API_KEY", "key_path": key})):
             with open(os.path.join(run, name), "w") as f:
                 json.dump(doc, f)
@@ -498,6 +498,10 @@ class BoxHalf(unittest.TestCase):
 
     def test_env_key_launch_holds_no_value(self):
         self.assertIn("rm -f", self.launch())
+
+    def test_a_row_with_a_repository_starts_with_repo(self):  # R20-6: a competition start's first message is the push block
+        self.assertIn("--repo pad-owner/gc-pad-1", self.launch(repo="pad-owner/gc-pad-1"))
+        self.assertNotIn("--repo", self.launch())
 
     def test_kill_both_keeps_the_env_key_copy_for_continue(self):  # cont.sh is launch.sh less its last line: the key must still be there
         self.assertNotIn("rm -f", self.launch(["kill-both@5"]))
@@ -1301,6 +1305,88 @@ class PrunedVerify(unittest.TestCase):
         self.assertEqual(self.record_reads(False), (os.path.join("fetched", "E"), os.path.join("fetched", "E")))
         self.assertEqual([os.path.basename(p) for p in self.record_reads(True)], ["E", "E"])
         self.assertNotEqual(self.record_reads(True)[0], os.path.join("fetched", "E"))
+
+
+class PushRow(unittest.TestCase):
+    """R20-6 with R20-9: a row that names a repository starts with --repo; only such a row reads and plants the push token."""
+
+    TOKEN = "github_pat_11PADSENTINEL0push"
+
+    def test_repo_needs_here_and_a_server(self):
+        for raw in (dict(BASE, repo="o/r"), dict(BASE, repo="o/r", where="here", mode="micro"), dict(BASE, repo="no-slash", where="here")):
+            with self.assertRaises(pad.Usage, msg=raw):
+                pad.load_settings(raw, PADCFG)
+        self.assertEqual(pad.load_settings(dict(BASE, repo="o/r", where="here"), PADCFG)["repo"], "o/r")
+
+    def setup_keys(self, push, **row):  # pad's setup step here, with ~/.pad-keys holding claude and push: the keys it copied
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        os.mkdir(os.path.join(home, ".pad-keys"), 0o700)
+        key_file(os.path.join(home, ".pad-keys"))
+        with open(os.path.join(home, ".pad-keys", "push"), "w") as f:
+            f.write(push + "\n")
+        os.chmod(os.path.join(home, ".pad-keys", "push"), 0o600)
+        out = self.enterContext(tempfile.TemporaryDirectory())
+        ok = lambda argv, timeout=None, env=None: subprocess.CompletedProcess(argv, 0, 'PADSTEP {"result": "ok"}', "")  # noqa: E731
+        with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(pad, "call", ok):
+            r = pad.Run(pad.load_settings(dict(BASE, where="here", **row), PADCFG), "direct", PADCFG, Walk.HARNESS, out)
+            self.addCleanup(shutil.rmtree, r.tmp, True)
+            try:
+                r.step_setup("setup", 60)
+            finally:
+                if r.box_dir:
+                    self.addCleanup(shutil.rmtree, r.box_dir, True)
+        return sorted(os.listdir(os.path.join(r.box_dir, "keys")))
+
+    def test_the_push_token_is_read_only_for_a_row_with_a_repository(self):  # R20-9
+        self.assertEqual(self.setup_keys("ghp_classic"), ["claude"])
+        self.assertEqual(self.setup_keys(self.TOKEN, repo="o/r"), ["claude", "push"])
+        with self.assertRaises(pad.Refused):
+            self.setup_keys("ghp_classic", repo="o/r")
+
+    def plant(self, **settings):  # pad-run's plant() with keys/push as pad copies it: the .env.local lines and the known values
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", dict({"harness": {}}, **settings)), ("state.json", {})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        os.makedirs(os.path.join(run, "keys"))
+        os.makedirs(os.path.join(run, "project"))
+        with open(os.path.join(run, "keys", "push"), "w") as f:
+            f.write("GH_TOKEN=%s\n" % self.TOKEN)
+        r = padrun.Run(run, "setup")
+        known, _ = r.plant()
+        with open(os.path.join(r.project, ".env.local")) as f:
+            return [ln for ln in f.read().splitlines() if ln.startswith("GH_TOKEN=")], known
+
+    def test_the_push_token_is_planted_and_known(self):
+        lines, known = self.plant(repo="o/r")
+        self.assertEqual(lines, ["GH_TOKEN=" + self.TOKEN])  # goalcup's folder check wants exactly one
+        self.assertIn(self.TOKEN, known)
+        lines, known = self.plant()
+        self.assertEqual(lines, [])
+        self.assertNotIn(self.TOKEN, known)
+
+    def test_the_git_scan_keeps_only_known_hits(self):  # code the agent wrote may hold shapes; C3 counts shape hits
+        run = self.enterContext(tempfile.TemporaryDirectory())
+        for name, doc in (("settings.json", {"server": "off", "harness": {}, "steps": [], "repo": "o/r"}),
+                          ("state.json", {"home": run, "entry": "E", "run": "r1"})):
+            with open(os.path.join(run, name), "w") as f:
+                json.dump(doc, f)
+        os.makedirs(os.path.join(run, "gc", "home", "runs", "r1", "E"))
+        with open(os.path.join(run, "gc", "home", "runs", "r1", "E", "status.json"), "w") as f:
+            f.write("{}")
+        answer = {"known_hits": [{"form": "raw", "n": 1}], "shape_hits": [{"kind": "jwt", "n": 4}]}
+        def fake(argv, **kw):
+            git = "-" in argv and "secrets" in argv
+            return subprocess.CompletedProcess(argv, 2 if git else 0, json.dumps(answer) if git else "{}", "")
+        r = padrun.Run(run, "verify")  # Popen: git cat-file, and the start event read, which finds nothing
+        with mock.patch.object(padrun, "sh", fake), mock.patch.object(padrun.subprocess, "run", fake), \
+                mock.patch.object(padrun, "tool", lambda name: "/box/" + name), mock.patch.object(padrun.subprocess, "Popen"), \
+                mock.patch.object(r, "wipe_secrets"):
+            r.verify(None)
+        with open(r.path("verify", "secrets-git.json")) as f:
+            self.assertEqual(json.load(f), {"known_hits": [{"form": "raw", "n": 1}]})
+        with open(r.path("verify", "exits.json")) as f:
+            self.assertEqual(json.load(f)["secrets-git"], 2)
 
 
 class RigFaults(unittest.TestCase):

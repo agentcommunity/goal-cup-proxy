@@ -41,7 +41,7 @@ class Templates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             installs = os.path.join(t, "installs")
             values = {"BUILD": os.path.join(t, "build"), "SIGNIN_HOME": os.path.join(t, "signin"),
-                      "EXEC_HOME": os.path.join(t, "exec"), "HARNESS_INSTALLS": installs}
+                      "EXEC_HOME": os.path.join(t, "exec"), "HARNESS_INSTALLS": installs, "PUSH_REPO": "pad-owner/gc-pad-1"}
             padcfg = pad.read_toml(os.path.join(HERE, "pad.toml"))
             for row in rows:
                 with open(os.path.join(rr.TEMPLATES, row + ".toml")) as f:
@@ -71,7 +71,7 @@ class Main(unittest.TestCase):
         self.assertIn("PAD_STAGING_URL", err)
 
     def test_dry_run_lists_every_chain(self):
-        code, out, _ = run(["--dry-run"], {"PAD_STAGING_URL": URL, "HARNESS_INSTALLS": "/nowhere"})
+        code, out, _ = run(["--dry-run"], {"PAD_STAGING_URL": URL, "HARNESS_INSTALLS": "/nowhere", "PAD_PUSH_REPO": "o/r"})
         self.assertEqual(code, 0)
         for name, rows in rr.CHAINS.items():
             self.assertIn("%s: %s" % (name, " ".join(rows)), out)
