@@ -435,11 +435,12 @@ fn run_pinned(mut plan: LaunchPlan, mut facts: StartFacts, mut pin: Pin) -> Exit
     }
     // A harness ended in raw mode would leave the participant's shell typing blind.
     let modes = shield::Modes::save(libc::STDIN_FILENO);
-    let mut shield = None;
+    // Held until this function returns: its drop gives the keys back after the seal.
+    let mut _shield = None;
     let harness_pid = match spawn::harness(&plan.program, &plan.argv, &plan.env, None) {
         Ok(child) => {
             let pid = child.id();
-            shield = Shield::take().ok();
+            _shield = Shield::take().ok();
             // After the spawn, so the harness keeps its own core limit.
             no_core();
             let launched = HarnessFacts {
@@ -460,11 +461,6 @@ fn run_pinned(mut plan: LaunchPlan, mut facts: StartFacts, mut pin: Pin) -> Exit
     let own = Some((&plan, modes.as_ref()));
     let start = (&mut pin, &listener, &recorder_pid);
     let exit = watch(boot, facts, own, start, harness_pid);
-    if let Some(shield) = shield.as_mut()
-        && !shield.harness_exited()
-    {
-        line(&dir, "shield_undrained", &[]);
-    }
     drop(plan);
     match exit.flatten() {
         Some(status) => ExitCode::from(code_of(status)),
