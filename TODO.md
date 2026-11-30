@@ -1,6 +1,6 @@
-# goalcup 1.1: open list
+# goalcup: open list
 
-The open list for goalcup 1.1. Decisions live in [DECISIONS](docs/DECISIONS.md). Done is defined in
+The open list for goalcup. Decisions live in [DECISIONS](docs/DECISIONS.md). Done is defined in
 [AGENTS.md](AGENTS.md#done).
 
 ## Open owner questions
@@ -50,7 +50,6 @@ The build uses each default below until the owner answers.
 ## Owner, before 23 Jan
 
 - Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)).
-- Website purge migration.
 - Canary on.
 - Little Snitch back on, with one rule for `goalcup` to any server.
 - In `server/worker/wrangler.toml` `[vars]`: raise `DEVICE_TOKEN_PER_MINUTE` and

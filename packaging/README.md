@@ -80,7 +80,7 @@ commands. The release workflow fetches its target graph, then builds with `--off
    the gate.
 3. Run `sh scripts/release.sh tag <x.y.z>`. It fetches, checks that `origin/main` has the version,
    runs `scripts/pad/table --release-check` on that commit in a temporary worktree and refuses the
-   tag if it fails (what it needs: PRD-12 section 9). Then it tags that commit and pushes only the
+   tag if it fails (what it needs: [OPERATING](../docs/OPERATING.md#test-runs-and-the-pad)). Then it tags that commit and pushes only the
    tag.
 4. The tag starts the workflow. It refuses a tag that differs from `Cargo.toml`, builds the three
    targets and creates the GitHub release with every asset.

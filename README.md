@@ -188,8 +188,11 @@ sh scripts/gate.sh fast                # every change, before it is merged
 sh scripts/gate.sh full                # phase exits, before a release
 ```
 
-- **fast:** `cargo fmt --check`, `cargo clippy -D warnings`, every Rust test under cargo-nextest, the
-  doctests, the Worker tests, the script tests and the pad tests.
+- **fast:** `cargo fmt --check`, `cargo clippy -D warnings`, the intra-doc link check, every Rust test
+  under cargo-nextest (the doc lints are Rust tests: `crates/goalcup/tests/cli_commands.rs` fails on a
+  `` `goalcup <command>` `` that is not a command), the doctests, the Worker tests, `server/worker/scripts/check-sql.sh` when Postgres is installed, the
+  script tests, the pad tests, `python3 scripts/check-links.py` and a check that no personal path is
+  tracked. `--part lint|rust|rest` runs one part, as CI does.
 - **full:** fast, plus every ignored test (the end-to-end run), the release build, and a check that
   no test hook text is in the shipped `goalcup`.
 - **Run it as a normal user, not root.** Some permission tests always fail as root, so the gate

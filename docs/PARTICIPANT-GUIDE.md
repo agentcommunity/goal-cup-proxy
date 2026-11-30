@@ -393,29 +393,35 @@ Lines without `PROBLEM:` (no session file found yet, a session folder on another
 one connection stopped, a model on this computer, many connections open) need nothing from you.
 
 **If the agent stops before the deadline** (a crash, a reboot, a closed window), run
-`goalcup continue` in the project folder, in a terminal you will leave open. It works only on the
-machine that started the run. It needs no new approval, keeps the same deadline, and is a new part
-of the same run. If the last part died with the computer, it closes that part first and says so. It
-refuses, changing nothing, if the last part is still recording, or if the agent from the last part
-still runs. It also refuses
-if the time is up or the run was continued somewhere else. Then it changes only `continue.json` in
-the run's folder (the id it asked the server with) and, if the last part died, closes that part.
-When the time is up it says to run `goalcup upload`, which sends what the server does not hold yet.
-If it fails on the network, run it again: it asks with the same id and picks up the same part. If
-the earlier parts wrote model requests or session files, it resumes the harness's last conversation;
-if that fails at once it opens a new one. Once an earlier part wrote a model request, type only
-"keep going", as goalcup says, even in a new conversation: do not paste the first message or the
-push lines again ([RULES](RULES.md#one-prompt-then-only-keep-going)). If the agent ran the push
-block's lines, they are saved in the repository's `.git/config`, so a new conversation can still
-push. If you never sent your first message, paste it once from `first-message.txt` in the run's
-folder (`runs/<run>/` in goalcup's folder; the start screen gave its path): a harness may send a
-warm-up request before your prompt, and it counts. While no model request was written, your prompt
-may not have been sent: goalcup offers the first message again, so paste it once and press Enter. Do
-not delete or move the project folder. `goalcup seal` stops the agent and ends the current part (it
-asks first; `--yes` skips that). The run stays open and `continue` goes on.
+`goalcup continue` in the project folder, in a terminal you will leave open.
+
+- It works only on the machine that started the run. It needs no new approval, keeps the same
+  deadline and is a new part of the same run.
+- If the last part died with the computer, it closes that part first and says so.
+- It refuses, changing nothing, if the last part is still recording or its agent still runs. It also
+  refuses if the time is up or the run was continued somewhere else. A refusal changes only
+  `continue.json` in the run's folder (the id it asked the server with) and, if the last part died,
+  closes that part.
+- When the time is up it says to run `goalcup upload`, which sends what the server does not hold yet.
+- If it fails on the network, run it again: it asks with the same id and picks up the same part.
+- If the earlier parts wrote model requests or session files, it resumes the harness's last
+  conversation. If that fails at once, it opens a new one.
+- Once an earlier part wrote a model request, type only "keep going", as goalcup says, even in a new
+  conversation: do not paste the first message or the push lines again
+  ([RULES](RULES.md#one-prompt-then-only-keep-going)). If the agent ran the push block's lines, they
+  are saved in the repository's `.git/config`, so a new conversation can still push.
+- If you never sent your first message, paste it once from `first-message.txt` in the run's folder
+  (`runs/<run>/` in goalcup's folder; the start screen gave its path). A harness may send a warm-up
+  request before your prompt, and it counts. While no model request was written, your prompt may not
+  have been sent: goalcup offers the first message again, so paste it once and press Enter.
+- Do not delete or move the project folder.
+
+`goalcup seal` stops the agent and ends the current part (it asks first; `--yes` skips that). The run
+stays open and `continue` goes on.
 
 **Time left.** `goalcup time-left` prints when the run stops, from the server's last word; the agent
-may run it too. After 11 minutes without word it says the time is unknown.
+may run it too. After 11 minutes without word it counts down to the deadline the server gave at the
+start; with none, it says the time is unknown.
 
 **Leaving the machine.** Keep it on mains power, awake, online and the lid open; over SSH, start
 inside `tmux`. Sleep suspends the agent too and loses nothing, but the clock runs on.
