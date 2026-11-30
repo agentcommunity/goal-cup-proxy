@@ -212,8 +212,10 @@ fn a_refuse_if_set_hit_names_file_and_key_never_the_value() {
     }
 }
 
+/// An empty proxy value turns the proxy off, so `""` refuses as `false` does. `null`, `[]` and
+/// `{}` stay unset.
 #[test]
-fn false_is_a_value_that_refuses_in_every_format_and_empty_is_unset() {
+fn false_is_a_value_that_refuses_in_every_format_and_so_is_an_empty_string() {
     let dir = tempfile::tempdir().unwrap();
     let (d, home) = (dir.path(), dir.path().join("home"));
     let files = [
@@ -221,6 +223,8 @@ fn false_is_a_value_that_refuses_in_every_format_and_empty_is_unset() {
         ("a.toml", "[x]\non = false\n", "x.on", true),
         ("a.yaml", "x:\n  on: false\n", "x.on", true),
         (".env", "export ON=false\n", "ON", true),
+        (".env", "ON=\n", "ON", true),
+        ("a.json", "{\"x\":{\"on\":\"\"}}", "x.on", true),
         ("a.yaml", "x:\n  on: []\n", "x.on", false),
         ("a.yaml", "x:\n  on: {}\n", "x.on", false),
     ];

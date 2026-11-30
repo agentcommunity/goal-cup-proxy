@@ -8,6 +8,8 @@ checked = "7.8.25"
 resume = ["--continue"]
 home = { XDG_CONFIG_HOME = "{home}/.config", XDG_DATA_HOME = "{home}/.local/share", XDG_STATE_HOME = "{home}/.local/state", XDG_CACHE_HOME = "{home}/.cache" }
 env = { KILO_DISABLE_AUTOUPDATE = "1" }
+# Each moves config out of the isolated home, where no hint reads it.
+unset = ["KILO_CONFIG", "KILO_CONFIG_DIR", "KILO_CONFIG_CONTENT"]
 host_hints = [
   { file = "{home}/.config/kilo/*.json", key = "provider.*.options.baseURL" },
   { file = "{home}/.config/kilo/*.jsonc", key = "provider.*.options.baseURL" },

@@ -48,12 +48,11 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 ## 7. Config files and which one wins
 
 - Global files, all read and merged in this order, a later file winning on the same key: `config.json`, `kilo.json`, `kilo.jsonc`, `opencode.json`, `opencode.jsonc`, all in `$XDG_CONFIG_HOME/kilo/` (source, `config.ts`). When Kilo writes its global config (first run, `/auto-approve`, "always run") it writes into the first file that exists of `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json`, `config.json`; in an empty home that is `kilo.jsonc` (measured).
-- Project files (source, `paths.ts`): `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json` from the launch folder up to the worktree root, then the same names in `.kilocode/` and `.kilo/`. Project settings win over global ones (docs). After all files come `KILO_CONFIG`, `KILO_CONFIG_CONTENT` and managed settings, each later one winning (source).
+- Project files (source, `paths.ts`): `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json` from the launch folder up to the worktree root, then the same names in `.kilocode/` and `.kilo/`. Project settings win over global ones (docs). After all files come `KILO_CONFIG`, `KILO_CONFIG_CONTENT` and managed settings, each later one winning (source). goalcup unsets `KILO_CONFIG`, `KILO_CONFIG_DIR` and `KILO_CONFIG_CONTENT` at launch, so config comes from the isolated home and the project.
 - Every file is read as JSON with comments, whatever its extension (source). The connector's hint rows read `provider.*.options.baseURL` from the global and project files above and read a `.jsonc` file the same way.
 
 ## 8. Things Goal Cup cannot isolate
 
-- `KILO_CONFIG`, `KILO_CONFIG_DIR` and `KILO_CONFIG_CONTENT` in the participant's environment can name a provider `baseURL` no hint reads; its host is then a tunnel, which the per-host flag shows.
 - Kilo also reads `.kilo/` and `.kilocode/` in the real home directory (source); goalcup does not move `HOME`, so a `baseURL` there is not hinted either.
 - A participant logged in to Kilo sends model calls to Kilo's gateway: recorded, but a different wire.
 - Managed and organisation settings: unknown.
