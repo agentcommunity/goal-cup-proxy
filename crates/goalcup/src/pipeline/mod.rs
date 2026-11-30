@@ -181,11 +181,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Recorder {
     // `for_tests` builds the collector with it; `pipeline` is the real front.
     #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
-    fn new(#[cfg(feature = "test-hooks")] calls: Option<Calls>) -> Recorder {
+    fn new(guard: u64, #[cfg(feature = "test-hooks")] calls: Option<Calls>) -> Recorder {
         let inner = Inner {
             #[cfg(feature = "test-hooks")]
             calls,
-            ..Inner::new(guard::CEILING, None)
+            ..Inner::new(guard, None)
         };
         Recorder {
             inner: Arc::new(inner),
@@ -247,6 +247,14 @@ impl Recorder {
         #[cfg(feature = "test-hooks")]
         let limit = self.test_room().unwrap_or(limit);
         limit.saturating_sub(self.inner.held.load(Ordering::Relaxed))
+    }
+
+    /// Bytes free under the soft guard: the band wire DATA is admitted in, and what a decoder
+    /// window must fit, so a native read that fills `room()` never stops a reply's decoding.
+    pub fn wire_room(&self) -> u64 {
+        self.inner
+            .guard
+            .saturating_sub(self.inner.held.load(Ordering::Relaxed))
     }
 
     /// Counts `n` in `held` until the returned `Reserved` drops (a decoder window, PRD-03). A
