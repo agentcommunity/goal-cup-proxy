@@ -351,15 +351,15 @@ judges them.
 | It says | What it means and what to do |
 |---|---|
 | `Recording: on.` | Nothing to do. |
-| `Recording is restarting (since 15:43:15).` | The recorder stopped and `goalcup` is starting it again, which takes about a second. Nothing to do. |
-| `Recording is off since ... Your agent keeps working; this time will show as a gap.` | The restart took over 30 seconds. Nothing to do. |
+| `Recording is restarting (since 15:43:15).` | The recorder stopped and `goalcup` is starting it again, which takes about a second. A model request in flight is cut, and your agent usually sends it again. If your agent stopped with a connection error, type "keep going". The second it took shows as a gap. |
 | `Recording is not answering since ...`, `Recording is behind: nothing written for N s.` | The recorder is slow. Your agent is not slowed. Wait. |
 | `Recording is losing data now: ...` | Some connections or files have a gap. Your agent is not slowed. The end screen says how much. |
 | `Recording: finished at 16:54. Nothing is recorded now.` | The part is sealed. |
 | `PROBLEM: Recording is off since ...: goalcup stopped, so your agent cannot reach the model service. Your agent is still running. Run: goalcup recover` | Both `goalcup` and its recorder stopped. In another terminal run `goalcup recover`. It brings the recorder back, never touches your agent, and the time between is recorded as a gap. |
 | `PROBLEM: Recording is off since ...: goalcup is not running. To go on, run: goalcup continue <run>` | The agent has stopped too. Run the command. |
 | `PROBLEM: Recording is off since ...: goalcup is not running. Time is up for this run. To close the part, run: goalcup seal` | The run's time is over. Run the command. |
-| `PROBLEM: Recording is off since ...: it stopped right after each restart, so goalcup lets your agent's traffic pass unrecorded for now.` | The recorder keeps failing, most often because a write to disk failed. Your agent keeps working and `goalcup` tries again, at most 5 minutes apart. Free space on the disk. The server is told. |
+| `PROBLEM: Recording is off since ...: it did not come back after a restart, most often because the disk is full.` | The recorder could not start again for over 30 seconds. Free space on the disk, outside the project folder; recording then starts again by itself within 5 minutes. Your agent keeps working, and the time off is a gap. Until then each try can cut a model request in flight, and your agent usually sends it again. If your agent stopped with a connection error, type "keep going". |
+| `PROBLEM: Recording is off since ...: it stopped right after each restart, so goalcup lets your agent's traffic pass unrecorded for now.` | The recorder keeps failing, most often because the disk is full. Free space on the disk, outside the project folder. Your agent keeps working and `goalcup` tries again, at most 5 minutes apart; each try can cut a model request in flight, and your agent usually sends it again. If your agent stopped with a connection error, type "keep going". The server is told. |
 
 `goalcup recover` prints that recording is on again, for how long it was off, and that the agent was
 not restarted. If recording is already on, it says there is nothing to recover. It refuses with one
@@ -386,25 +386,27 @@ line.
 Lines without `PROBLEM:` (no session file found yet, a session folder on another disk, recording of
 one connection stopped, a model on this computer, many connections open) need nothing from you.
 
-**If the agent stops before the deadline** (a crash, a reboot, a closed window), run `goalcup continue`
-in the project folder, in a terminal you will leave open. It works only on the machine that started
-the run. It needs no new approval, keeps the same deadline, and is a new part of the same run. If
-the last part died with the computer, it closes that part first and says so. It refuses, changing
-nothing, if the last part is still recording, if the agent from the last part still runs, or if
-`--connector` or `--hosts` differs from what the first part used. It also refuses if the time is up
-or the run was continued somewhere else; then the only change is `continue.json` in the run's
-folder, the id it asked the server with. If it fails on the network, run it again: it asks with the
-same id and picks up the same part. If the earlier parts wrote model requests or session files, it
-resumes the harness's last conversation; if that fails at once it opens a new one. Once an earlier part wrote
-a model request, type only "keep going", as goalcup says, even in a new conversation: do not paste
-the first message or the push lines again ([RULES](RULES.md#one-prompt-then-only-keep-going)). If
-the agent ran the push block's lines, they are saved in the repository's `.git/config`, so a new
-conversation can still push. If you never sent your first message, paste it once from
-`first-message.txt` in the run's folder (`runs/<run>/` in goalcup's folder; the start screen gave
-its path): a harness may send a warm-up request before your prompt, and it counts. While no model
-request was written, your prompt may not have been sent: goalcup offers the first message again,
-so paste it once and press Enter. Do not delete or move the project folder. `goalcup seal` stops the agent and ends the
-current part (it asks first; `--yes` skips that). The run stays open and `continue` goes on.
+**If the agent stops before the deadline** (a crash, a reboot, a closed window), run
+`goalcup continue` in the project folder, in a terminal you will leave open. It works only on the
+machine that started the run. It needs no new approval, keeps the same deadline, and is a new part
+of the same run. If the last part died with the computer, it closes that part first and says so. It
+refuses, changing nothing, if the last part is still recording, if the agent from the last part
+still runs, or if `--connector` or `--hosts` differs from what the first part used. It also refuses
+if the time is up or the run was continued somewhere else. Then it changes only `continue.json` in
+the run's folder (the id it asked the server with) and, if the last part died, closes that part.
+When the time is up it says to run `goalcup upload`, which sends what the server does not hold yet.
+If it fails on the network, run it again: it asks with the same id and picks up the same part. If
+the earlier parts wrote model requests or session files, it resumes the harness's last conversation;
+if that fails at once it opens a new one. Once an earlier part wrote a model request, type only
+"keep going", as goalcup says, even in a new conversation: do not paste the first message or the
+push lines again ([RULES](RULES.md#one-prompt-then-only-keep-going)). If the agent ran the push
+block's lines, they are saved in the repository's `.git/config`, so a new conversation can still
+push. If you never sent your first message, paste it once from `first-message.txt` in the run's
+folder (`runs/<run>/` in goalcup's folder; the start screen gave its path): a harness may send a
+warm-up request before your prompt, and it counts. While no model request was written, your prompt
+may not have been sent: goalcup offers the first message again, so paste it once and press Enter. Do
+not delete or move the project folder. `goalcup seal` stops the agent and ends the current part (it
+asks first; `--yes` skips that). The run stays open and `continue` goes on.
 
 **Time left.** `goalcup time-left` prints when the run stops, from the server's last word; the agent
 may run it too. After 11 minutes without word it says the time is unknown.
@@ -437,7 +439,7 @@ What this part recorded (on this computer):
   43 session files, 48 MB.
   Recording was off 2 times, 2 min 30 s in total.
   Not recorded, passed through unread: registry.npmjs.org (105 connections, 80 MB), ab.chatgpt.com (11 connections, 24 MB), and 2 more hosts.
-Upload: done. The server holds your whole record (95 MB). Removed here: 3 record files the server holds.
+Upload: done. The server holds this part's whole record (95 MB). Removed here: 3 record files the server holds.
 Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.log"
 ```
 
@@ -455,7 +457,7 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
   by size, five at most and the rest as "and N more hosts". A host on the model list that was passed
   through is always named on its own line with the reason in words
   ([Appendix B](#appendix-b-gap-reasons-in-plain-words)).
-- **Upload** is one line. "The server holds your whole record" is the end. Other lines: the server
+- **Upload** is one line. "The server holds this part's whole record" is the end. Other lines: the server
   holds everything up to a time; it is not reaching the server (nothing is lost, the rest goes up by
   itself); the server refuses the run or the copies differ (write to support).
 

@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 /// Each row of the table from a fixture, in its order: a dead recorder with a live watchdog, both
 /// dead with the harness alive (`recover`) or gone (`continue`), past the deadline (`seal`), null
 /// mode with no retry count, losing. `PROBLEM:` starts exactly the rows whose line names a command,
-/// that line names no other one, and only a part that records is called `recording` (point 6).
+/// that line names no other one, the two lines a full disk can show say to free space, and only a
+/// part that records is called `recording` (point 6).
 #[test]
 fn state_rows_in_table_order() {
     let (e, null) = (json!({}), json!({"off": {"since": "2026-11-07T09:50:00Z"}}));
@@ -41,7 +42,7 @@ fn state_rows_in_table_order() {
     ];
     for mode in [M::Recording, M::Losing, M::Null] {
         rows.push((mode, &e, "wh", 5, S::Restarting { since: T0 }, None));
-        rows.push((mode, &e, "wh", 31, S::OffRestarting { since: T0 }, None));
+        rows.push((mode, &e, "wh", 31, S::OffRestarting { since: T0 }, Some("")));
     }
     for (mode, p, alive, age, want, command) in rows {
         let has = |c: char| alive.contains(c);
@@ -50,6 +51,7 @@ fn state_rows_in_table_order() {
         assert_eq!(got, want, "{mode:?} {alive} {age}");
         let line = text::state_line(&got, RUN);
         assert_eq!(line.starts_with(text::PROBLEM), command.is_some(), "{line}");
+        assert_eq!(got.is_problem(), command.is_some(), "{got:?}");
         if let Some(command) = command.filter(|c| !c.is_empty()) {
             assert!(line.ends_with(command), "{line}");
             for other in ["goalcup recover", "goalcup continue", "goalcup seal"] {
@@ -58,6 +60,9 @@ fn state_rows_in_table_order() {
         }
         let records = matches!(want, S::Recording | S::Losing { .. } | S::WriterSlow { .. });
         assert_eq!(got.word() == S::Recording.word(), records, "{got:?}");
+        if matches!(got, S::OffRestarting { .. } | S::Null { .. }) {
+            assert!(line.to_lowercase().contains("free space"), "{line}");
+        }
         match got {
             S::Losing { bytes, .. } => assert!(line.contains(&text::size_words(bytes))),
             // Null mode names no retry count: the only number beside its time is the 5-minute cap.
@@ -69,6 +74,20 @@ fn state_rows_in_table_order() {
             _ => {}
         }
     }
+}
+
+/// R11-1: on a full disk nothing can write `status.json`, so it keeps the last good boot's dead pid
+/// while the watchdog lives. Status says recording is off and asks for free space (point 6).
+#[test]
+fn a_full_disk_is_a_problem_that_says_free_space() {
+    let st = status(Mode::Recording);
+    let cx = live(false, true, true, 600);
+    let state = decide(&st, &cx);
+    let shown = block(&st, &state, None, None, &cx, &[state.word()]);
+    assert!(shown.contains("Recording: off."), "{shown}");
+    assert_eq!(shown.matches(text::PROBLEM).count(), 1, "{shown}");
+    assert!(shown.to_lowercase().contains("free space"), "{shown}");
+    assert!(!shown.contains(&text::problems_head(0)), "{shown}");
 }
 
 /// One `PROBLEM:` per cause, in the lines and in the block: two notes given twice and a listed
