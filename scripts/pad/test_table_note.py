@@ -63,7 +63,6 @@ class ConnectorIds(unittest.TestCase):
             (c / "dir.toml").mkdir()
             self.assertEqual(table.connector_ids(Path(d)), ["a-cli"])
 
-
     def test_opencode_has_one_line(self):
         rows = [dict(ROWS[0], connector="opencode-cli")]
         with mock.patch.object(table, "harness_file", return_value={"gateway": {}}):
