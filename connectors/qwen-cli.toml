@@ -7,6 +7,9 @@ program = "qwen"
 checked = "0.26.4"
 resume = ["--continue"]
 home = { QWEN_HOME = "{home}", QWEN_RUNTIME_DIR = "{home}" }
+# The sandbox runs the whole CLI again in a container without the proxy. The variable beats --sandbox and
+# tools.sandbox (0.26.4 sandboxConfig.ts); tools.executionSandbox, which runs tools only, still works.
+env = { QWEN_SANDBOX = "false" }
 refuse_if_set = [
   { file = "{home}/settings.json", keys = ["proxy"] },
   { file = "{workspace}/.qwen/settings.json", keys = ["proxy"] },
@@ -26,6 +29,7 @@ native = [
 ]
 no_prompts = [{ file = "{home}/settings.json", key = "tools.approvalMode", value = "yolo" }]
 update_off = [{ file = "{home}/settings.json", key = "general.enableAutoUpdate", value = "false" }]
+first_screen = "Qwen Code's sandbox is off during the run: in it, model calls would skip the recorder. Only tools.executionSandbox, if you set it, still sandboxes tools."
 
 [usage]
 readers = [{ row = "chats", file = "*.jsonl", reader = "qwen-chat" }]

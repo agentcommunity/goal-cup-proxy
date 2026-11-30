@@ -55,12 +55,13 @@ The connector sets `GEMINI_CLI_HOME` to the isolated home, so every `~/.gemini` 
 - `gemini` relaunches itself as a child `node` process with the same environment, and forwards termination signals to it (package, release notes 0.66.0). Exit codes: unknown.
 - Local subagents run in the main process, each in its own context loop ([docs](https://geminicli.com/docs/core/subagents/)): `codebase_investigator`, `cli_help` and `generalist` are on by default, `browser_agent` is off. Each writes its own session file (section 4).
 - Remote subagents use the Agent2Agent protocol (docs).
+- The sandbox (`--sandbox`, `tools.sandbox`, `GEMINI_SANDBOX`) runs the whole CLI again, in Docker or Podman on Linux and `sandbox-exec` on macOS. A container gets the proxy variables only with `GEMINI_SANDBOX_PROXY_COMMAND`, and neither the CA nor `GEMINI_CLI_HOME`, so nothing in it would be recorded (source, `sandbox.ts`). `GEMINI_SANDBOX` beats the flag and the settings, and a `.env` never overwrites a variable already set (source, `sandboxConfig.ts`, `settings.ts`). The connector sets `GEMINI_SANDBOX=false`, so the sandbox is off for the run, on macOS too, and the `first_screen` line says so.
 
 ## 8. Things Goal Cup cannot isolate
 
 - Remote A2A subagents: the model work happens on the server the participant names, so the wire shows only the request Gemini sends there.
 - `cloudcode-pa.googleapis.com` mixes model calls with sign-in calls (section 6).
-- `--sandbox` runs tools in a container with its own proxy setting (default `http://localhost:8877`) (package), and the browser agent starts Chrome with a profile under `~/.gemini/cli-browser-profile/` (docs).
+- The browser agent starts Chrome with a profile under `~/.gemini/cli-browser-profile/` (docs).
 - The system keyring, if sign-in is kept there.
 - An editor connection. In a VS Code terminal Gemini CLI offers its IDE companion at first start; once it is on, it adds open files, the cursor and up to 16 KB of selection to turns as user-role parts (upstream `client.ts`, `AppContainer.tsx`). The connector's `update_off` rows write `ide.enabled = false` and `ide.hasSeenNudge = true` at every start, so the offer never shows and a yes to it is undone.
 
