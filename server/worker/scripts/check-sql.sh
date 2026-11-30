@@ -14,7 +14,9 @@
 #   5. applies each pending file with the production command (psql -X -1 -v ON_ERROR_STOP=1 -f);
 #   6. smoke-calls the new and the old-signature functions;
 #   7. runs the Worker's scenarios (scripts/sql-scenarios.sql), then 8 sessions at once on one chunk
-#      and on one device pickup; then stops and deletes everything.
+#      and on one device pickup;
+#   8. checks that the organizer fetch (scripts/fetch-run.sh) reads heartbeats through their index;
+#      then stops and deletes everything.
 #
 #   sh server/worker/scripts/check-sql.sh
 #   sh server/worker/scripts/check-sql.sh --find    prints the Postgres folder it would use (gate.sh asks)
@@ -342,3 +344,11 @@ want poll expired 7
 [ "$(pg -tA -c "SELECT count(*) FROM goal_cup_tracer.run_credentials WHERE member_id = '77777777-7777-7777-7777-777777777777'")" = 1 ] ||
   { echo "check-sql: parallel poll: not one credential row" >&2; exit 1; }
 echo "check-sql: scenarios passed"
+# The organizer fetch (scripts/fetch-run.sh) reads each entry's heartbeats through their (run_id,
+# received_at) index: at the event the table holds about 4M rows, and a scan reads all of them per entry.
+fetch=$(sed -n '/^BEGIN READ ONLY;$/,/^ROLLBACK;$/p' "$here/../../scripts/fetch-run.sh" | sed '1d;$d')
+plan=$(printf 'SET enable_seqscan = off;\nEXPLAIN %s\n' "$fetch" | pg -tA -v id=r0000000000000051 -v staging=false)
+case $plan in
+  *"Seq Scan on heartbeats"*) echo "check-sql: scripts/fetch-run.sh reads the whole heartbeats table for each entry" >&2; exit 1 ;;
+esac
+echo "check-sql: the fetch query reads heartbeats by run"
