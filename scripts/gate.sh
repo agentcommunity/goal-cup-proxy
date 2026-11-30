@@ -142,6 +142,13 @@ py311=${py311:-python3.11} # --list on a box without it still names the command
 if want lint; then
     step cargo fmt --all --check
     step cargo clippy --locked --workspace --all-targets -- -D warnings
+    # Intra-doc links resolve. The links below are broken in GUARDED src: fix one there and delete
+    # its line here; a line that no longer matches fails as stale.
+    doc_links_allowed='crates/goalcup-verify/src/history.rs: unresolved link to `A1`: no item named `A1` in scope
+crates/goalcup/src/cli/log.rs: `line` is both a function and a macro: ambiguous link
+crates/goalcup/src/upload/state.rs: `write` is both a function and a macro: ambiguous link
+crates/goalcup/src/watchdog/mod.rs: `recover` is both a function and a module: ambiguous link'
+    step sh -c 'found=$(RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --locked --workspace --lib --no-deps --document-private-items --keep-going --message-format short 2>&1 | sed -n "s/^\(crates\/[^:]*\):[0-9]*:[0-9]*: error: /\1: /p" | LC_ALL=C sort -u); [ "$found" = "$1" ] || { printf "broken intra-doc links:\n%s\nallowed:\n%s\n" "$found" "$1"; exit 1; }' doc-links "$doc_links_allowed"
 fi
 if want rust; then
     if [ -n "$partition" ]; then
