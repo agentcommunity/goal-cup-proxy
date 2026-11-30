@@ -224,6 +224,7 @@ Some `note` kinds (`what`):
   the harness program on disk changed, looked at every 300 s, links followed; nothing else is done.
 - `native_missing`: `row`, `redirect`: a session-file row found nothing; `redirect` is the `home`
   variable its root sits under, or null.
+- `native_found`: `row`: a row named by `native_missing` took its first file after all.
 
 ## Compression, chunks and crash recovery
 

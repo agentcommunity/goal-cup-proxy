@@ -178,6 +178,7 @@ pub const NOTES: &[&str] = &[
     "native_unreadable",
     "native_symlink",
     "native_missing",
+    "native_found",
     "native_other_device",
     "snapshot_unstable",
     "final_snapshot_live",
