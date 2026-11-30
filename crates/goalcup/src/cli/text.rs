@@ -758,9 +758,14 @@ fn note_str<'a>(n: &'a Value, key: &str) -> Option<&'a str> {
 const NOT_END_LOSSES: &[&str] = &["fd_limit", "harness_changed", "version_note", "ca_refused"];
 
 /// The line of each note (section 4), each once: what `goalcup status` lists. With `ended` (the
-/// end screen), only the losses, worded for a part that has ended. A missing session row is no
-/// loss once the part wrote any session file.
-pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -> Vec<String> {
+/// end screen, and `goalcup status` of a sealed part), only the losses, worded for a part that
+/// has ended. A missing session row is no loss once a `native_found` note names that row.
+pub fn note_lines(notes: &[Value], name: &str, ended: bool) -> Vec<String> {
+    let found = |row: Option<&str>| {
+        notes
+            .iter()
+            .any(|n| note_str(n, "what") == Some("native_found") && note_str(n, "row") == row)
+    };
     let mut out: Vec<String> = Vec::new();
     for n in notes {
         let host = note_str(n, "host");
@@ -769,7 +774,7 @@ pub fn note_lines(notes: &[Value], name: &str, native_files: u64, ended: bool) -
             continue;
         }
         let line = match what {
-            Some("native_missing") if native_files > 0 => continue,
+            Some("native_missing") if found(note_str(n, "row")) => continue,
             Some("native_missing") => {
                 let row = note_str(n, "row").unwrap_or("session");
                 match note_str(n, "redirect") {

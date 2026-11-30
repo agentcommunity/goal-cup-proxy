@@ -168,6 +168,47 @@ fn every_note_gives_its_line() {
     assert!(at("goalcup seal") < at("goalcup continue"), "{tunnel}");
 }
 
+/// A session row named missing stays named, whatever other rows wrote, until a `native_found`
+/// note names that row.
+#[test]
+fn a_missing_row_is_no_loss_once_that_row_takes_a_file() {
+    let line = text::native_missing("wire", "Agent");
+    let missing = json!({"what": "native_missing", "row": "wire"});
+    let found = |row: &str| json!({"what": "native_found", "row": row});
+    for (notes, shown) in [
+        (json!([missing]), true),
+        (json!([missing, found("index")]), true),
+        (json!([missing, found("wire")]), false),
+    ] {
+        let st = with(
+            Mode::Recording,
+            json!({"notes": notes.clone(), "written": {"native_files": 1}}),
+        );
+        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
+        assert_eq!(lines.contains(&line), shown, "{notes}: {lines:#?}");
+    }
+}
+
+/// A sealed part is never told to seal: a long tunnel's line is worded for a part that has ended,
+/// as on the end screen.
+#[test]
+fn a_sealed_part_is_never_told_to_seal() {
+    let note = json!({"what": "long_tunnel", "host": "t.example.org", "why": "stream",
+        "secs": 600});
+    let st = with(Mode::Sealed, json!({"notes": [note]}));
+    let lines = problems(
+        &st,
+        &State::Sealed { at: T0 },
+        &live(false, false, false, 0),
+    );
+    let ended = text::long_tunnel("t.example.org", Some(10), 0, true);
+    assert!(lines.contains(&ended), "{lines:#?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("goalcup seal")),
+        "{lines:#?}"
+    );
+}
+
 /// The two silence lines, each only while the harness runs: no request yet past 5 minutes, and
 /// the quiet line only when the session files grew 10 minutes or more after the last request, so
 /// an agent waiting at its prompt gets none.
@@ -443,20 +484,4 @@ fn a_missing_row_with_a_redirect_names_the_variable() {
          no longer reads CLAUDE_CONFIG_DIR, its sessions go to your usual folder and are not \
          recorded; model requests still are."
     );
-}
-
-/// A session row with no file yet is named only while the part has written no session file at
-/// all: once one is written, the line goes.
-#[test]
-fn a_missing_row_is_no_loss_once_a_session_file_is_written() {
-    let line = text::native_missing("transcript", "Agent");
-    for (files, shown) in [(0, true), (1, false)] {
-        let st = with(
-            Mode::Recording,
-            json!({"notes": [{"what": "native_missing", "row": "transcript"}],
-                "written": {"native_files": files}}),
-        );
-        let lines = problems(&st, &State::Recording, &live(true, true, true, 0));
-        assert_eq!(lines.contains(&line), shown, "{files} files: {lines:#?}");
-    }
 }
