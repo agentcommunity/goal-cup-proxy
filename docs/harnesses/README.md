@@ -2,17 +2,14 @@
 
 One public page per harness, `docs/harnesses/<connector-id>.md`. It says where that harness keeps
 its sessions, config and logins on each OS, how it authenticates, and which hosts it calls.
-Hosts that a harness or the agent's own tools open on purpose but that carry no model calls (Codex's `ab.chatgpt.com`, Claude Code's Datadog intake, GitHub and the package registries) are listed as expected tunnels in the `expected` array of `connectors/model-hosts.toml`.
+Non-model hosts a harness opens are the `expected` array of `connectors/model-hosts.toml`.
 
-A connector describes only what Goal Cup Proxy does today. The sheet records the rest: what to
-check when Goal Cup Proxy gains a platform or a new way to capture, without asking each team again.
-A sheet is also a complete contribution on its own. A harness that does not fit Goal Cup Proxy yet
-sends its sheet with status `facts only`, and the sheet shows what to build.
+A sheet alone is a complete contribution: status `facts only` says what to build.
 
 ## The harnesses
 
 This is the one harness table; other pages link here and never copy it. Each Connector links to its
-sheet. Each harness has one connector file, `connectors/<id>.toml` (OpenCode 1 and 2 share `opencode-cli`, which has a `1.x` version row; runs started as `opencode2-cli` continue under it).
+sheet. Each harness has one connector file, `connectors/<id>.toml`.
 "Wire only" means the model calls are recorded through the proxy, but the session files are not.
 Rows are in connector-id order: a new one goes in its place, not at the end.
 
@@ -46,13 +43,13 @@ The full list of limits is in section 8 of each product sheet.
   `PATH` as `homemade-agent` and use `--harness homemade`: [what it must do](homemade-cli.md).
 - **A product not in the table** (for example Cursor CLI or Aider) is not in this build, and a run
   with it does not count. It joins with its own connector
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md)), or ask for it with a
+  ([the skill](../../skills/adding-a-capture-harness/SKILL.md)), or ask for it with a
   [harness request](https://github.com/agentcommunity/goal-cup-proxy/issues/new?template=harness_request.yml).
   A connector reaches participants only in a release, and counts for Edition 01 only if it is
   merged before the cup release tag (see [RULES](../RULES.md#timeline)). A `facts only` sheet is
   linked from this line, not added to the table.
-- **Desktop and IDE agents** (Cursor, Windsurf, Zed, VS Code agent mode) are not supported: use a
-  CLI. Cloud agents are not eligible ([RULES](../RULES.md#harness-support)).
+- **Desktop and IDE agents** (Cursor, Windsurf, Zed, VS Code agent mode) are not supported; a
+  vendor's terminal CLI is a CLI harness. Cloud agents are not eligible ([RULES](../RULES.md#harness-support)).
 
 ## What is public
 
@@ -71,11 +68,9 @@ on version X", or "unknown". Write "unknown" rather than guess. "Same as macOS" 
 
 The `Status:` line takes one of three values:
 
-- **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it. This is source
-  inclusion, not a claim that participant binaries are published or event practice is complete.
-- **core ready, connector pending**: no closed rule
-  ([HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md#do-i-need-a-core-change)) needs a core change, but no
-  connector exists yet.
+- **shipped connector**: `connectors/<id>.toml` is on main, or the same PR adds it.
+- **core ready, connector pending**: no loader rule
+  ([load checks](../CONNECTOR-SCHEMA.md#load-checks)) needs a core change, but no connector exists yet.
 - **facts only**: Goal Cup Proxy needs a core change first, a key fact is unknown, or the harness
   with its prompts off still blocks something a run needs (shell commands, `git push`; section 8
   says what; for that last one a maintainer decides in the PR whether it can take part).
@@ -87,7 +82,7 @@ sheet in its description and does not repeat it.
 
 When a release changes something a sheet says (a path, a variable, the session format, an auth
 flow, a host), open a PR that edits the sheet and updates "Facts for version" and "Last checked".
-If the harness has a connector, change the connector in the same PR and follow
-[HARNESS-ONBOARDING](../HARNESS-ONBOARDING.md) again. A new build of a known harness needs no
+If the harness has a connector, change it in the same PR:
+[the skill](../../skills/adding-a-capture-harness/SKILL.md#which-case-is-yours), case "New build, facts changed". A new build of a known harness needs no
 connector change when the sheet's facts still hold: builds are recorded, never refused
 ([Harness versions](../CONNECTOR-SCHEMA.md#harness-versions)).

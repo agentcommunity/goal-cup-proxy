@@ -44,7 +44,7 @@ The build uses each default below until the owner answers.
 - H-29: a key the model echoes split across stream pieces is written unmasked
   ([PRD-05](https://github.com/agentcommunity/goal-cup-proxy/blob/archive/docs/plans/2026-10-30-v1.0/PRD-05-masking.md#risks-and-blind-spots)).
 - F-07: a guarded key prefix right after a `-` inside a base64url run masks the rest of the run,
-  failing closed past 16 KiB, until the first byte no live candidate reaches
+  failing closed past 16 KiB, until the first unit no live candidate reaches
   ([PRD-05](https://github.com/agentcommunity/goal-cup-proxy/blob/archive/docs/plans/2026-10-30-v1.0/PRD-05-masking.md#risks-and-blind-spots), question 10).
 
 ## Owner, before 23 Jan
@@ -75,10 +75,6 @@ The build uses each default below until the owner answers.
 - Copilot and Droid subagent readers; Cline and Factory Droid rows.
 
 ## Left from the 1.0 plans
-
-- Repoint the harness sheets in `docs/harnesses/` from [HARNESS-SETUP](docs/HARNESS-SETUP.md) to
-  the [participant's guide](docs/PARTICIPANT-GUIDE.md), then delete HARNESS-SETUP (PRD-11).
-  Until then the two duplicate each other: change both.
 
 - The DECISIONS rewrite to 24 entries with a retired-numbers table (PRD-15). Each "This supersedes"
   line names every old entry its status rows point to (D3, D9, D37, D40, D43, D45, D46, D52, D53

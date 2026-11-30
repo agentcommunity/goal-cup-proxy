@@ -162,11 +162,8 @@ the run.
 
 ## Add a harness
 
-A harness is data, not code. The test pad is the one way a harness gets a tier; a facts sheet
-alone is also a complete contribution. Follow the
-[adding-a-capture-harness skill](skills/adding-a-capture-harness/SKILL.md) or
-[CONTRIBUTING](CONTRIBUTING.md#adding-a-harness). The harnesses that exist are in
-[docs/harnesses/README.md](docs/harnesses/README.md).
+Follow the [adding-a-capture-harness skill](skills/adding-a-capture-harness/SKILL.md). The harnesses
+that exist are in [docs/harnesses/README.md](docs/harnesses/README.md).
 
 ## For developers
 
@@ -227,8 +224,8 @@ the same points on real harnesses.
 pieces. When every hit is in such a joined streamed reply, the pad records it as a stated loss, and
 C3 still passes with a note. A harness that masks secrets itself before they reach the wire passes
 C3 as "masked upstream", for the kinds its harness file names: Hermes does this for OpenAI and
-GitHub keys. The release table still lists such a row as not confirmed by the owner. On 29 Nov 2026
-the owner ruled that the check stays as it is: it will never be perfect. A local tool that removes
+GitHub keys. The release table still lists such a row as not confirmed by the owner. The check
+stays as it is: it will never be perfect. A local tool that removes
 secrets from the machine before the start is an open contribution.
 
 ### Releasing

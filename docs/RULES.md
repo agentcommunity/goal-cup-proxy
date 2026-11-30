@@ -409,7 +409,7 @@ loop may be built on any SDK, including ones that run Claude Code or Codex under
 Agent SDK, the Codex SDK): it is still your loop and one harness. A wrapper that only starts a
 product is that product. One harness per run holds otherwise: your loop starts no second harness.
 
-Other harnesses can join through the [connector process](HARNESS-ONBOARDING.md).
+Other harnesses can join through the [connector process](../skills/adding-a-capture-harness/SKILL.md).
 A merged connector ships in the next release; for Edition 01 it counts only if merged before the cup
 release tag ([Timeline](#timeline)). A harness without a shipped connector has no
 supported recording path and its runs do not count.

@@ -144,7 +144,7 @@ staging approval and fetch credentials) with `PAD_STAGING_URL` set, staging's te
 `GOALCUP_SIGNIN_HOME` (default `~/gc-signin/home`), Claude Code and Codex at their harness files' `release_versions` first on `PATH`, and Hermes at its `release_versions` under `HARNESS_INSTALLS`
 (default `~/dev/harness-installs/hermes-cli-<version>/bin`).
 The sign-in chain's `claude-signin-direct` row starts with `--repo`, as a competition run does. Before each run of the
-chain, make an empty public GitHub repository (`gh repo create <owner>/gc-pad-<yyyymmdd> --public`) and name it in
+chain, make an empty public GitHub repository (`gh repo create <owner>/gc-pad-<yyyymmdd-hhmm> --public`) and name it in
 `PAD_PUSH_REPO` (`<owner>/<name>`). Put a fine-grained token that may push to it (Contents read and write) in
 `~/.pad-keys/push`, one line, mode 0600; pad refuses a `gho_` or `ghp_` token. The model can see this token, so give it
 only the pad's repositories. After the round, check that `main` there holds the run's commits, then delete the repository.

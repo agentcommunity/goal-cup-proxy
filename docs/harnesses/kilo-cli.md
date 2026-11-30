@@ -64,7 +64,7 @@ The connector sets the four XDG variables under the isolated home and leaves `HO
 
 ## Run without permission prompts
 
-`permission` takes one action for every tool, `"allow"`, `"ask"` or `"deny"`, and a global `"*"` rule sets the default (docs). The connector's `no_prompts` row writes `permission = "allow"` into `opencode.json` in the global config folder. That file is merged after `kilo.json` and `kilo.jsonc`, so a `kilo.jsonc` Kilo writes on its first run does not undo it; if `opencode.json` exists first, Kilo writes into it and keeps the key. Only `opencode.jsonc` or a project file can override it, and those are the participant's own choice. See [HARNESS-SETUP](../HARNESS-SETUP.md).
+`permission` takes one action for every tool, `"allow"`, `"ask"` or `"deny"`, and a global `"*"` rule sets the default (docs). The connector's `no_prompts` row writes `permission = "allow"` into `opencode.json` in the global config folder. That file is merged after `kilo.json` and `kilo.jsonc`, so a `kilo.jsonc` Kilo writes on its first run does not undo it; if `opencode.json` exists first, Kilo writes into it and keeps the key. Only `opencode.jsonc` or a project file can override it, and those are the participant's own choice. The rows are in [the connector](../../connectors/kilo-cli.toml).
 
 ## Pad result
 
