@@ -1,4 +1,4 @@
-# Pad data for OpenClaw (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Pad data for OpenClaw: test data, never connector data; goalcup never reads it.
 # Vendor pages read 31 Oct 2026: https://docs.openclaw.ai/install/installer (install-cli.sh: user prefix, pinned Node 24.22.1,
 # --version), https://docs.openclaw.ai/install (openclaw --version), https://docs.openclaw.ai/providers/deepseek (plugin
 # @openclaw/deepseek-provider, DEEPSEEK_API_KEY, the model ref), https://docs.openclaw.ai/cli/tui
@@ -10,12 +10,11 @@ version = "2026.10.9"
 version_cmd = "openclaw --version"
 # install-cli.sh brings its own Node 24 under the prefix (the image has Node 22); the symlink puts the wrapper on the image PATH.
 install = 'curl -fsSL https://openclaw.ai/install-cli.sh | bash -s -- --prefix "$HOME/.local/openclaw" --version 2026.10.9 --no-onboard && mkdir -p "$HOME/.local/bin" && ln -sfn "$HOME/.local/openclaw/bin/openclaw" "$HOME/.local/bin/openclaw"'
-key_kind = "deepseek"
 # The DeepSeek provider is a plugin that lives under OPENCLAW_HOME, so it is installed in the run's isolated home. The
 # key arrives on stdin and goes to .openclaw/.env (0600), as the docs allow; never an argument.
 key_route = "login"
 login = "bash -lc 'openclaw plugins install @openclaw/deepseek-provider && umask 077 && mkdir -p \"$OPENCLAW_HOME/.openclaw\" && { printf DEEPSEEK_API_KEY=; cat; } > \"$OPENCLAW_HOME/.openclaw/.env\"'"
-# Pad data for the dodger copy only (section 2): provider deepseek calls https://api.deepseek.com.
+# Pad data for the dodger copy only: provider deepseek calls https://api.deepseek.com.
 model_host = "api.deepseek.com"
 # OpenClaw redacts some of its own tool output (masked_key 212 times on row pad-1f8274), but no per-kind evidence exists, so
 # no redacts_kinds is claimed: C3 stays INCONCLUSIVE on kinds the model did not print, rather than passing on an inference.
@@ -24,7 +23,7 @@ exit_keys = '/exit\r'
 # docs.openclaw.ai/web/tui (read 2 Nov 2026): "Enter: send message"; the page says nothing of collapsed pastes, so the pad sends Enter again after a pause.
 resubmit_delay = 3
 keep_going = true
-# No daemon: PRD-11 names none for OpenClaw. Its subagents need a Gateway that 1.0 does not start (PRD-11 ledger OW-10).
+# No daemon: OpenClaw needs none. Its subagents need a Gateway that 1.0 does not start.
 
 [direct]
 model = "deepseek-flash"

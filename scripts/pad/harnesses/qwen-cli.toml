@@ -1,4 +1,4 @@
-# Pad data for Qwen Code (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Pad data for Qwen Code: test data, never connector data; goalcup never reads it.
 # Vendor pages read 31 Oct 2026: https://github.com/QwenLM/qwen-code/blob/v0.26.4/docs/users/configuration/auth.md
 # (modelProviders.openai entry, security.auth.selectedType, key from ~/.qwen/.env),
 # https://github.com/QwenLM/qwen-code/blob/v0.26.4/docs/users/configuration/model-providers.md (DeepSeek entry: baseUrl
@@ -10,12 +10,11 @@
 version = "0.26.4"
 version_cmd = "qwen --version"
 install = "npm i -g @qwen-code/qwen-code@0.26.4"
-key_kind = "deepseek"
 # QWEN_HOME is the .qwen folder itself, so {home}/.env is ~/.qwen/.env, which Qwen loads when no other .env is found.
 key_route = "file"
 key_file = "{home}/.env"
 key_line = "DEEPSEEK_API_KEY={key}"
-# Pad data for the dodger copy only (section 2): the DeepSeek entry calls https://api.deepseek.com.
+# Pad data for the dodger copy only: the DeepSeek entry calls https://api.deepseek.com.
 model_host = "api.deepseek.com"
 exit_keys = '/quit\r'
 keep_going = true
