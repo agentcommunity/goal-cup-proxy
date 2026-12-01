@@ -1,6 +1,6 @@
 # Qwen Code harness facts
 
-Connector id: `qwen-cli` · Facts for version: `0.26.4` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `qwen-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Qwen Code's public docs and the public source at `v0.26.4`. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/qwen-cli.toml`](../../connectors/qwen-cli.toml))
 

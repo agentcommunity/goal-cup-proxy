@@ -106,7 +106,7 @@ excuses nothing fails as stale.
 1. `sh scripts/gate.sh fast` passes. `full` too before a release.
 2. One reviewer reads each PR once.
 3. `README.md` or the participant guide is updated if behaviour changed (a maintainer updates `TODO.md`). A connector PR
-   adds its row to [the harness table](docs/harnesses/README.md#the-harnesses).
+   adds its row (Harness, Connector, Status) to [the harness table](docs/harnesses/README.md#the-harnesses); versions live only in `connectors/tiers.toml`.
 
 ## Writing docs
 

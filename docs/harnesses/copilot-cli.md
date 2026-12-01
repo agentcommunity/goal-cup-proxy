@@ -1,6 +1,6 @@
 # GitHub Copilot CLI harness facts
 
-Connector id: `copilot-cli` · Facts for version: `1.0.105` · Written by: Goal Cup team · Last checked: 2026-11-01
+Connector id: `copilot-cli` · Written by: Goal Cup team · Last checked: 2026-11-01
 Public disclosure: yes. Facts come from GitHub's public Copilot CLI docs, its public changelog and strings in the shipped package. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/copilot-cli.toml`](../../connectors/copilot-cli.toml))
 

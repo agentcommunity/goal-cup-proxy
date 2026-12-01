@@ -1,6 +1,6 @@
 # Crush harness facts
 
-Connector id: `crush-cli` · Facts for version: `0.99.0` · Written by: Goal Cup team · Last checked: 2026-11-01
+Connector id: `crush-cli` · Written by: Goal Cup team · Last checked: 2026-11-01
 Public disclosure: yes. Facts come from Crush's public README and source at `v0.99.0`. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/crush-cli.toml`](../../connectors/crush-cli.toml))
 

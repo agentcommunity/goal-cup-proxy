@@ -1,6 +1,6 @@
 # Cline CLI harness facts
 
-Connector id: `cline-cli` · Facts for version: `3.0.74` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `cline-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Cline's public docs, the `3.0.74` npm package and one build-box test of the hub command. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/cline-cli.toml`](../../connectors/cline-cli.toml))
 

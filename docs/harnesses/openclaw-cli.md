@@ -1,6 +1,6 @@
 # OpenClaw harness facts
 
-Connector id: `openclaw-cli` · Facts for version: `2026.10.9` · Written by: Goal Cup team · Last checked: 2026-11-01
+Connector id: `openclaw-cli` · Written by: Goal Cup team · Last checked: 2026-11-01
 Public disclosure: yes. Facts come from OpenClaw's public docs and source and a run on 2026.10.8 in a Linux container on 28 Oct 2026. No keys, tokens or personal paths are included.
 Status: shipped connector ([`connectors/openclaw-cli.toml`](../../connectors/openclaw-cli.toml))
 

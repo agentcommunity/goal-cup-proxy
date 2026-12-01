@@ -18,6 +18,7 @@ Agents working in this repository: read [AGENTS.md](AGENTS.md) first.
 The full walk-through, with every message you will see, is the
 [participant's guide](docs/PARTICIPANT-GUIDE.md). The contract is [RULES](docs/RULES.md).
 The harnesses goalcup records are listed in [docs/harnesses/README.md](docs/harnesses/README.md).
+Only the core three (`claude-code-cli`, `codex-cli`, `hermes-cli`) are verified by pad rows; the others are recorded on the same path but unproven.
 
 1. **Install** the latest release (macOS or Linux; on Windows, inside WSL2):
 

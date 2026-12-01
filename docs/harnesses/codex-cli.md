@@ -1,10 +1,10 @@
 # Codex harness facts
 
-Connector id: `codex-cli` · Facts for version: `0.165.0` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `codex-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from OpenAI's public Codex docs and source at tag `rust-v0.165.0`, the npm registry, and Goal Cup runs on macOS and Linux in September and October 2026. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/codex-cli.toml`](../../connectors/codex-cli.toml))
 
-Source words: "docs" is [learn.chatgpt.com/docs/config-file/config-advanced](https://learn.chatgpt.com/docs/config-file/config-advanced) as read on 2026-10-31; "source" is the public repository at `rust-v0.165.0` (`codex-rs/`); "measured" is a Goal Cup run, on 0.153.0 to 0.156.1, older than the version above; "unknown" is not measured or read. Nothing was run on 0.165.0. Releases come about once a week.
+Source words: "docs" is [learn.chatgpt.com/docs/config-file/config-advanced](https://learn.chatgpt.com/docs/config-file/config-advanced) as read on 2026-10-31; "source" is the public repository at `rust-v0.165.0` (`codex-rs/`); "measured" is a Goal Cup run, on 0.153.0 to 0.156.1, older than the newest build the sheet describes; "unknown" is not measured or read. Nothing was run on 0.165.0. Releases come about once a week.
 
 ## 1. Run one prompt, in chat mode first
 
