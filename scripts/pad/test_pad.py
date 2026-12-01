@@ -181,7 +181,7 @@ class RowOverrides(unittest.TestCase):
 
 
 class NotVerified(unittest.TestCase):
-    """PRD-12 section 9: a stated reason means nothing runs, exit 3, and the table shows that reason."""
+    """A stated reason means nothing runs, exit 3, and the table shows that reason."""
 
     def test_stated_reason_exits_3_before_any_box(self):
         d = self.enterContext(tempfile.TemporaryDirectory())
@@ -1543,6 +1543,28 @@ class MiniFixRound(unittest.TestCase):
         other = self.usage_row(False, "gemini-cli")  # the rule stays for every other harness
         self.assertEqual(other["checks"]["C2"], "FAIL")
         self.assertEqual(other["checks"]["C5"], "FAIL")
+
+    def child_row(self, child, calls):
+        """A task-log harness row: one parent thread, one child thread with this window, these call rows."""
+        use = {"tokens": {"merged": {"input": 9, "output": 9}}, "coverage": {"unattributed": 0},
+               "threads": [{"parent": None, "models": {"m": 3}, "wire_calls": 3}, dict({"parent": "t0", "models": {}, "wire_calls": 0}, **child)]}
+        meta = {"connector": "hermes-cli", "case": "direct", "known_box": True, "entry": "e1", "commits_since_start": 1,
+                "subagents_by_task_log": True}
+        files = {"meta.json": meta, "verify/usage/e1.json": use,
+                 "verify/check-local.json": {"exit": 1, "entries": [{"entry": "e1", "counts": {"model_requests": 5}, "checks": []}]}}
+        if calls is not None:
+            files["verify/usage/e1.calls.jsonl"] = [{"k": "call", "leg": "wire", "t0": t} for t in calls]
+        return evaluate(files)
+
+    def test_task_log_child_needs_a_wire_call_in_its_window(self):  # Task 44
+        window = {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}
+        proven = self.child_row(window, ["2026-11-01T10:02:00Z"])
+        self.assertNotIn("INCONCLUSIVE", " ".join(w for w in proven["why"] if w.startswith("C2")), proven["why"])
+        for calls in (["2026-11-01T11:00:00Z"], [], None):  # none inside the window, no wire calls, no call rows
+            row = self.child_row(window, calls)
+            self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", (calls, row["why"]))
+        row = self.child_row({}, ["2026-11-01T10:02:00Z"])  # a child the report gives no window
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
     def test_pad_copies_the_task_log_flag_and_openclaw_claims_no_redaction(self):  # T4, T1
         import tomllib

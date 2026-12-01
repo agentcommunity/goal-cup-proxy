@@ -29,7 +29,7 @@ SEAM = {k: tuple(v.split(".")) for k, v in {
     "s6_hosts": "counts.hosts", "s6_tunnel_hosts": "counts.tunnel_hosts", "s_wall": "wall", "s_reason": "reason",
     "s_start": "start",
     "s9_beat_ok": "beat.last_ok", "s9_class": "last_error.class", "s9_pruned": "pruned.parts", "c_row": "k", "c_host": "host",
-    "c_kind": "host_kind", "c_thread": "thread"}.items()}  # c_: one S7 calls.jsonl line
+    "c_kind": "host_kind", "c_thread": "thread", "t_first": "first", "t_last": "last", "c_leg": "leg", "c_t0": "t0"}.items()}  # c_: one S7 calls.jsonl line
 S7_TOKENS = ("input", "cached", "cache_write", "output", "reasoning")  # S7 models[].tokens keys
 # PRD-08's `secrets` JSON (S12). A key below makes the scan fail by itself: a known value, an unglued shape, or a
 # non-fail_closed MASK span over 16 KiB (`hits` is the pad's own conductor scan). Else hits fall back to
@@ -475,6 +475,12 @@ def usage_checks(r, few):
     bound = [t for t in threads if not (logs and dig(t, "t_parent"))]
     if logs and len(bound) < len(threads):
         r.why.append("subagents shown by their task logs, not tied to calls")
+        # Not tied to calls is not "never recorded": each child's window must hold a wire call, else its calls are unproven.
+        wire = [when(dig(c, "c_t0")) for c in r.calls or [] if dig(c, "c_leg") == "wire"]
+        spans = [(when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if dig(t, "t_parent")]
+        r.flag(any(not (a and b) for a, b in spans), "C2", "INCONCLUSIVE", "a subagent has no time window in the report, so its calls are not shown")
+        r.flag(any(a and b and not any(x and a <= x <= b for x in wire) for a, b in spans), "C2", "INCONCLUSIVE",
+               "no wire call inside a subagent's time window")
     r.flag(any(not (dig(t, "t_wire") or dig(t, "t_native")) for t in bound), "C2", "FAIL",
            "a thread with no wire calls and no native stream")
     sub = r.check("subagents_present")

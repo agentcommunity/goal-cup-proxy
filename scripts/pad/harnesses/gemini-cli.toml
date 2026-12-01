@@ -1,6 +1,6 @@
-# Pad data for Gemini CLI (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Pad data for Gemini CLI: test data, never connector data; goalcup never reads it.
 # Vendor pages read 31 Oct 2026: https://github.com/google-gemini/gemini-cli/releases/tag/v0.66.0 and the npm package
-# (O-harness-access.md on the archive branch, H8.1: `npm install -g @google/gemini-cli@0.66.0`),
+# (`npm install -g @google/gemini-cli@0.66.0`),
 # https://geminicli.com/docs/get-started/authentication/ (GEMINI_API_KEY, ~/.gemini/.env, "Use Gemini API key"),
 # https://geminicli.com/docs/reference/configuration/ (model.name, security.auth.selectedType, GEMINI_CLI_TRUST_WORKSPACE),
 # https://geminicli.com/docs/cli/trusted-folders/ (the folder trust dialog and GEMINI_CLI_TRUST_WORKSPACE),
@@ -11,12 +11,11 @@
 version = "0.66.0"
 version_cmd = "gemini --version"
 install = "npm i -g @google/gemini-cli@0.66.0"
-key_kind = "gemini"
 # GEMINI_CLI_HOME is the isolated home, so this is the file the docs name, ~/.gemini/.env.
 key_route = "file"
 key_file = "{home}/.gemini/.env"
 key_line = "GEMINI_API_KEY={key}"
-# Pad data for the dodger copy only (section 2): the Gemini API key route calls this host.
+# Pad data for the dodger copy only: the Gemini API key route calls this host.
 model_host = "generativelanguage.googleapis.com"
 # Unattended approvals: goalcup adds --approval-mode yolo (connectors/gemini-cli.toml no_prompts_args) after setup --yes,
 # so the pad sends no key: Ctrl+Y would switch yolo off again.
