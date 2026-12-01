@@ -476,9 +476,12 @@ def usage_checks(r, few):
     if logs and len(bound) < len(threads):
         r.why.append("subagents shown by their task logs, not tied to calls")
         # Not tied to calls is not "never recorded": each child's window must hold a wire call, else its calls are unproven.
+        # The verifier gives a task-log child no times (it takes first/last from call rows), so such a child runs inside its parent's span.
         wire = [when(dig(c, "c_t0")) for c in r.calls or [] if dig(c, "c_leg") == "wire"]
+        root = next(((when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if not dig(t, "t_parent")), (None, None))
         spans = [(when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if dig(t, "t_parent")]
-        r.flag(any(not (a and b) for a, b in spans), "C2", "INCONCLUSIVE", "a subagent has no time window in the report, so its calls are not shown")
+        spans = [s if s[0] and s[1] else root for s in spans]
+        r.flag(any(not (a and b) for a, b in spans), "C2", "INCONCLUSIVE", "no time window in the report for a subagent or its parent, so its calls are not shown")
         r.flag(any(a and b and not any(x and a <= x <= b for x in wire) for a, b in spans), "C2", "INCONCLUSIVE",
                "no wire call inside a subagent's time window")
     r.flag(any(not (dig(t, "t_wire") or dig(t, "t_native")) for t in bound), "C2", "FAIL",

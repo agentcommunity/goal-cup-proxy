@@ -1544,10 +1544,10 @@ class MiniFixRound(unittest.TestCase):
         self.assertEqual(other["checks"]["C2"], "FAIL")
         self.assertEqual(other["checks"]["C5"], "FAIL")
 
-    def child_row(self, child, calls):
+    def child_row(self, child, calls, root={}):
         """A task-log harness row: one parent thread, one child thread with this window, these call rows."""
         use = {"tokens": {"merged": {"input": 9, "output": 9}}, "coverage": {"unattributed": 0},
-               "threads": [{"parent": None, "models": {"m": 3}, "wire_calls": 3}, dict({"parent": "t0", "models": {}, "wire_calls": 0}, **child)]}
+               "threads": [dict({"parent": None, "models": {"m": 3}, "wire_calls": 3}, **root), dict({"parent": "t0", "models": {}, "wire_calls": 0}, **child)]}
         meta = {"connector": "hermes-cli", "case": "direct", "known_box": True, "entry": "e1", "commits_since_start": 1,
                 "subagents_by_task_log": True}
         files = {"meta.json": meta, "verify/usage/e1.json": use,
@@ -1563,7 +1563,13 @@ class MiniFixRound(unittest.TestCase):
         for calls in (["2026-11-01T11:00:00Z"], [], None):  # none inside the window, no wire calls, no call rows
             row = self.child_row(window, calls)
             self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", (calls, row["why"]))
-        row = self.child_row({}, ["2026-11-01T10:02:00Z"])  # a child the report gives no window
+        row = self.child_row({}, ["2026-11-01T10:02:00Z"])  # no window on the child or its parent
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+        # The verifier gives a Hermes task-log child no times: the parent's span stands in for it.
+        span = {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}
+        row = self.child_row({}, ["2026-11-01T10:02:00Z"], span)
+        self.assertNotIn("INCONCLUSIVE", " ".join(w for w in row["why"] if w.startswith("C2")), row["why"])
+        row = self.child_row({}, ["2026-11-01T11:00:00Z"], span)
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
     def test_pad_copies_the_task_log_flag_and_openclaw_claims_no_redaction(self):  # T4, T1
