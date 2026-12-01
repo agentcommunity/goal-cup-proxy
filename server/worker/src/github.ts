@@ -23,7 +23,7 @@ export function githubHeaders(env: Env): Record<string, string> {
  * private, or a transient 404), any other error status, and a failing or incomplete activity API are
  * retried each tick. After it a 404 is kept as `none`, a failing or incomplete activity API falls
  * back to the flagged commit list, and an error status that still comes is kept as `none`, flagged.
- * A GitHub that cannot be reached at all, or that rate-limits us (403, 429), is asked again for as
+ * A GitHub that cannot be reached at all, or that rate-limits us (429, or 403 with no calls left), is asked again for as
  * long as the cron looks at the run.
  */
 export const GITHUB_GRACE = 3600;
@@ -35,7 +35,7 @@ export const ACTIVITY_PAGES = 5;
 const SHA = /^[0-9a-f]{40}$/;
 const ZERO_SHA = "0".repeat(40);
 
-type GithubAnswer = { status: number; body: unknown; next: string | null } | null;
+type GithubAnswer = { status: number; body: unknown; next: string | null; limited: boolean } | null;
 
 /**
  * One GET to the GitHub API: status, JSON body (null if none) and the Link header's next page; null
@@ -55,7 +55,8 @@ async function githubGet(ctx: Ctx, url: string): Promise<GithubAnswer> {
   if (res.status !== 200) {
     console.warn(`github-status ${res.status} ${where} ratelimit-remaining=${res.headers.get("x-ratelimit-remaining") ?? "-"}`);
     await res.body?.cancel().catch(() => {});
-    return { status: res.status, body: null, next };
+    const limited = res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0");
+    return { status: res.status, body: null, next, limited };
   }
   let body: unknown = null;
   try {
@@ -63,7 +64,7 @@ async function githubGet(ctx: Ctx, url: string): Promise<GithubAnswer> {
   } catch {
     body = null;
   }
-  return { status: res.status, body, next };
+  return { status: res.status, body, next, limited: false };
 }
 
 /** `body[key]` when the body is a JSON object that has that key; undefined otherwise. */
@@ -124,7 +125,7 @@ async function branchActivity(ctx: Ctx, path: string, branch: string, startMs: n
 }
 
 /** A GitHub answer that settles nothing: the status it came with, or null when GitHub could not be reached. */
-type Failed = { failed: number | null };
+type Failed = { failed: number | null; limited: boolean };
 
 /**
  * The flagged fallback, for when the activity API cannot say: the newest commit on the branch whose
@@ -141,29 +142,29 @@ async function fallbackCommit(ctx: Ctx, path: string, branch: string | null, end
     if (typeof sha === "string" && SHA.test(sha)) return sha;
   }
   const res = await githubGet(ctx, `https://api.github.com/repos/${path}/commits/HEAD`);
-  if (res === null) return { failed: null };
+  if (res === null) return { failed: null, limited: false };
   if (res.status === 404 || res.status === 409) return "none";
   const sha = res.status === 200 ? prop(res.body, "sha") : undefined;
-  return typeof sha === "string" && SHA.test(sha) ? sha : { failed: res.status };
+  return typeof sha === "string" && SHA.test(sha) ? sha : { failed: res.status, limited: res.limited };
 }
 
 type Judged = { commit: string; detail: FinalCommitDetail };
 
 /**
- * GitHub answered with an error status. A 403 or 429 is GitHub's rate limit on our token, never an
- * answer about the repository: asked again next tick, like a GitHub that cannot be reached. After
- * the grace hour any other status is not going away (451, a lasting 5xx): `none` is kept, flagged
- * for an organizer. Before it, null: ask again next tick.
+ * GitHub answered with an error status. A 429, or a 403 with `x-ratelimit-remaining: 0`, is GitHub's
+ * rate limit on our token, never an answer about the repository: asked again next tick, like a
+ * GitHub that cannot be reached. After the grace hour any other status is not going away (another
+ * 403 for a blocked repository, 451, a lasting 5xx): `none` is kept, flagged for an organizer. Before it, null: ask again next tick.
  */
-function gaveUp(run: TickRun, graceOver: boolean, failed: number | null, branch: string | null): Judged | null {
-  if (!graceOver || failed === null || failed === 403 || failed === 429) return null;
+function gaveUp(run: TickRun, graceOver: boolean, failed: number | null, limited: boolean, branch: string | null): Judged | null {
+  if (!graceOver || failed === null || limited) return null;
   console.error(`final commit ${run.run_id}: GitHub still answers ${failed} an hour after the end; recorded none (head_fallback)`);
   return { commit: "none", detail: { ...NO_FINAL_DETAIL, branch, head_fallback: true } };
 }
 
 /** The fallback's answer as a judged commit, flagged; null when it settles nothing yet. */
 function fromFallback(run: TickRun, got: string | Failed, graceOver: boolean, detail: FinalCommitDetail): Judged | null {
-  if (typeof got !== "string") return gaveUp(run, graceOver, got.failed, detail.branch);
+  if (typeof got !== "string") return gaveUp(run, graceOver, got.failed, got.limited, detail.branch);
   return { commit: got, detail: { ...detail, pushed_at: null, head_fallback: true } };
 }
 
@@ -183,7 +184,7 @@ export async function judgedCommit(ctx: Ctx, run: TickRun, now: Date): Promise<J
   const repo = await githubGet(ctx, `https://api.github.com/repos/${path}`);
   if (repo === null) return null;
   if (repo.status === 404) return graceOver ? { commit: "none", detail: NO_FINAL_DETAIL } : null;
-  if (repo.status !== 200) return gaveUp(run, graceOver, repo.status, null);
+  if (repo.status !== 200) return gaveUp(run, graceOver, repo.status, repo.limited, null);
   const named = prop(repo.body, "default_branch");
   const branch = typeof named === "string" && named !== "" ? named : null;
   const activity = branch === null ? null : await branchActivity(ctx, path, branch, startMs);
