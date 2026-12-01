@@ -58,7 +58,7 @@ join = "time"
 # hermes_cli/config_providers.py:446-472): on macOS SSL_CERT_FILE never reaches them. At every start
 # and continue goalcup gives each address in config.yaml the run bundle; the fallback is the built-in
 # routes on Hermes's OpenAI client (plugins/model-providers/*/__init__.py, read at v0.22.5 and v0.23.4).
-# Not here: routes on its Anthropic client, which reads no ssl_ca_cert (MiniMax, Anthropic, Claude on
+# Not here: routes on its Anthropic client, which reads no ssl_ca_cert (MiniMax, Anthropic, TokenPlan, Claude on
 # OpenCode Zen and Go), Bedrock (not the OpenAI client), Copilot and Vertex (addresses set at runtime).
 [ca_settings]
 file = "{home}/config.yaml"
@@ -80,4 +80,6 @@ fallback = [
   "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
   "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
   "https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1", "https://chatgpt.com/backend-api/codex",
+  "https://api.arcee.ai/api/v1", "https://api.gmi-serving.com/v1", "https://api.xiaomimimo.com/v1",
+  "https://api.actual.inc/v1", "https://tokenhub.tencentmaas.com/v1",
 ]

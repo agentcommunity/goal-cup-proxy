@@ -23,6 +23,10 @@ provider = [
   "api.minimax.io", "api.minimaxi.com", "integrate.api.nvidia.com", "ollama.com", "api.deepinfra.com", "llm.chutes.ai",
   "api.novita.ai", "api.siliconflow.com", "api.siliconflow.cn", "api.sambanova.ai", "inference.baseten.co",
   "api.stepfun.ai", "api.stepfun.com",
+  # Hermes v0.23.4 default hosts of providers its hint_env names (plugins/model-providers/arcee/__init__.py:9,
+  # gmi:11, xiaomi:8, actual:11; hermes_cli/auth.py:232 TokenHub, :234 TokenPlan).
+  "api.arcee.ai", "api.gmi-serving.com", "api.xiaomimimo.com", "api.actual.inc",
+  "tokenhub.tencentmaas.com", "api.lkeap.cloud.tencent.com",
   # Claude Platform on AWS and Claude Models on Google Cloud: https://code.claude.com/docs/en/claude-platform-on-aws
   # and https://code.claude.com/docs/en/claude-models-on-google-cloud-anthropic-managed (read 26 Nov 2026).
   "aws-external-anthropic.*.api.aws", "claude.googleapis.com",
