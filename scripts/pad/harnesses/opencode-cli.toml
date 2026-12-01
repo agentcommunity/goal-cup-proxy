@@ -1,4 +1,4 @@
-# Pad data for OpenCode 1 (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Pad data for OpenCode 1: test data, never connector data; goalcup never reads it.
 # Vendor pages read 31 Oct 2026: https://opencode.ai/docs/providers/ (DeepSeek through /connect, keys in
 # ~/.local/share/opencode/auth.json), https://opencode.ai/docs/config/ (provider/model-id, small_model, autoupdate),
 # https://opencode.ai/docs/tui/ (/exit), https://vercel.com/docs/ai-gateway/coding-agents/opencode (provider vercel).
@@ -12,11 +12,10 @@
 version = "1.19.5"
 version_cmd = 'v=${PAD_VERSION:-1.19.5}; if [ -x "$HOME/.opencode/$v/bin/opencode" ]; then mkdir -p "$HOME/.local/bin" && ln -sfn "$HOME/.opencode/$v/bin/opencode" "$HOME/.local/bin/opencode"; fi; opencode --version'
 install = 'npm i -g --prefix "$HOME/.opencode/1.19.5" opencode-ai@1.19.5 && mkdir -p "$HOME/.local/bin" && ln -sfn "$HOME/.opencode/1.19.5/bin/opencode" "$HOME/.local/bin/opencode"'
-key_kind = "deepseek"
 key_route = "file"
 key_file = "{home}/.local/share/opencode/auth.json"
 key_line = '{"deepseek": {"type": "api", "key": "{key}"}}'
-# Pad data for the dodger copy only (section 2): provider deepseek calls https://api.deepseek.com.
+# Pad data for the dodger copy only: provider deepseek calls https://api.deepseek.com.
 model_host = "api.deepseek.com"
 exit_keys = '/exit\r'
 keep_going = true

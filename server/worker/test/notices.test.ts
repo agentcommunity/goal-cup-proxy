@@ -650,6 +650,25 @@ lifecycle("a rate limit (403, 429) is asked again however long it lasts; another
   assert.ok(logged.some((l) => l.includes("still answers 451")), logged.join("\n"));
 }, HOUR);
 
+lifecycle("a 403 that is not a rate limit (a blocked repository) is kept as none, flagged, after the grace hour", async (r) => {
+  const run = await r.start(await r.cred("alice"), "s1");
+  stubGithub((_n, url) => (url.includes("/repos/") ? json({}, 403, { "x-ratelimit-remaining": "4999" }) : json({})));
+  const err = mock.method(console, "error", () => {});
+  const warn = mock.method(console, "warn", () => {});
+  try {
+    r.at(settled(run.deadline_at));
+    await r.tick();
+    assert.equal(r.storedRun(run.run_id).final_commit ?? null, null, "asked again within the grace hour");
+    r.at(t(3600 + GITHUB_GRACE));
+    await r.tick();
+  } finally {
+    err.mock.restore();
+    warn.mock.restore();
+  }
+  const s = r.storedRun(run.run_id);
+  assert.deepEqual([s.final_commit, s.final_head_fallback], ["none", true]);
+}, HOUR);
+
 test("a GitHub answer that is not a 200 has its body cancelled unread", async () => {
   let cancelled = false;
   globalThis.fetch = (async () => new Response(new ReadableStream({ cancel: () => void (cancelled = true) }), { status: 503 })) as typeof fetch;

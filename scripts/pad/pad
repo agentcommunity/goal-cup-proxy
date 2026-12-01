@@ -71,7 +71,7 @@ OVERRIDES = ("cap_usd", "box_extra_minutes", "box_vcpus")  # a row may replace t
 SHARED_KEYS = {"key_route", "login", "key_file", "key_line", "key_env", "pre_keys"}  # top level, or a case section's own
 CASE_KEYS = SHARED_KEYS | {"model", "files", "env", "pad_only"}  # [direct] and [gateway]
 HARNESS_KEYS = SHARED_KEYS | {
-    "version", "version_cmd", "install", "key_kind", "not_verified", "not_supported", "tier_note", "release_versions",
+    "version", "version_cmd", "install", "not_verified", "not_supported", "tier_note", "release_versions",
     "model_host", "ready_text", "ready_wait", "exit_keys", "exit_pause", "daemon", "submit_delay", "resubmit_delay",
     "subagent_word", "keep_going", "kill_minutes", "redacts_kinds", "redacts_tool_output", "subagents_by_task_log",
     "direct", "gateway"}
@@ -1153,7 +1153,7 @@ def main(argv):
         s = load_settings(read_toml(argv[1]), pad)
         harness = read_harness(os.path.join(HERE, "harnesses", s["harness"] + ".toml"))  # a missing one is an OSError
         harness = dict(harness, model_host=s.get("model_host", harness.get("model_host")))  # a sign-in calls another host
-        if harness.get("key_kind") == "none" or harness.get("not_verified"):  # Amp, Droid: no key to give it; a row with a stated reason: nothing to run (no box, no case)
+        if harness.get("not_verified"):  # a stated reason (Amp, Droid: "no key"): nothing to run (no box, no case)
             print("%s: not verified: %s" % (s["harness"], harness.get("not_verified") or "no key"))
             return 3  # nothing proven: the INCONCLUSIVE exit, never "every row PASS"
         apply_kill_minutes(s, harness)

@@ -109,7 +109,7 @@ replaced, is left out of public numbers, and its emails go to the operator marke
 The pad answers whether a connector, on this build, against staging, records and uploads a copy the
 server holds whole. `python3.11 scripts/pad/pad scripts/pad/runs/<mode>.toml` runs it in a build sandbox
 and prints one table; the ladder is `micro`, `cycle` and `full`, and the other files in
-`scripts/pad/runs/` are acceptance (`a1` to `a5`), Linux tier rows (`core-claude-code`, `core-codex`, `core-hermes`), a template (`mini`), a fallback (`kill-codex`) row and a Hermes version matrix (`matrix-hermes`). Exit 0 means every row passed, 1 a
+`scripts/pad/runs/` are Linux tier rows (`core-claude-code`, `core-codex`, `core-hermes`), a template (`mini`) and a fallback (`kill-codex`) row. Exit 0 means every row passed, 1 a
 failure, 3 inconclusive, 2 a usage error. The staging Worker's address is not in the repo: set `PAD_STAGING_URL` (an `https` address whose first host label contains `staging`) or `staging_url` in an untracked settings file. Model keys are named in `scripts/pad/pad.toml` and read by name
 from the conductor's environment; they and the staging approval and database credentials never enter the
 sandbox. `scripts/pad/table` writes the rows and `PAD-RESULTS.md` (it keeps every committed row: to drop one, delete
@@ -270,7 +270,7 @@ in `scripts/pad/pad.toml`), add `where = "here"` and `build = "/Users/<you>/gc-r
 That is the release's own build, which `release-rows` left there, written out in full (`build` takes no `~`): on the Mac,
 `pad-out/build` holds the Linux build that sandbox rows push. If the folder is gone: at the release tag,
 `cargo build --release --locked -p goalcup -p goalcup-verify`, copy both from `target/release` into it, and `git rev-parse HEAD > <it>/commit`. Without
-`where = "here"` the row runs in the sandbox image, on the build pinned there, not the new one. On the Mac, a row for one installed build sets `versions = ["<v>"]` and `here_path = ["<dir of that install's bin>"]` (absolute, put first on PATH for that run only; example, with its `build` line: `scripts/pad/runs/here-hermes-0.22.6.toml`). Amp has no pad key (`key_kind = "none"`): install the build by hand
+`where = "here"` the row runs in the sandbox image, on the build pinned there, not the new one. On the Mac, a row for one installed build sets `versions = ["<v>"]` and `here_path = ["<dir of that install's bin>"]` (absolute, put first on PATH for that run only). Amp has no pad key (`not_verified = "no key"`): install the build by hand
 and run it as in [Amp section 1](harnesses/amp-cli.md#1-run-one-prompt-in-chat-mode-first).
 
 | Outcome | Do |

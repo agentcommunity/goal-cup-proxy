@@ -59,7 +59,7 @@ fn hermes_end_note_matches_the_verifier_text() {
 /// Hermes's built-in routes on its OpenAI client, the trust fallback
 /// (plugins/model-providers/*/__init__.py, read at v0.22.5 and v0.23.4). Routes on its Anthropic
 /// client read no `ssl_ca_cert`, so they are not here.
-const ROUTES: [&str; 26] = [
+const ROUTES: [&str; 31] = [
     "https://api.deepseek.com/v1",
     "https://ai-gateway.vercel.sh/v1",
     "https://openrouter.ai/api/v1",
@@ -86,6 +86,11 @@ const ROUTES: [&str; 26] = [
     "https://api.moonshot.ai/v1",
     "https://api.moonshot.cn/v1",
     "https://chatgpt.com/backend-api/codex",
+    "https://api.arcee.ai/api/v1",
+    "https://api.gmi-serving.com/v1",
+    "https://api.xiaomimimo.com/v1",
+    "https://api.actual.inc/v1",
+    "https://tokenhub.tencentmaas.com/v1",
 ];
 
 #[test]

@@ -19,10 +19,6 @@ version_cmd = ""
 # (one line; single quotes around the value when it holds double quotes). The pad image: scripts/pad/image.
 # The line runs with the network while the image is built, so it may fetch an installer with curl (goose-cli does).
 install = ""
-# A label: which pad key the harness takes (claude, openai, deepseek, gemini), or signin for a harness that only
-# signs in. Only "none" changes what the pad does: it runs nothing and prints "not verified: no key". The key a run
-# uses is the run file's key (key = "none" for a signed-in home: the skill's recipe, step 5).
-key_kind = ""
 # How the key reaches the harness, as its docs say: "login", "file" or "env".
 key_route = ""
 # "login": a command that reads the key on stdin, run with the isolated home; never an argument.
@@ -36,7 +32,7 @@ key_file = ""
 key_line = ""
 # "env": the variable the launch shell exports from the key file, e.g. "DEEPSEEK_API_KEY".
 key_env = ""
-# A stated reason: the pad runs nothing for this harness; leave out otherwise (key_kind = "none" also runs nothing).
+# A stated reason: the pad runs nothing for this harness; leave out otherwise.
 not_verified = ""
 # A stated reason the harness cannot be captured (the watcher's decision): its tier is "not supported"; leave out
 # otherwise.

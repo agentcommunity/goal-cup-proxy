@@ -1580,6 +1580,53 @@ pub fn recover_on_again(name: &str, part: usize, span: &str, from: &str, to: &st
 mod tests {
     use super::*;
 
+    fn note(what: &str) -> Value {
+        serde_json::json!({"ev": "note", "what": what, "added": true})
+    }
+
+    #[test]
+    fn the_no_prompts_note_is_known_and_no_loss() {
+        let notes = [note("no_prompts_args")];
+        assert!(note_lines(&notes, "harness", true).is_empty());
+        assert!(note_lines(&notes, "harness", false).is_empty());
+    }
+
+    fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    #[test]
+    fn every_note_the_source_writes_is_in_notes() {
+        let mut files = Vec::new();
+        rs_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut seen = 0;
+        for f in files {
+            let src = std::fs::read_to_string(&f).unwrap();
+            for part in src.split("\"what\":").skip(1) {
+                let Some(rest) = part.trim_start().strip_prefix('"') else {
+                    continue;
+                };
+                let what = rest.split('"').next().unwrap();
+                seen += 1;
+                assert!(
+                    goalcup_format::NOTES.contains(&what),
+                    "{what} in {f:?} is not in NOTES"
+                );
+            }
+        }
+        assert!(seen > 10);
+    }
+
     #[test]
     fn newcomer_messages_point_to_setup_and_practice() {
         assert!(NO_RUN_YET.starts_with("There is no run on this computer yet."));

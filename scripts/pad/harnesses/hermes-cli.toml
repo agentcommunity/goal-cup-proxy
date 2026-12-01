@@ -1,4 +1,4 @@
-# Pad data for Hermes Agent (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Pad data for Hermes Agent: test data, never connector data; goalcup never reads it.
 # Vendor pages read 30 Oct 2026: https://hermes-agent.nousresearch.com/docs/getting-started/installation (installer,
 # ~/.local/bin/hermes), https://github.com/NousResearch/hermes-agent/releases (v0.23.4, 24 Nov 2026, is commit 8fc0374447),
 # scripts/install.sh at v0.23.4 (--skip-setup, --commit), hermes_cli/auth.py at v0.23.4 (provider "deepseek" reads
@@ -10,15 +10,14 @@
 # No CA setting: goalcup's own ca_settings rows (connectors/hermes-cli.toml) give Hermes the run bundle.
 version = "0.23.4"
 version_cmd = "hermes --version"
-# The versions --release-check needs verified on darwin-arm64: the build the installer serves (owner, 4 Nov 2026); 0.23.4 on 26 Nov 2026.
+# The versions --release-check needs verified on darwin-arm64: the build the installer serves; 0.23.4 on 26 Nov 2026.
 release_versions = ["0.23.4"]
 tier_note = "subagents shown by their task logs, not tied to individual calls"
 install = "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/v0.23.4/scripts/install.sh | bash -s -- --skip-setup --skip-browser --skip-computer-use --commit 8fc0374447313e276f6b9a2764bfc750190c966a"
-key_kind = "deepseek"
 key_route = "file"
 key_file = "{home}/.env"
 key_line = "DEEPSEEK_API_KEY={key}"
-# Pad data for the dodger copy only (section 2): [direct] provider deepseek calls https://api.deepseek.com.
+# Pad data for the dodger copy only: [direct] provider deepseek calls https://api.deepseek.com.
 model_host = "api.deepseek.com"
 # Basis, stated plainly: https://hermes-agent.nousresearch.com/docs/user-guide/security, section "Credential Redaction", says
 # error messages from MCP tools are sanitized before they go back to the LLM, matches replaced by [REDACTED], for GitHub
@@ -27,11 +26,11 @@ model_host = "api.deepseek.com"
 # delegation task logs) is about Hermes's own log files. check.py reads the flag as: with no hit and no stated loss, a planted
 # kind with no MASK is a C3 PASS "masked upstream" only when the run shows the exercise (a masked_key MASK, the masker's rule
 # for Hermes's own redacted form; the full3 record held 28 and 190), else C3 stays INCONCLUSIVE. Such a PASS does not count
-# toward --release-check until the owner confirms the rule (point 4). pad copies this to the row meta under the same name.
+# toward --release-check until the rule is confirmed (point 4). pad copies this to the row meta under the same name.
 redacts_tool_output = true
 # The planted kinds the vendor rule above names (sk- and ghp_ shapes); only these can pass as masked upstream.
 redacts_kinds = ["openai_key", "github_token"]
-# Hermes child threads come from the task-log reader: shown by their logs, not tied to calls (owner, 1 Nov 2026).
+# Hermes child threads come from the task-log reader: shown by their logs, not tied to calls.
 subagents_by_task_log = true
 ready_text = "Type your message or /help"
 ready_wait = 120

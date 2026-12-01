@@ -1,6 +1,6 @@
 # Pad results
 
-Written by scripts/pad/table (PRD-12 section 9) from pad-rows.jsonl. Do not edit by hand.
+Written by scripts/pad/table from pad-rows.jsonl. Do not edit by hand.
 
 | Harness | Tier | Version | direct | gateway | dodger | Kill row | Date |
 |---|---|---|---|---|---|---|---|

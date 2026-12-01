@@ -228,7 +228,7 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | `every_builtin_usage_table_parses` fails | an unknown `[usage]` key or `reader`, `thread` or `parent` without `join`, or both `readers` and `thread_db` | fix the table |
 | `pad: <file>: unknown key <key>` | a pad file key the pad does not read | check [the template](templates/pad-harness.toml) |
 | `pad: no <binary> in <dir>: build it with ...` | no build in `pad-out/build` | step 4 |
-| `<id>: not verified: no key`, exit 3 | the pad file has `not_verified` | nothing ran; remove it and set a key to run |
+| `<id>: not verified: no key`, exit 3 | the pad file has `not_verified` | nothing ran; remove `not_verified` to run |
 | `setup` line FAIL `goalcup setup exit <n>, ...: <last line>` | goalcup refused; its last line follows | fix what it names |
 | C1 FAIL `listed_hosts_decrypted ...` | the model host is not listed or hinted | add `host_hints`, or the host to `model-hosts.toml` |
 | C1 INCONCLUSIVE `the record holds fewer than 2 model calls and pinned tunnels` | the harness ignored the proxy, or the prompt never reached it | find its proxy switch (`env`); none: facts only |
