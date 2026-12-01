@@ -25,7 +25,7 @@
 -- Applied 2026-11-27 (owner approved; pnpm db:sitting applied it, then db:check and db:certify
 -- passed): 20261127173807_goal_cup_purge_device_requests.sql, the website's copy of the former
 -- sql/pending/20261105100000 file (search_path pg_catalog, pg_temp; schema-qualified names).
--- Regenerated from website main 4e72e7e0. Pending (not applied): 20261201100000_goal_cup_deployment_header.sql.
+-- Regenerated from website main 4e72e7e0. The deployment header is applied as 20261130224007_goal_cup_tracer_deployment_header.sql (30 Nov 2026).
 -- REGEN-END
 
 -- ======================== 20261015120000_goal_cup_tracer_upload.sql ========================

@@ -60,7 +60,13 @@ export async function limitDeviceCode(env: Env, deviceCode: string): Promise<voi
 
 /** The per-member limits: `open` for a POST /v1/runs that asks GitHub, `beat` for a heartbeat. */
 export async function limitMember(env: Env, scope: "open" | "beat", member: string): Promise<void> {
-  await limit(env, scope, member);
+  try {
+    await limit(env, scope, member);
+  } catch (e) {
+    if (e instanceof ApiError) throw e; // the 429 and the misconfigured 500 stand
+    // The limiter is ours and an authenticated call is the harness's: never block it for our fault.
+    console.error(`the rate limiter failed for ${scope}; letting the call through: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 async function limit(env: Env, scope: LimitScope, value: string): Promise<void> {

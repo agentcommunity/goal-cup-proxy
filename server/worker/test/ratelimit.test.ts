@@ -225,6 +225,25 @@ lifecycle("heartbeats are limited per account over all its runs: the 61st in a m
   assert.equal((await r.beat(main, a.run_id, a.entry_id)).status, 200);
 });
 
+lifecycle("a limiter that fails lets an authenticated heartbeat through and logs; the harness is never blocked", async (r) => {
+  const working = fakeNamespace().binding;
+  let down = false;
+  const flaky = {
+    idFromName: (n: string) => working.idFromName(n),
+    get: (id: never) => (down ? { fetch: async () => { throw new Error("limiter down"); } } : working.get(id)),
+  };
+  Object.assign(r.env, { DEVICE_LIMITER: flaky as unknown as DurableObjectNamespace });
+  const main = await r.cred("alice");
+  const a = await r.start(main, "s1");
+  down = true; // the device sign-in above is limited by address; the heartbeat is the call under test
+  let res: Awaited<ReturnType<typeof r.beat>> | undefined;
+  const logged = await quietly(async () => {
+    res = await r.beat(main, a.run_id, a.entry_id);
+  });
+  assert.equal(res!.status, 200);
+  assert.ok(logged.some((l) => /limiter/.test(l)), logged.join("\n"));
+});
+
 lifecycle("an honest member's worst minute (3 practice runs and a competition run, final heartbeats backing off) is never refused", async (r) => {
   Object.assign(r.env, { DEVICE_LIMITER: fakeNamespace().binding });
   const entries = [];
