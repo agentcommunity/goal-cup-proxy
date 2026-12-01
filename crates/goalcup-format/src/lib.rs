@@ -187,6 +187,7 @@ pub const NOTES: &[&str] = &[
     "mask_values",
     "version_read",
     "harness_changed",
+    "no_prompts_args",
 ];
 
 /// One line of a part file's flush index (section 1).

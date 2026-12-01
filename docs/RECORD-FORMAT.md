@@ -222,6 +222,8 @@ Some `note` kinds (`what`):
   seal and again at the next `continue`; readers dedupe on `version`.
 - `harness_changed`: `program`, `before`, `after` (`size`, `mtime_ns`, `ino`, or null when gone):
   the harness program on disk changed, looked at every 300 s, links followed; nothing else is done.
+- `no_prompts_args`: `added`: the connector has `no_prompts_args`; `added` says whether the
+  participant's setup answer was yes and goalcup appended them. Information, never a loss.
 - `native_missing`: `row`, `redirect`: a session-file row found nothing; `redirect` is the `home`
   variable its root sits under, or null.
 - `native_found`: `row`: a row named by `native_missing` took its first file after all.
