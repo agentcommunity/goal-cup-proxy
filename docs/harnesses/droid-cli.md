@@ -1,6 +1,6 @@
 # Factory Droid harness facts
 
-Connector id: `droid-cli` · Facts for version: `0.251.0` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `droid-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Factory's public docs and from strings in the shipped `0.251.0` binary. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/droid-cli.toml`](../../connectors/droid-cli.toml))
 

@@ -14,10 +14,10 @@ code does the work; you change code only in the cases under [When data is not en
 | Case | Write | Start at |
 |---|---|---|
 | New build of a harness in [the table](../../docs/harnesses/README.md#the-harnesses), the sheet's facts hold | nothing: builds are recorded, never refused | done |
-| New build, facts changed | sheet edit ([how](../../docs/harnesses/README.md#how-to-update-one)); a `[[versions]]` row and a `version-lines.tsv` line where keys differ ([how](../../docs/CONNECTOR-SCHEMA.md#harness-versions)) | [step 2](#the-recipe), that build installed |
+| New build, facts changed | sheet edit ([how](../../docs/harnesses/README.md#how-to-update-one)); a `[[versions]]` row and a `version-lines.tsv` line where keys differ ([how](../../docs/CONNECTOR-SCHEMA.md#harness-versions)) | [step 3](#the-recipe), then [step 4](#the-recipe) with that build installed |
 | Your own agent loop | nothing in the repo: put it on `PATH` as `homemade-agent` | [`homemade-cli.md`](../../docs/harnesses/homemade-cli.md) |
-| A product not in the table | every file in [the checklist](#the-checklist) | [step 1](#the-recipe) |
-| Facts only: a key fact is unknown, the harness needs a core change, or prompts off still blocks a shell command or `git push` | the sheet only, `Status: facts only`, section 8 saying what blocks; link it from [Not on the list](../../docs/harnesses/README.md#not-on-the-list) | [step 3e](#the-recipe), then [step 6](#the-recipe); the PR says "facts only: <reason>" |
+| A product not in the table | every file in [the checklist](#the-checklist). A new session format defaults to wire only (no `[usage]` table); a verifier reader is a core PR, opened only after a maintainer agrees | [step 1](#the-recipe) |
+| Facts only: a key fact is unknown, the harness needs a core change, or prompts off still blocks a shell command or `git push` | the sheet only, `Status: facts only`, section 8 saying what blocks; link it from [Not on the list](../../docs/harnesses/README.md#not-on-the-list) | [step 3e](#the-recipe), then [step 5](#the-recipe); the PR says "facts only: <reason>" |
 
 To check prompts off: run one turn with prompts off and watch a proposed shell command, or read the
 harness's confirm code. Never guess a fact: write "unknown".
@@ -30,6 +30,19 @@ harness's confirm code. Never guess a fact: write "unknown".
   file. The pad takes a key *name*. Never commit `pad-out/` or `target/`.
 - Core code never names a harness: the id and `program` live only in connector data.
 
+## The minimal connector
+
+Wire-only is a complete connector. Start from [`homemade-cli.toml`](../../connectors/homemade-cli.toml):
+
+```toml
+id = "<product>-cli"
+name = "<Product>"             # a plain name with no `(`
+program = "<binary>"           # the executable on PATH
+home = { <VAR> = "{home}" }    # optional: the variable that moves its config and sign-in
+```
+
+Add a table row below only for a fact your harness has.
+
 ## Decide the connector keys
 
 Find what your harness does (facts sheet section in brackets), set the key, leave the code alone. Types
@@ -39,7 +52,7 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 
 | Your harness (sheet §) | Set | Example | Shared code | Guarded by |
 |---|---|---|---|---|
-| Runs as an executable (§2) | `id` = product + `-cli`, `name` (a plain name with no `(`: screens print "<name>'s session"), `program`, `checked` (no `v`); a renamed id in `old_ids` | `opencode-cli.toml` | `connector/mod.rs` | `connector_builtin`, `rule_code`, `native_safety`, `cli_commands` (`--help` lists every id) |
+| Runs as an executable (§2) | `id` = product + `-cli`, `name` (a plain name with no `(`: screens print "<name>'s session"), `program`; a renamed id in `old_ids` | `opencode-cli.toml` | `connector/mod.rs` | `connector_builtin`, `rule_code`, `native_safety`, `cli_commands` (`--help` lists every id) |
 | Opens its chat with a subcommand (§1) | `args` (template `{workspace}` only) | `hermes-cli.toml` `["chat"]` | `connector/launch.rs` | `connector_builtin` |
 | Reopens its latest session with a flag (§1) | `resume` | `hermes-cli.toml` | `connector/launch.rs` | `connector_launch` |
 | A variable moves its config and sign-in (§5) | `home = { <VAR> = "{home}" }` | `copilot-cli.toml` | `connector/launch.rs` | `connector_launch` |
@@ -57,7 +70,7 @@ under `crates/goalcup/src/` unless they start with `crates/`. Guards are test ta
 | Ignores the proxy, or pins certificates (§6) | nothing works: facts only; never work around it | — | — | pad C1 |
 | Saves the provider URL in a config key (§6) | `host_hints = [{ file, key }]` | `copilot-cli.toml` | `connector/hints.rs` | `connector_hints` |
 | Reads the provider URL from a variable (§6) | `hint_env` | `hermes-cli.toml` | `connector/hints.rs` | `connector_hints` |
-| Calls one fixed model host not on the list (§6) | `connectors/model-hosts.toml` `provider`, `gateway` or `vendor`; the vendor page in the PR | — | `connector/hosts.rs` | `connector_hosts` |
+| Calls one fixed model host not on the list (§6) | `connectors/model-hosts.toml` `provider`, `gateway` or `vendor`; the vendor page in the PR. The file is GUARDED: a separate small PR that merges before a pad round; otherwise ship the connector after the round | — | `connector/hosts.rs` | `connector_hosts` |
 | Calls telemetry, update or registry hosts (§6) | `connectors/model-hosts.toml` `expected` | — | `connector/hosts.rs` | `connector_hosts` |
 | Has a telemetry-off variable (§6) | nothing: leave telemetry as the participant set it; its hosts go in `expected` | — | — | — |
 | Has variables that beat the proxy, switch capture off or move config (§6) | `unset` | `hermes-cli.toml` | `connector/launch.rs` | `connector_launch` |
@@ -105,52 +118,44 @@ issue naming the module and linking the facts sheet. Write no connector until it
 
 - [ ] `docs/harnesses/<id>.md`, from [the template](templates/harness-facts.md)
       ([rules](../../docs/harnesses/README.md#how-to-write-one)); cite each vendor page with its date.
-- [ ] `connectors/<id>.toml`: start from `copilot-cli.toml`, keep `id`, `name`, `program`, add `checked`,
+- [ ] `connectors/<id>.toml`: start from [the minimal connector](#the-minimal-connector),
       and add only the keys [the table](#decide-the-connector-keys) gives your harness. Delete every other key.
 - [ ] `scripts/pad/harnesses/<id>.toml`, from [the template](templates/pad-harness.toml), and each config
       file it names under `scripts/pad/harnesses/direct/` or `gateway/`.
 - [ ] A line per `[[versions]]` row in `crates/goalcup/tests/fixtures/version-lines.tsv`:
       `<id>`, tab, the build's `--version` first line, tab, the version it parses to.
-- [ ] A new model host in `connectors/model-hosts.toml`, with the vendor page naming it in the PR.
-- [ ] Its row in [the harness table](../../docs/harnesses/README.md#the-harnesses), in connector-id order.
+- [ ] A new model host in `connectors/model-hosts.toml` (GUARDED: a separate small PR that merges before a pad round; otherwise ship the connector after the round), with the vendor page naming it in the PR.
+- [ ] Its row in [the harness table](../../docs/harnesses/README.md#the-harnesses) (Harness, Connector, Status), in connector-id order.
       No `connectors/tiers.toml` line: a maintainer runs `scripts/pad/table` after the merge.
-- [ ] In the PR description: a link to the sheet, step 3's output, and the pad's `row.json` or "no row".
+- [ ] In the PR description: a link to the sheet, step 3's output (3a and 3e), and the pad's `row.json` or "no row".
 
 ## The recipe
 
 You need Rust ([build](../../README.md#build)), Python 3.11 or later as `python3` (`python3 --version`), `tmux`, `git` and
 the harness on `PATH`. Work from the checkout root. A command whose output differs: see [Failures](#failures).
 
-1. **Pick the id and write the files.** The id is the product name plus `-cli`. Its first word is no
-   word in `crates/goalcup/src/native/*.rs` (`continue-cli` fails on `continue`). The id and `program`
-   are no word core code uses (`agent`, `node`, `sh`): use the harness's longer alias (Cursor:
-   `cursor-agent`), or say in the PR that it has none. The id, the id without `-cli`, the `program`
-   and each `old_ids` entry must name no other harness. Check: `grep -ilE '(^|[^[:alnum:]])<first word>([^[:alnum:]]|$)'
-   crates/goalcup/src/native/*` prints nothing. Use the product's own name, not the vendor's (`droid-cli`, not `factory-cli`).
-2. **Build.**
-   ```sh
-   cargo build --release --locked -p goalcup -p goalcup-verify
-   mkdir -p pad-out/build && cp target/release/goalcup target/release/goalcup-verify pad-out/build/
-   ```
-   Expected: exit 0. The build holds `connectors/*.toml`: rebuild after each connector edit before a pad run.
+1. **Pick the id.** The id is the product name plus `-cli`. The id and `program` are no word core code
+   uses (`agent`, `node`, `sh`): use the harness's longer alias (Cursor: `cursor-agent`), or say in the PR
+   that it has none. The id, the id without `-cli`, the `program` and each `old_ids` entry must name no
+   other harness. Use the product's own name, not the vendor's (`droid-cli`, not `factory-cli`). A clash
+   with core code fails a test that says "use a longer alias" ([Failures](#failures)).
+2. **Write the files** in [the checklist](#the-checklist).
 3. **Check offline.** Each line runs on any machine; none needs a key.
 
    | # | Command | Expected |
    |---|---|---|
-   | 3a | `GOALCUP_HOME=$(mktemp -d) GOALCUP_SERVER=off pad-out/build/goalcup setup --harness connectors/<id>.toml --yes` | exit 0, `Ready.` then the practice lines. It reads the file each run: fix and rerun, no rebuild |
-   | 3b | `python3 -m unittest scripts/pad/test_pad.py -k HarnessFiles` | `OK` |
-   | 3c | `cargo test --locked --no-fail-fast -p goalcup --test connector_builtin --test connector_versions --test rule_code --test native_safety --test connector_launch --test cli_commands` | `test result: ok.` for each of the 6 targets |
-   | 3d | `cargo test --locked -p goalcup-verify --lib usage::hints` | `test result: ok.` (it runs `every_builtin_usage_table_parses`) |
+   | 3a | `GOALCUP_HOME=$(mktemp -d) GOALCUP_SERVER=off cargo run --locked -q -p goalcup -- setup --harness connectors/<id>.toml --yes` | exit 0, `Ready.` then the practice lines. It reads the file each run: fix and rerun |
    | 3e | `python3 scripts/check-links.py` | exit 0 |
 
    3a loads the file with every [load check](../../docs/CONNECTOR-SCHEMA.md#load-checks) and writes
-   its settings into a throwaway home; it opens nothing. 3c and 3d read the files at their checklist
-   paths, and 3d reads the connectors built into the test binary.
-4. **Commit, rebuild, stamp.** `git commit`, step 2 again, then `git rev-parse HEAD > pad-out/build/commit`.
-   Expected: `pad-out/build/commit` holds the 40-hex HEAD. The pad runs only `pad-out/build`.
-5. **Run the pad.** It calls the model with a real key or sign-in. An agent without one stops here and
-   gives its human the run file.
+   its settings into a throwaway home; it opens nothing. CI runs the cargo and unittest targets.
+4. **Build, stamp and run the pad.** It calls the model with a real key or sign-in. An agent without one
+   stops after step 3 and gives its human the run file.
    ```sh
+   cargo build --release --locked -p goalcup -p goalcup-verify
+   mkdir -p pad-out/build && cp target/release/goalcup target/release/goalcup-verify pad-out/build/
+   git commit                                 # the build holds connectors/*.toml: commit, then rebuild after each edit
+   git rev-parse HEAD > pad-out/build/commit  # the 40-hex HEAD; the pad runs only pad-out/build
    cp scripts/pad/runs/micro.toml pad-out/<id>.toml
    # set: harness = "<id>", key = "<name>", where = "here", prompt = "smoke", minutes = 10
    python3 scripts/pad/pad pad-out/<id>.toml
@@ -166,8 +171,8 @@ the harness on `PATH`. Work from the checkout root. A command whose output diffe
    A harness that only signs in: sign it in once, in a terminal, with
    `GOALCUP_HOME=~/gc-signin/<id> pad-out/build/goalcup setup --harness <id>`; in the run file set
    `key = "none"` and `goalcup_home = "~/gc-signin/<id>"`.
-6. **Hand it to your human, who opens the PR** and states that they read the whole diff
-   ([CONTRIBUTING](../../CONTRIBUTING.md#license-and-who-answers-for-a-pr)). Paste 3a to 3e and
+5. **Hand it to your human, who opens the PR** and states that they read the whole diff
+   ([CONTRIBUTING](../../CONTRIBUTING.md#license-and-who-answers-for-a-pr)). Paste 3a and 3e and
    `row.json`, or "no row" (no pad key: the connector can merge as `not verified`). If the harness keeps
    session files and the row says `local_log: none`, say so. CI runs [the fast gate](../../CONTRIBUTING.md#the-gate).
 
@@ -177,7 +182,7 @@ For wire-only checks while you edit a connector, add `connector = "connectors/<i
 file. The pad then passes the file to `goalcup setup --harness` and `goalcup start --connector`, so a
 connector edit needs no rebuild. `hosts = "<file>"` does the same for a host-list edit. Such a row is a
 check row (`connector copy`), never a tier row. `[usage]` is read from the built-in connector only: check
-C2 and C5 on a rebuilt build (steps 2 and 4).
+C2 and C5 on a rebuilt build (step 4).
 
 ## The bar
 
@@ -205,7 +210,6 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | `ca_env[<i>]: the code sets this variable; ca_env names the harness's own CA variable` | a code-owned CA or proxy variable | name the harness's own variable |
 | `` home.<NAME>: must start with {home}, with no `.`, `..` or empty component `` | a `home` value outside `{home}` | point it under `{home}` |
 | `home.<NAME>: the code sets this variable; home names the harness's own folder variables` | `home` names a variable the code sets (proxy, CA, `NODE_USE_ENV_PROXY`, ...) | delete it: the code sets it for every harness |
-| `checked: must be a version such as 2.2.2` | `checked` holds a `v` or other text `--version` parsing drops | drop the `v` |
 | `native[<i>].name: native row names are unique within a connector` | two `native` rows share a `name` | rename one row |
 | `` native[<i>].root: must start with {home} or {workspace}, with no `.`, `..` or empty component `` | a `root` outside both templates | fix the root |
 | `<key>: must start with {home}, or {workspace} for a file only read, ...` | a file path outside the templates, `..`, or a `*` before the last part | fix the path |
@@ -213,9 +217,8 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | `native[<i>]: reads a file secret_files names; a native row never reads a key file` | a `pattern` covers a key file | narrow `pattern` or `root` |
 | `native[<i>].pattern: <reason>` | the reason is `empty pattern`, `absolute pattern`, `braces or a NUL byte`, ``trailing `**` ``, `empty component`, ``` `.` or `..` component ```, or ``` `**` glued to other text ``` | fix the pattern |
 | `` line <n>: unknown field `<key>`, expected ... `` | a typo, or a key the loader does not know | check [the contract](../../docs/CONNECTOR-SCHEMA.md#the-connector-contract) |
-| `checked: a [[versions]] row holds for it; checked names the base's build` | `checked` matches a row | set `checked` to the base build |
 | `versions[<i>].match: must be a version spec such as 1.x, 0.22.6 or >=1.2,<2` | a bad `match` | fix the spec |
-| `Your network sends traffic through a proxy (...)` or `Something on this computer or network inspects encrypted traffic, ...` after 3a loaded the file | a proxy variable is set, or TLS is inspected | run 3b to 3e here; say so in the PR |
+| `Your network sends traffic through a proxy (...)` or `Something on this computer or network inspects encrypted traffic, ...` after 3a loaded the file | a proxy variable is set, or TLS is inspected | run 3a and 3e here; say so in the PR |
 | `<name> is not installed. Install it, then run the command again.` | `program` is not on `PATH` | install it, or fix `program` |
 | `"<file>" sets <key>, ...` at `goalcup start` | a `refuse_if_set` row matched | delete that key from the harness config |
 | `connector_versions`: `<id>: versions[<i>] (<spec>) is picked by no line of crates/goalcup/tests/fixtures/version-lines.tsv` | no fixture line | add the line ([the checklist](#the-checklist)) |
@@ -224,8 +227,8 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | `native_safety`: `` <file> names `<word>` `` | the id's first word is a word in `native/*.rs` | use a longer alias |
 | `every_builtin_usage_table_parses` fails | an unknown `[usage]` key or `reader`, `thread` or `parent` without `join`, or both `readers` and `thread_db` | fix the table |
 | `pad: <file>: unknown key <key>` | a pad file key the pad does not read | check [the template](templates/pad-harness.toml) |
-| `pad: no <binary> in <dir>: build it with ...` | no build in `pad-out/build` | step 2 and step 4 |
-| `<id>: not verified: no key`, exit 3 | the pad file has `key_kind = "none"` or `not_verified` | nothing ran; set a real `key_kind` to run |
+| `pad: no <binary> in <dir>: build it with ...` | no build in `pad-out/build` | step 4 |
+| `<id>: not verified: no key`, exit 3 | the pad file has `not_verified` | nothing ran; remove it and set a key to run |
 | `setup` line FAIL `goalcup setup exit <n>, ...: <last line>` | goalcup refused; its last line follows | fix what it names |
 | C1 FAIL `listed_hosts_decrypted ...` | the model host is not listed or hinted | add `host_hints`, or the host to `model-hosts.toml` |
 | C1 INCONCLUSIVE `the record holds fewer than 2 model calls and pinned tunnels` | the harness ignored the proxy, or the prompt never reached it | find its proxy switch (`env`); none: facts only |
@@ -242,7 +245,7 @@ Loader refusals print `<file>: <key>: <reason>` or `<file>: line <n>: <message>`
 | Proof | Needs | Machine |
 |---|---|---|
 | Steps 1 to 3 | Rust, Python 3.11, the harness on `PATH` | any Linux or macOS checkout |
-| Step 5 (`where = "here"`, `mode = "micro"`, server off) | `tmux`, a key in `~/.pad-keys/<name>` or a signed-in home | the contributor's machine |
+| Step 4 (`where = "here"`, `mode = "micro"`, server off) | `tmux`, a key in `~/.pad-keys/<name>` or a signed-in home | the contributor's machine |
 | Sandbox rows (`where = "sandbox"`), `cycle`, `full`, staging; the tier (`mode = "full"`, `case = "all"`) | sandbox credentials, `PAD_STAGING_URL`, a staging approval | a maintainer ([the pad](../../docs/OPERATING.md#test-runs-and-the-pad)) |
 | Release rows for `claude-code-cli`, `codex-cli`, `hermes-cli` on `darwin-arm64`, the sign-in chain | the owner's sign-ins | the owner's Mac only ([release rows](../../docs/OPERATING.md#release-rows-on-the-mac)) |
 

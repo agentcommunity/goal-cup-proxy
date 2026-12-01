@@ -1,6 +1,6 @@
 # Gemini CLI harness facts
 
-Connector id: `gemini-cli` · Facts for version: `0.66.0` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `gemini-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Google's public Gemini CLI docs and from strings and source of the 0.66.0 npm package. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/gemini-cli.toml`](../../connectors/gemini-cli.toml))
 

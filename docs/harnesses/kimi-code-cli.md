@@ -1,6 +1,6 @@
 # Kimi Code harness facts
 
-Connector id: `kimi-code-cli` · Facts for version: `2.4.1` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `kimi-code-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Moonshot's public docs and the `2.4.1` npm package run in a build box. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/kimi-code-cli.toml`](../../connectors/kimi-code-cli.toml))
 

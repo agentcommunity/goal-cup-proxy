@@ -1,10 +1,10 @@
 # Amp harness facts
 
-Connector id: `amp-cli` · Facts for version: `0.0.1793275344-g17bf52` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `amp-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Amp's public docs, strings and help text of the shipped npm package, and live runs on macOS arm64 and Linux in October 2026. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/amp-cli.toml`](../../connectors/amp-cli.toml))
 
-Source words: "docs" is [ampcode.com/docs](https://ampcode.com/docs/cli) as read on 2026-10-31; "help" is `amp --help` output; "live" is a logged-in run on `0.0.1791676897-g77c125` or `0.0.1792209635-g24a9fe`, older than the version above; "unknown" is not measured or read.
+Source words: "docs" is [ampcode.com/docs](https://ampcode.com/docs/cli) as read on 2026-10-31; "help" is `amp --help` output; "live" is a logged-in run on `0.0.1791676897-g77c125` or `0.0.1792209635-g24a9fe`, older than the newest build the sheet describes; "unknown" is not measured or read.
 
 ## 1. Run one prompt, in chat mode first
 

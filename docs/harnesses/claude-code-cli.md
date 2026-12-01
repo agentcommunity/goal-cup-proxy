@@ -1,6 +1,6 @@
 # Claude Code harness facts
 
-Connector id: `claude-code-cli` · Facts for version: `2.1.312` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `claude-code-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Anthropic's public Claude Code docs, the npm registry, and Goal Cup runs on macOS and Linux in September and October 2026. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/claude-code-cli.toml`](../../connectors/claude-code-cli.toml))
 

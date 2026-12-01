@@ -1,6 +1,6 @@
 # Kilo CLI harness facts
 
-Connector id: `kilo-cli` · Facts for version: `7.8.25` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `kilo-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Kilo's public docs, the public `Kilo-Org/kilocode` source at `v7.8.25`, and one install of `@kilocode/cli@7.8.25` in a build box. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/kilo-cli.toml`](../../connectors/kilo-cli.toml))
 

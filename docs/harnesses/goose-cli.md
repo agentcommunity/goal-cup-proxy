@@ -1,6 +1,6 @@
 # Goose harness facts
 
-Connector id: `goose-cli` · Facts for version: `1.57.0` · Written by: Goal Cup team · Last checked: 2026-10-31
+Connector id: `goose-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
 Public disclosure: yes. Facts come from Goose's public docs, the public source at `v1.57.0` and the 1.57.0 release binary run in a build box (path and flag checks only). No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/goose-cli.toml`](../../connectors/goose-cli.toml))
 

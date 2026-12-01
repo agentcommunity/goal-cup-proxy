@@ -9,33 +9,32 @@ A sheet alone is a complete contribution: status `facts only` says what to build
 ## The harnesses
 
 This is the one harness table; other pages link here and never copy it. Each Connector links to its
-sheet. Each harness has one connector file, `connectors/<id>.toml`.
-"Wire only" means the model calls are recorded through the proxy, but the session files are not.
-Rows are in connector-id order: a new one goes in its place, not at the end.
+sheet. Each harness has one connector file, `connectors/<id>.toml`. Rows are in connector-id order: a new
+one goes in its place, not at the end. Only the core three are verified by pad rows; every other harness is
+recorded on the same path but unproven. Versions, tiers and the reason for each are in
+[`connectors/tiers.toml`](../../connectors/tiers.toml), the one home for them;
+[`scripts/pad/rows/PAD-RESULTS.md`](../../scripts/pad/rows/PAD-RESULTS.md) shows them with each case, and
+`goalcup start` prints yours. What a harness reaches, where it keeps sessions and what goalcup cannot
+record or stop: the sheet (section 8 holds the limits).
 
-| Harness (version checked) | Connector | Reaches models | Sessions and subagents | What goalcup cannot record or stop |
-|---|---|---|---|---|
-| Amp 0.0.1793275344 | [`amp-cli`](amp-cli.md) | One WebSocket to `ampcode.com`; Amp's servers call the model | No transcript; a metadata log per thread | Provider calls are made on Amp's servers |
-| Claude Code 2.1.312 | [`claude-code-cli`](claude-code-cli.md) | HTTPS to `api.anthropic.com` or a gateway | `projects/<p>/<session>.jsonl`; subagents under `<session>/subagents/` | A settings `env` block that sets a proxy or CA value is refused at start |
-| Cline CLI 3.0.74 | [`cline-cli`](cline-cli.md) | HTTPS to the provider, or Cline's own provider | `data/sessions/<id>/`, index `data/db/sessions.db` | A hub daemon already running may hold another environment. No continue form: `goalcup continue` starts a new Cline session |
-| Codex 0.165.0 | [`codex-cli`](codex-cli.md) | WebSocket and HTTPS to `api.openai.com`; `chatgpt.com` on ChatGPT sign-in | `sessions/YYYY/MM/DD/rollout-*.jsonl`, child threads too | `$CODEX_HOME/.env` overwrites the proxy and CA, so a proxy or CA value there is refused at start; started with `--no-daemon` |
-| GitHub Copilot CLI 1.0.105 | [`copilot-cli`](copilot-cli.md) | HTTPS to `*.githubcopilot.com`, or a provider key | `session-state/<id>/events.jsonl`; `session-store.db`, a search index, is not copied | Sign-in and token exchange to `github.com` and `api.github.com` pass through as tunnels and are not read; `/delegate` runs a cloud agent (sheet section 8) |
-| Crush 0.99.0 | [`crush-cli`](crush-cli.md) | Chat Completions to the provider | `<workspace>/.crush/crush.db`; subagents are child rows | A run started below a repository root that has `.crush` writes `crush.db` there, not where goalcup reads; an unhinted provider stays a tunnel (sheet section 8) |
-| Factory Droid 0.251.0 | [`droid-cli`](droid-cli.md) | A provider key to its base URL; Factory's backend for sign-in and sync | `.factory/sessions/<slug>/<uuid>.jsonl` under the home goalcup sets with `FACTORY_HOME_OVERRIDE` (undocumented; `HOME` stays the participant's) | A separately started `droid daemon` or desktop app keeps its own environment and cannot be stopped by goalcup (sheet section 8) |
-| Gemini CLI 0.66.0 | [`gemini-cli`](gemini-cli.md) | HTTPS to `generativelanguage.googleapis.com`; Code Assist on Google sign-in | `.gemini/tmp/<project>/chats/session-*.jsonl` | `cloudcode-pa.googleapis.com` carries both Code Assist model calls and sign-in calls; remote A2A subagents run elsewhere |
-| Goose 1.57.0 | [`goose-cli`](goose-cli.md) | HTTPS to the provider | `data/sessions/sessions.db`; subagents are rows in it | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
-| Hermes 0.22.5 to 0.22.7 | [`hermes-cli`](hermes-cli.md) | Chat Completions from its gateway process | delegation `manifest.json` and `task-*.log` files under `cache/delegation/live/`; `state.db` is not copied (its search index can hold text out of context) | Its `copilot-acp` child is wire only; goalcup stops the gateway for its own home before and after the run; a proxy or CA value in its `.env` is refused at start |
-| Your own loop (`homemade-agent`), no build checked | [`homemade-cli`](homemade-cli.md) | Whatever your loop calls, through `HTTPS_PROXY` | Any `*.jsonl` it writes below `GOALCUP_TRACE_DIR` | Calls that ignore `HTTPS_PROXY` or the certificate variables, and anything the loop does not trace |
-| Kilo CLI 7.8.25 | [`kilo-cli`](kilo-cli.md) | HTTPS to the provider, Kilo's gateway or Vercel AI Gateway | `kilo.db`, not copied (it holds its sign-in and saved keys); subagents are child sessions, linked from the wire | A provider picked from the built-in catalog is recorded only if its host is on the shared list; otherwise it is a tunnel (sheet section 6) |
-| Kimi Code 2.4.1 | [`kimi-code-cli`](kimi-code-cli.md) | HTTPS to `api.kimi.com`, or a provider in `config.toml` | `sessions/<workspace>/<session>/agents/*/wire.jsonl`; index `session_index.jsonl` | None found |
-| OpenClaw 2026.10.9 | [`openclaw-cli`](openclaw-cli.md) | Chat Completions through provider plugins | `agents/<agent>/agent/openclaw-agent.sqlite`, `state/openclaw.sqlite`; neither is copied (they hold its sign-in), so wire only | Subagents are not recorded on the wire when they run in a Gateway started outside goalcup; its own proxy setting is refused at start (sheet section 8); a workspace its onboarding saves in `openclaw.json` would move the agent out of the project, so it is refused at start (sheet section 1) |
-| OpenCode 1.19.5 and 2.2.2 | [`opencode-cli`](opencode-cli.md) | HTTPS to the chosen provider, or OpenCode's gateway on `opencode.ai` | `opencode.db`, not copied (it holds saved keys and OAuth tokens); subagents are child sessions, linked from the wire | `opencode.ai` serves both the gateway and the console page where a participant copies a key; OpenCode 2 is started `--standalone`, so it does not attach to a shared background server |
-| Qwen Code 0.26.4 | [`qwen-cli`](qwen-cli.md) | Chat Completions to the provider | `projects/<p>/chats/<id>.jsonl`; subagents under `projects/<p>/subagents/` | Its built-in `claude-code` and `codex` subagents are wire only; a settings `proxy` is refused at start |
-
-Tiers live in [`connectors/tiers.toml`](../../connectors/tiers.toml);
-[`scripts/pad/rows/PAD-RESULTS.md`](../../scripts/pad/rows/PAD-RESULTS.md) shows them with the reason and each case,
-and `goalcup start` prints yours. Each product sheet ends with a "Pad result" section that points to the file.
-The full list of limits is in section 8 of each product sheet.
+| Harness | Connector | Status |
+|---|---|---|
+| Amp | [`amp-cli`](amp-cli.md) | recorded, unproven |
+| Claude Code | [`claude-code-cli`](claude-code-cli.md) | verified by pad rows |
+| Cline CLI | [`cline-cli`](cline-cli.md) | recorded, unproven |
+| Codex | [`codex-cli`](codex-cli.md) | verified by pad rows |
+| GitHub Copilot CLI | [`copilot-cli`](copilot-cli.md) | recorded, unproven |
+| Crush | [`crush-cli`](crush-cli.md) | recorded, unproven |
+| Factory Droid | [`droid-cli`](droid-cli.md) | recorded, unproven |
+| Gemini CLI | [`gemini-cli`](gemini-cli.md) | recorded, unproven |
+| Goose | [`goose-cli`](goose-cli.md) | recorded, unproven |
+| Hermes | [`hermes-cli`](hermes-cli.md) | verified by pad rows |
+| homemade-agent | [`homemade-cli`](homemade-cli.md) | your own loop, recorded on the same path |
+| Kilo CLI | [`kilo-cli`](kilo-cli.md) | recorded, unproven |
+| Kimi Code | [`kimi-code-cli`](kimi-code-cli.md) | recorded, unproven |
+| OpenClaw | [`openclaw-cli`](openclaw-cli.md) | recorded, unproven |
+| OpenCode | [`opencode-cli`](opencode-cli.md) | recorded, unproven |
+| Qwen Code | [`qwen-cli`](qwen-cli.md) | recorded, unproven |
 
 ## Not on the list
 
@@ -81,7 +80,7 @@ sheet in its description and does not repeat it.
 ## How to update one
 
 When a release changes something a sheet says (a path, a variable, the session format, an auth
-flow, a host), open a PR that edits the sheet and updates "Facts for version" and "Last checked".
+flow, a host), open a PR that edits the sheet and updates "Last checked".
 If the harness has a connector, change it in the same PR:
 [the skill](../../skills/adding-a-capture-harness/SKILL.md#which-case-is-yours), case "New build, facts changed". A new build of a known harness needs no
 connector change when the sheet's facts still hold: builds are recorded, never refused
