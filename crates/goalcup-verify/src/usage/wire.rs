@@ -13,9 +13,12 @@
 //! A WebSocket message still open when its boot ends (a PART of a new boot, or the end of the
 //! records) is read as cut (PRD-01 section 7).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::LazyLock;
 
 use goalcup_format::{EndReason, FLAG_FIN, Record, StreamKind};
+use regex::Regex;
 use serde_json::Value;
 
 use super::shapes::{self, Client, End, Reply, Server};
@@ -608,6 +611,18 @@ fn sse_event(reply: &mut Reply, shape: Shape, p: &[u8]) {
         reply.finish(End::Ok);
     } else if let Ok(v) = serde_json::from_slice::<Value>(p) {
         reply.event(shape, &v);
+    } else if shape == Shape::Responses
+        && let Ok(text) = std::str::from_utf8(p)
+    {
+        // A recorded mask can replace the bare JSON null with four stars.
+        static MASKED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"([,{]\s*"safety_identifier"\s*:\s*)\*{4}"#).expect("static mask pattern")
+        });
+        if let Cow::Owned(repaired) = MASKED_IDENTIFIER.replace_all(text, "${1}null")
+            && let Ok(v) = serde_json::from_str::<Value>(&repaired)
+        {
+            reply.event(shape, &v);
+        }
     }
 }
 

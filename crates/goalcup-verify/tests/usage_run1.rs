@@ -352,6 +352,35 @@ fn native_leg_joins_codex_threads() {
     assert!(!format!("{:?}", (bare.collect::<Vec<_>>(), &t.threads)).contains(MARK));
 }
 
+#[test]
+fn a_codex_gateway_reply_is_read_and_joins() {
+    let mut done = ev("completed", "gateway", &usage(19, 5, 7, 2).0);
+    done["response"]["safety_identifier"] = Value::Null;
+    let events = sse(&[done]);
+    for (name, masked) in [
+        ("u-gateway-compact", r#""safety_identifier":****"#),
+        ("u-gateway-spaced", r#""safety_identifier" : ****"#),
+    ] {
+        let mut e = Entry::new(name);
+        let reply = events.replace(r#""safety_identifier":null"#, masked);
+        post(
+            &mut e,
+            &json!(["/v1/responses", {"model": "fake-gateway", "stream": true}, 200, reply, true, MAIN]),
+        );
+        rollout(&mut e, MAIN, None, &["00:00:01"]);
+        let mut recs = read_records(&e.seal().join("rec"));
+        edit_event(&mut recs, "start", 0, codex);
+        let t = table(&recs);
+        let call = row(&t, "fake-gateway");
+        assert_eq!(call.outcome, Outcome::Ok, "{name}");
+        assert_eq!(call.join, Some(Join::Matched));
+        assert_eq!(
+            five(&call.tokens),
+            [Some(14), Some(5), None, Some(7), Some(2)]
+        );
+    }
+}
+
 /// A `continue` reads a rollout again from its start: part 1's `spawn_agent` line, with no file
 /// of that child in part 2, names no child of part 2.
 #[test]
