@@ -1544,11 +1544,11 @@ class MiniFixRound(unittest.TestCase):
         self.assertEqual(other["checks"]["C2"], "FAIL")
         self.assertEqual(other["checks"]["C5"], "FAIL")
 
-    def child_row(self, child, calls, root={}, delegations=None):
+    def child_row(self, child, calls, root={}, delegations=None, case="direct", gaps=None):
         """A task-log harness row: one parent thread, one child thread with this window, these call rows."""
         use = {"tokens": {"merged": {"input": 9, "output": 9}}, "coverage": {"unattributed": 0},
                "threads": [dict({"parent": None, "models": {"m": 3}, "wire_calls": 3}, **root), dict({"parent": "t0", "models": {}, "wire_calls": 0}, **child)]}
-        meta = {"connector": "hermes-cli", "case": "direct", "known_box": True, "entry": "e1", "commits_since_start": 1,
+        meta = {"connector": "hermes-cli", "case": case, "known_box": True, "entry": "e1", "commits_since_start": 1,
                 "subagents_by_task_log": True}
         files = {"meta.json": meta, "verify/usage/e1.json": use,
                  "verify/check-local.json": {"exit": 1, "entries": [{"entry": "e1", "counts": {"model_requests": 5}, "checks": []}]}}
@@ -1556,6 +1556,8 @@ class MiniFixRound(unittest.TestCase):
             files["verify/usage/e1.calls.jsonl"] = [{"k": "call", "leg": "wire", "t0": t} for t in calls]
         if delegations is not None:
             files["verify/delegation-windows.json"] = delegations
+        if gaps is not None:
+            files["verify/gaps.json"] = gaps
         return evaluate(files)
 
     def test_task_log_child_needs_a_wire_call_in_its_window(self):  # Task 44
@@ -1582,6 +1584,17 @@ class MiniFixRound(unittest.TestCase):
         row = self.child_row({}, [call], delegations={"another-delegation": window})
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
         row = self.child_row({}, ["2026-11-01T10:06:00Z"], delegations={"t0": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_dodger_needs_pinned_bytes_inside_its_delegation(self):
+        windows = {"t0": {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}}
+        tunnel = {"reason": "pinned", "start": "2026-11-01T10:01:00Z", "end": "2026-11-01T10:02:00Z", "lost": 12}
+        row = self.child_row({}, [], delegations=windows, case="dodger", gaps=[tunnel])
+        self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
+        for gap in (dict(tunnel, end="2026-11-01T10:06:00Z"), dict(tunnel, lost=0), dict(tunnel, reason="tls_refused")):
+            row = self.child_row({}, [], delegations=windows, case="dodger", gaps=[gap])
+            self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+        row = self.child_row({}, [], delegations=windows, gaps=[tunnel])
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
     def test_hermes_delegation_window_uses_complete_snapshots_from_both_ends(self):
