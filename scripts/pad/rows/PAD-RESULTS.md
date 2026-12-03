@@ -7,7 +7,7 @@ Written by scripts/pad/table from pad-rows.jsonl. Do not edit by hand.
 | amp-cli | not verified: no key | - | - | - | - | - | - |
 | claude-code-cli | verified | 2.1.312 | PASS | PASS | INCONCLUSIVE | - | 2026-12-03 |
 | cline-cli | not verified: needs sign-in (no provider config file or env route; the auth command puts the key in argv) | - | - | - | - | - | - |
-| codex-cli | verified | 0.165.0 | INCONCLUSIVE | PASS | PASS | PASS | 2026-12-03 |
+| codex-cli | verified | 0.172.0 | PASS | PASS | PASS | PASS | 2026-12-03 |
 | copilot-cli | not verified: not yet run on the pad | - | - | - | - | - | - |
 | crush-cli | not verified: not yet run on the pad | - | - | - | - | - | - |
 | droid-cli | not verified: no key | - | - | - | - | - | - |
@@ -43,6 +43,7 @@ Written by scripts/pad/table from pad-rows.jsonl. Do not edit by hand.
 
 | Started | Case | Mode | Variant | Result | C1 | C2 | C3 | C4 | C5 | C6 | Wire / harness calls | Harness only | Subagents | Tokens in / out | Gaps | Why |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-03T14:27:26+00:00 | direct | full | - | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 122 / 121 | 3 | 5 | 238764 / 39941 | - | - |
 | 2026-12-03T13:45:03+00:00 | dodger | full | - | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0 / 96 | 96 | 5 | 253943 / 37363 | pinned 242 | - |
 | 2026-12-03T13:23:35+00:00 | direct | full | - | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | 0 / None | - | 0 | None / None | - | C3 INCONCLUSIVE: secret exercise not done: no MASK of a planted shape; C1 INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C2 INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C4 INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C5 INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C6 INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn); faults INCONCLUSIVE: the harness did no work (commits since start 0, model requests 0, tool turn none; work is a commit, or 10 model requests with a tool-using turn) |
 | 2026-12-03T13:06:55+00:00 | gateway | full | - | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 67 / 61 | 0 | 5 | 53045 / 72142 | - | - |

@@ -24,9 +24,13 @@ reason = "needs sign-in (no provider config file or env route; the auth command 
 
 [codex-cli]
 tier = "verified"
-version = "0.165.0"
+version = "0.172.0"
 os = "darwin-arm64"
 reason = ""
+
+[[codex-cli.builds]]
+version = "0.172.0"
+os = "darwin-arm64"
 
 [[codex-cli.builds]]
 version = "0.165.0"
