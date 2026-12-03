@@ -64,9 +64,13 @@ reason = "not yet run on the pad"
 
 [hermes-cli]
 tier = "verified"
-version = "0.22.6"
+version = "0.23.4"
 os = "darwin-arm64"
 reason = "subagents shown by their task logs, not tied to individual calls"
+
+[[hermes-cli.builds]]
+version = "0.23.4"
+os = "darwin-arm64"
 
 [[hermes-cli.builds]]
 version = "0.22.6"
