@@ -134,6 +134,46 @@ def loads(text=None, path=None):
     return got if isinstance(got, dict) else {}
 
 
+def delegation_windows(rows, snapshot):
+    """The recorded file-write times of a Hermes delegation's start and completion manifests."""
+    boot, active, starts, ends = None, {}, {}, {}
+    for row in rows:
+        kind, sid = row.get("k"), row.get("sid")
+        key = (boot, sid)
+        if kind == "part":
+            boot = row.get("boot")
+        elif kind == "open" and row.get("skind") == "snapshot":
+            meta = row.get("meta") or {}
+            match = re.fullmatch(r"delegation-manifest:(?:[^/]+/)*([^/]+)/manifest\.json", str(meta.get("path")))
+            stamp = meta.get("mtime_ns")
+            if match and type(stamp) is int and 0 < stamp < 2**63:
+                active[key] = (match[1], stamp, meta.get("size"))
+        elif kind == "gap":
+            active.pop(key, None)
+        elif kind == "end" and (opened := active.pop(key, None)):
+            delegation, stamp, size = opened
+            if row.get("reason") != "complete" or row.get("seen") != size:
+                continue
+            body = snapshot(f"{boot}.{sid}") or ""
+            manifest = loads(body) if len(body.encode()) == size else {}
+            started = manifest.get("started")
+            if manifest.get("delegation_id") != delegation or not isinstance(started, str) or not started:
+                continue
+            completed = manifest.get("completed")
+            if completed is not None and (not isinstance(completed, str) or not completed):
+                continue
+            times = ends if completed else starts
+            times[delegation] = min(stamp, times.get(delegation, stamp))
+
+    def iso(ns):
+        seconds, fraction = divmod(ns, 1_000_000_000)
+        return (datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+                + datetime.timedelta(microseconds=fraction // 1_000)).isoformat()
+
+    return {d: {"first": iso(start), "last": iso(ends[d])}
+            for d, start in starts.items() if d in ends and start < ends[d]}
+
+
 LINUX = sys.platform.startswith("linux")  # else (macOS) ps and lsof stand in for /proc; Linux keeps its /proc reads
 
 
@@ -598,6 +638,20 @@ class Run:
         except subprocess.TimeoutExpired:
             return []
         return [d for d in map(loads, r.stdout.splitlines()) if d.get("k") == kind]
+
+    def task_log_windows(self, entry):
+        def dump(*args):
+            r = sh(["nice", "-n", "19", tool("goalcup-verify"), "dump", *args, entry],
+                   timeout=max(1, self.left()), cwd=self.run)
+            return map(loads, r.stdout.splitlines()) if r.returncode == 0 else ()
+
+        def snapshot(stream):
+            return "".join(d.get("text", "") for d in dump("--kind", "data", "--sid", stream, "--text"))
+
+        try:
+            return delegation_windows(dump(), snapshot)
+        except subprocess.TimeoutExpired:
+            return {}
 
     def mask_values(self, e):
         """The start event's mask_values object (PRD-05), or None; a `dump --kind event` line carries the event's own keys.
@@ -1158,6 +1212,9 @@ class Run:
                 if name.startswith("secrets"):
                     argv = argv + more + ["status.json"] * (name == "secrets")
                 exits[name] = self.verify_cmd(argv, None if name == "usage" else name + ".json")[0]
+            if self.h.get("subagents_by_task_log") and (got or not on):
+                windows = self.task_log_windows(f if got else e)
+                write(self.path("verify", "delegation-windows.json"), json.dumps(windows), 0o644)
             if self.s.get("repo"):  # C3's git scan: known values in every object of the project; code the agent wrote may hold shapes
                 try:
                     with subprocess.Popen(["git", "-C", self.project, "cat-file", "--batch-all-objects", "--batch"],
