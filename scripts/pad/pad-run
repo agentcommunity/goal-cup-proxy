@@ -174,6 +174,44 @@ def delegation_windows(rows, snapshot):
             for d, start in starts.items() if d in ends and start < ends[d]}
 
 
+def observed_task_windows(rows):
+    """The interval between recorded appends to each intact Hermes task stream."""
+    boot, wall, mono = None, None, None
+    active, windows = {}, {}
+    for row in rows:
+        kind = row.get("k")
+        if kind in ("part", "link"):
+            if kind == "part":
+                boot = row.get("boot")
+            wall, mono = pc.when(row.get("wall")), row.get("mono")
+            continue
+        key = (boot, row.get("sid"))
+        if kind == "open" and row.get("skind") == "native":
+            meta = row.get("meta") or {}
+            match = re.fullmatch(r"delegation:(?:[^/]+/)*([^/]+/task-\d+)\.log", str(meta.get("path")))
+            if match and meta.get("from") == 0:
+                active[key] = (match[1], 0, None, None)
+        elif kind == "data" and (stream := active.get(key)):
+            task, offset, first, last = stream
+            size, tick = row.get("len"), row.get("t")
+            if (row.get("off") != offset or type(size) is not int or size <= 0
+                    or type(tick) is not int or not wall or type(mono) is not int):
+                active.pop(key)
+                continue
+            at = wall + datetime.timedelta(microseconds=(tick - mono) // 1_000)
+            if last and at < last:
+                active.pop(key)
+            else:
+                active[key] = (task, offset + size, first or at, at)
+        elif kind == "gap":
+            active.pop(key, None)
+        elif kind == "end" and (stream := active.pop(key, None)):
+            task, size, first, last = stream
+            if row.get("reason") == "complete" and row.get("seen") == size and first and first < last:
+                windows[task] = {"first": first.isoformat(), "last": last.isoformat()}
+    return windows
+
+
 LINUX = sys.platform.startswith("linux")  # else (macOS) ps and lsof stand in for /proc; Linux keeps its /proc reads
 
 
@@ -649,7 +687,8 @@ class Run:
             return "".join(d.get("text", "") for d in dump("--kind", "data", "--sid", stream, "--text"))
 
         try:
-            return delegation_windows(dump(), snapshot)
+            rows = list(dump())
+            return observed_task_windows(rows) | delegation_windows(rows, snapshot)
         except subprocess.TimeoutExpired:
             return {}
 

@@ -1586,6 +1586,25 @@ class MiniFixRound(unittest.TestCase):
         row = self.child_row({}, ["2026-11-01T10:06:00Z"], delegations={"t0": window})
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
+    def test_hermes_task_log_can_prove_its_observed_window_before_delegation_ends(self):
+        child = {"id": "t0/task-0"}
+        window = {"first": "2026-11-01T10:01:00Z", "last": "2026-11-01T10:03:00Z"}
+        row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-0": window})
+        self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
+        row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-1": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_recorded_task_window_requires_an_intact_stream(self):
+        part = {"k": "part", "boot": 0, "wall": "2026-11-01T10:00:00Z", "mono": 0}
+        opened = {"k": "open", "sid": 7, "skind": "native", "meta": {"path": "delegation:d/task-0.log", "from": 0}}
+        first = {"k": "data", "sid": 7, "t": 60_000000000, "off": 0, "len": 8}
+        last = {"k": "data", "sid": 7, "t": 180_000000000, "off": 8, "len": 4}
+        end = {"k": "end", "sid": 7, "reason": "complete", "seen": 12}
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, last, end]), {
+            "d/task-0": {"first": "2026-11-01T10:01:00+00:00", "last": "2026-11-01T10:03:00+00:00"}})
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, dict(last, off=9), end]), {})
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, last, dict(end, reason="cut_at_seal")]), {})
+
     def test_hermes_dodger_needs_pinned_bytes_inside_its_delegation(self):
         windows = {"t0": {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}}
         tunnel = {"reason": "pinned", "start": "2026-11-01T10:01:00Z", "end": "2026-11-01T10:02:00Z", "lost": 12}
