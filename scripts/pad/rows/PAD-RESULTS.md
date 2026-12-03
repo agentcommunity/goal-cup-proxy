@@ -7,7 +7,7 @@ Written by scripts/pad/table from pad-rows.jsonl. Do not edit by hand.
 | amp-cli | not verified: no key | - | - | - | - | - | - |
 | claude-code-cli | verified | 2.1.312 | PASS | PASS | INCONCLUSIVE | - | 2026-12-03 |
 | cline-cli | not verified: needs sign-in (no provider config file or env route; the auth command puts the key in argv) | - | - | - | - | - | - |
-| codex-cli | verified | 0.165.0 | INCONCLUSIVE | PASS | PASS | INCONCLUSIVE | 2026-12-03 |
+| codex-cli | verified | 0.165.0 | INCONCLUSIVE | PASS | PASS | PASS | 2026-12-03 |
 | copilot-cli | not verified: not yet run on the pad | - | - | - | - | - | - |
 | crush-cli | not verified: not yet run on the pad | - | - | - | - | - | - |
 | droid-cli | not verified: no key | - | - | - | - | - | - |
@@ -63,6 +63,7 @@ Written by scripts/pad/table from pad-rows.jsonl. Do not edit by hand.
 
 | Started | Case | Mode | Variant | Result | C1 | C2 | C3 | C4 | C5 | C6 | Wire / harness calls | Harness only | Subagents | Tokens in / out | Gaps | Why |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-03T14:06:27+00:00 | direct | full | kill-recorder@3 kill-recorder@5 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 96 / 90 | 7 | 5 | 178294 / 34671 | recorder_down 2 | - |
 | 2026-12-01T08:08:54+00:00 | direct | full | kill-recorder@3 kill-recorder@5 | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | INCONCLUSIVE | None / None | - | 0 | None / None | - | C3 INCONCLUSIVE: no scan of the local record and the run's files; C3 INCONCLUSIVE: the run certificate key is not in the known values; C3 INCONCLUSIVE: no MASK counts by rule in verify/secrets.json; C1 INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C2 INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C4 INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C5 INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn); C6 INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn); faults INCONCLUSIVE: the harness did no work (commits since start None, model requests None, tool turn none; work is a commit, or 10 model requests with a tool-using turn) |
 | 2026-11-05T21:52:06+00:00 | direct | full | kill-recorder@3 kill-recorder@5 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 180 / 171 | - | 6 | 254302 / 82487 | recorder_down 2 | - |
 | 2026-11-05T08:45:26+00:00 | direct | full | kill-recorder@3 kill-recorder@5 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 163 / 154 | - | 6 | 233675 / 53469 | recorder_down 2 | - |
