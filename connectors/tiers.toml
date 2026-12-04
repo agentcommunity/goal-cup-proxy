@@ -8,9 +8,13 @@ reason = "no key"
 
 [claude-code-cli]
 tier = "verified"
-version = "2.1.312"
+version = "2.1.332"
 os = "darwin-arm64"
 reason = ""
+
+[[claude-code-cli.builds]]
+version = "2.1.332"
+os = "darwin-arm64"
 
 [[claude-code-cli.builds]]
 version = "2.1.312"
@@ -24,9 +28,13 @@ reason = "needs sign-in (no provider config file or env route; the auth command 
 
 [codex-cli]
 tier = "verified"
-version = "0.165.0"
+version = "0.172.0"
 os = "darwin-arm64"
 reason = ""
+
+[[codex-cli.builds]]
+version = "0.172.0"
+os = "darwin-arm64"
 
 [[codex-cli.builds]]
 version = "0.165.0"
@@ -64,9 +72,13 @@ reason = "not yet run on the pad"
 
 [hermes-cli]
 tier = "verified"
-version = "0.22.6"
+version = "0.23.4"
 os = "darwin-arm64"
 reason = "subagents shown by their task logs, not tied to individual calls"
+
+[[hermes-cli.builds]]
+version = "0.23.4"
+os = "darwin-arm64"
 
 [[hermes-cli.builds]]
 version = "0.22.6"
