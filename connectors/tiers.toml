@@ -8,9 +8,13 @@ reason = "no key"
 
 [claude-code-cli]
 tier = "verified"
-version = "2.1.312"
+version = "2.1.332"
 os = "darwin-arm64"
 reason = ""
+
+[[claude-code-cli.builds]]
+version = "2.1.332"
+os = "darwin-arm64"
 
 [[claude-code-cli.builds]]
 version = "2.1.312"
