@@ -14,7 +14,7 @@ use goalcup::connector::{ConnectorRef, HomeLock, HostList, LaunchPlan, NativeSou
 use goalcup::watchdog::{
     self, CaPem, HarnessFacts, StartFacts, ToRecorder, ToWatchdog, read_line, send_line,
 };
-use goalcup_format::Record;
+use goalcup_format::{Record, index_name, read::read_index};
 use serde_json::to_value;
 use std::collections::BTreeMap;
 use std::io::BufReader;
@@ -384,10 +384,10 @@ fn watchdog_end_real_killed_recorder_restarts() {
             let s = status()?;
             (s["boot"] == 0 && s["pid"].as_u64()? > 0).then(|| s["pid"].as_u64())?
         });
-        // A boot that dies before its first LINK leaves its number to the next, so wait for one.
-        let counts = entry_dir.join("counts.jsonl");
-        until("a link", || {
-            std::fs::metadata(&counts).ok().filter(|m| m.len() > 0)
+        // Recovery reuses the boot number if the recorder dies before its first indexed LINK.
+        let index = entry_dir.join("rec").join(index_name(0));
+        until("an indexed link", || {
+            read_index(&index).ok()?.into_iter().next()
         });
         // SAFETY: a signal to one pid, the recorder's.
         unsafe { libc::kill(first as libc::pid_t, libc::SIGKILL) };
