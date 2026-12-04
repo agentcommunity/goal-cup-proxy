@@ -475,14 +475,34 @@ def usage_checks(r, few):
     bound = [t for t in threads if not (logs and dig(t, "t_parent"))]
     if logs and len(bound) < len(threads):
         r.why.append("subagents shown by their task logs, not tied to calls")
-        # Not tied to calls is not "never recorded": each child's window must hold a wire call, else its calls are unproven.
-        # The verifier gives a task-log child no times (it takes first/last from call rows), so such a child runs inside its parent's span.
+        # A task log needs model traffic in its window. A dodger deliberately records the pinned connection as a GAP.
+        # A child without call times uses a finished delegation, an observed task window, or its parent's call span.
         wire = [when(dig(c, "c_t0")) for c in r.calls or [] if dig(c, "c_leg") == "wire"]
+        traffic = [(t, t) for t in wire if t]
+        dodger = r.meta.get("case") == "dodger"
+        if dodger:
+            for gap in load(r.folder, "verify/gaps.json") or []:
+                lost = gap.get("lost") if isinstance(gap, dict) else None
+                if type(lost) is int and lost > 0 and gap.get("reason") == "pinned":
+                    start, end = when(gap.get("start")), when(gap.get("end"))
+                    if start and end and start.tzinfo and end.tzinfo and start < end:
+                        traffic.append((start, end))
         root = next(((when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if not dig(t, "t_parent")), (None, None))
-        spans = [(when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if dig(t, "t_parent")]
-        spans = [s if s[0] and s[1] else root for s in spans]
+        windows = {}
+        for delegation, window in items(load(r.folder, "verify/delegation-windows.json")):
+            if isinstance(window, dict):
+                start, end = when(window.get("first")), when(window.get("last"))
+                if start and end and start.tzinfo and end.tzinfo and start < end:
+                    windows[delegation] = (start, end)
+        spans = []
+        for t in threads:
+            if parent := dig(t, "t_parent"):
+                child = (when(dig(t, "t_first")), when(dig(t, "t_last")))
+                fallback = windows.get(str(parent)) or windows.get(str(t.get("id"))) or root
+                spans.append(child if all(child) else fallback)
         r.flag(any(not (a and b) for a, b in spans), "C2", "INCONCLUSIVE", "no time window in the report for a subagent or its parent, so its calls are not shown")
-        r.flag(any(a and b and not any(x and a <= x <= b for x in wire) for a, b in spans), "C2", "INCONCLUSIVE",
+        r.flag(any(a and b and not any(a <= start and end <= b for start, end in traffic) for a, b in spans),
+               "C2", "INCONCLUSIVE", "no wire call or pinned traffic inside a subagent's time window" if dodger else
                "no wire call inside a subagent's time window")
     r.flag(any(not (dig(t, "t_wire") or dig(t, "t_native")) for t in bound), "C2", "FAIL",
            "a thread with no wire calls and no native stream")

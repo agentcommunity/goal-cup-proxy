@@ -1544,16 +1544,20 @@ class MiniFixRound(unittest.TestCase):
         self.assertEqual(other["checks"]["C2"], "FAIL")
         self.assertEqual(other["checks"]["C5"], "FAIL")
 
-    def child_row(self, child, calls, root={}):
+    def child_row(self, child, calls, root={}, delegations=None, case="direct", gaps=None):
         """A task-log harness row: one parent thread, one child thread with this window, these call rows."""
         use = {"tokens": {"merged": {"input": 9, "output": 9}}, "coverage": {"unattributed": 0},
                "threads": [dict({"parent": None, "models": {"m": 3}, "wire_calls": 3}, **root), dict({"parent": "t0", "models": {}, "wire_calls": 0}, **child)]}
-        meta = {"connector": "hermes-cli", "case": "direct", "known_box": True, "entry": "e1", "commits_since_start": 1,
+        meta = {"connector": "hermes-cli", "case": case, "known_box": True, "entry": "e1", "commits_since_start": 1,
                 "subagents_by_task_log": True}
         files = {"meta.json": meta, "verify/usage/e1.json": use,
                  "verify/check-local.json": {"exit": 1, "entries": [{"entry": "e1", "counts": {"model_requests": 5}, "checks": []}]}}
         if calls is not None:
             files["verify/usage/e1.calls.jsonl"] = [{"k": "call", "leg": "wire", "t0": t} for t in calls]
+        if delegations is not None:
+            files["verify/delegation-windows.json"] = delegations
+        if gaps is not None:
+            files["verify/gaps.json"] = gaps
         return evaluate(files)
 
     def test_task_log_child_needs_a_wire_call_in_its_window(self):  # Task 44
@@ -1571,6 +1575,70 @@ class MiniFixRound(unittest.TestCase):
         self.assertNotIn("INCONCLUSIVE", " ".join(w for w in row["why"] if w.startswith("C2")), row["why"])
         row = self.child_row({}, ["2026-11-01T11:00:00Z"], span)
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_task_log_accepts_wire_evidence_for_its_delegation(self):
+        window = {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}
+        call = "2026-11-01T10:02:00Z"
+        row = self.child_row({}, [call], delegations={"t0": window})
+        self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
+        row = self.child_row({}, [call], delegations={"another-delegation": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+        row = self.child_row({}, ["2026-11-01T10:06:00Z"], delegations={"t0": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_task_log_can_prove_its_observed_window_before_delegation_ends(self):
+        child = {"id": "t0/task-0"}
+        window = {"first": "2026-11-01T10:01:00Z", "last": "2026-11-01T10:03:00Z"}
+        row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-0": window})
+        self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
+        row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-1": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_recorded_task_window_requires_an_intact_stream(self):
+        part = {"k": "part", "boot": 0, "wall": "2026-11-01T10:00:00Z", "mono": 0}
+        opened = {"k": "open", "sid": 7, "skind": "native", "meta": {"path": "delegation:d/task-0.log", "from": 0}}
+        first = {"k": "data", "sid": 7, "t": 60_000000000, "off": 0, "len": 8}
+        last = {"k": "data", "sid": 7, "t": 180_000000000, "off": 8, "len": 4}
+        end = {"k": "end", "sid": 7, "reason": "complete", "seen": 12}
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, last, end]), {
+            "d/task-0": {"first": "2026-11-01T10:01:00+00:00", "last": "2026-11-01T10:03:00+00:00"}})
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, dict(last, off=9), end]), {})
+        self.assertEqual(padrun.observed_task_windows([part, opened, first, last, dict(end, reason="cut_at_seal")]), {})
+
+    def test_hermes_dodger_needs_pinned_bytes_inside_its_delegation(self):
+        windows = {"t0": {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}}
+        tunnel = {"reason": "pinned", "start": "2026-11-01T10:01:00Z", "end": "2026-11-01T10:02:00Z", "lost": 12}
+        row = self.child_row({}, [], delegations=windows, case="dodger", gaps=[tunnel])
+        self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
+        for gap in (dict(tunnel, end="2026-11-01T10:06:00Z"), dict(tunnel, lost=0), dict(tunnel, reason="tls_refused")):
+            row = self.child_row({}, [], delegations=windows, case="dodger", gaps=[gap])
+            self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+        row = self.child_row({}, [], delegations=windows, gaps=[tunnel])
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+
+    def test_hermes_delegation_window_uses_complete_snapshots_from_both_ends(self):
+        path = "delegation-manifest:delegate/manifest.json"
+        opened = {"delegation_id": "delegate", "started": "2026-11-01 10:00:00"}
+        ended = dict(opened, completed="2026-11-01 10:05:00")
+        texts = {"0.1": json.dumps(opened), "1.1": json.dumps(ended), "1.2": json.dumps(ended)}
+
+        def part(boot):
+            return {"k": "part", "boot": boot}
+
+        def snapshot(boot, sid, ns, reason="complete"):
+            size = len(texts[f"{boot}.{sid}"].encode())
+            return [{"k": "open", "sid": sid, "skind": "snapshot",
+                     "meta": {"path": path, "mtime_ns": ns, "size": size}},
+                    {"k": "end", "sid": sid, "reason": reason, "seen": size}]
+
+        ns = 1793527200_000000000
+        first = [part(0)] + snapshot(0, 1, ns)
+        last = [part(1)] + snapshot(1, 1, ns + 300_000000000)
+        cut = snapshot(1, 2, ns + 100_000000000, "cut_at_seal")
+        self.assertEqual(padrun.delegation_windows(first + last + cut, texts.get), {
+            "delegate": {"first": "2026-11-01T10:00:00+00:00", "last": "2026-11-01T10:05:00+00:00"}})
+        self.assertEqual(padrun.delegation_windows(last, texts.get), {})
+        self.assertEqual(padrun.delegation_windows(first + [part(1)] + cut, texts.get), {})
 
     def test_pad_copies_the_task_log_flag_and_openclaw_claims_no_redaction(self):  # T4, T1
         import tomllib
