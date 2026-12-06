@@ -476,7 +476,8 @@ def usage_checks(r, few):
     if logs and len(bound) < len(threads):
         r.why.append("subagents shown by their task logs, not tied to calls")
         # A task log needs model traffic in its window. A dodger deliberately records the pinned connection as a GAP.
-        # A child without call times uses a finished delegation, an observed task window, or its parent's call span.
+        # A child without call times uses its own observed task window, else its finished delegation's window.
+        # Never the parent's call span: that is built from the parent's calls, so it always holds one.
         wire = [when(dig(c, "c_t0")) for c in r.calls or [] if dig(c, "c_leg") == "wire"]
         traffic = [(t, t) for t in wire if t]
         dodger = r.meta.get("case") == "dodger"
@@ -487,7 +488,6 @@ def usage_checks(r, few):
                     start, end = when(gap.get("start")), when(gap.get("end"))
                     if start and end and start.tzinfo and end.tzinfo and start < end:
                         traffic.append((start, end))
-        root = next(((when(dig(t, "t_first")), when(dig(t, "t_last"))) for t in threads if not dig(t, "t_parent")), (None, None))
         windows = {}
         for delegation, window in items(load(r.folder, "verify/delegation-windows.json")):
             if isinstance(window, dict):
@@ -498,7 +498,7 @@ def usage_checks(r, few):
         for t in threads:
             if parent := dig(t, "t_parent"):
                 child = (when(dig(t, "t_first")), when(dig(t, "t_last")))
-                fallback = windows.get(str(parent)) or windows.get(str(t.get("id"))) or root
+                fallback = windows.get(str(t.get("id"))) or windows.get(str(parent)) or (None, None)
                 spans.append(child if all(child) else fallback)
         r.flag(any(not (a and b) for a, b in spans), "C2", "INCONCLUSIVE", "no time window in the report for a subagent or its parent, so its calls are not shown")
         r.flag(any(a and b and not any(a <= start and end <= b for start, end in traffic) for a, b in spans),
