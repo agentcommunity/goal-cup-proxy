@@ -241,7 +241,9 @@ fn run_start_rule_takes_by_max_of_mtime_and_ctime_in_whole_seconds() {
     let old = stat(dir.path(), "old").unwrap();
     let secs = old.mtime_ns.max(old.ctime_ns) / 1_000_000_000 + 1;
     let since = UNIX_EPOCH + Duration::from_secs(secs as u64);
-    while SystemTime::now() < since {
+    // File times come from the kernel's coarse clock, which can lag SystemTime::now() by a tick:
+    // wait past `since` so a file written next cannot be stamped in the second before it.
+    while SystemTime::now() < since + Duration::from_millis(100) {
         std::thread::sleep(Duration::from_millis(20));
     }
     let mut t = T::new(since);
