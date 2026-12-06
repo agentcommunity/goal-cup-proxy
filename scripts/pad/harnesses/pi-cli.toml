@@ -1,0 +1,31 @@
+# Pad data for Pi (PRD-12 section 6): test data, never connector data; goalcup never reads it.
+# Vendor pages read 27 Nov 2026, under https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/:
+# quickstart.md (npm install, pi --version), providers.md (auth.json shape, DEEPSEEK_API_KEY, AI_GATEWAY_API_KEY),
+# settings.md (defaultProvider, defaultModel), slash-commands.md (/quit). Model ids and the provider id
+# vercel-ai-gateway are in the 1.7.0 package's catalog (pi-ai dist/providers).
+# Measured on Linux x86_64, 27 Nov 2026: the install line with a scratch prefix, the version line, the deepseek auth.json
+# shape (read by Pi, the made-up key refused by the provider) and /quit. Not run: a working key, the gateway route,
+# subagents, and the box image (Pi needs Node 22.19 or newer).
+version = "1.7.0"
+version_cmd = "pi --version"
+install = "npm i -g --ignore-scripts @earendil-works/pi-coding-agent@1.7.0"
+key_kind = "deepseek"
+key_route = "file"
+key_file = "{home}/auth.json"
+key_line = '{"deepseek": {"type": "api_key", "key": "{key}"}}'
+# Pad data for the dodger copy only (section 2): provider deepseek calls https://api.deepseek.com.
+model_host = "api.deepseek.com"
+exit_keys = '/quit\r'
+subagent_word = "subagent"    # Pi has none built in
+keep_going = true
+
+[direct]
+model = "deepseek-flash"
+files = { "settings.json" = "direct/pi-cli-settings.json" }
+
+[gateway]
+model = "deepseek/deepseek-v4.1-flash"
+files = { "settings.json" = "gateway/pi-cli-settings.json" }
+key_route = "file"
+key_file = "{home}/auth.json"
+key_line = '{"vercel-ai-gateway": {"type": "api_key", "key": "{key}"}}'

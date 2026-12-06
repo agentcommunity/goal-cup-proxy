@@ -1,0 +1,25 @@
+# Pi; facts in docs/harnesses/pi-cli.md. Values read from the @earendil-works/pi-coding-agent 1.7.0 package and
+# its docs on 27 Nov 2026. Pi asks no approval before a tool call, so there is no no_prompts row.
+id = "pi-cli"
+name = "Pi"
+program = "pi"
+checked = "1.7.0"
+resume = ["--continue"]
+# The session variable beats a `sessionDir` setting, a project's one included, so sessions stay where they are read.
+home = { PI_CODING_AGENT_DIR = "{home}", PI_CODING_AGENT_SESSION_DIR = "{home}/sessions" }
+env = { PI_SKIP_VERSION_CHECK = "1" }
+# A credential's `env` in auth.json beats the process environment for that provider; Bedrock picks its proxy from it
+# (pi-ai dist/api/bedrock-converse-stream.js).
+refuse_if_set = [{ file = "{home}/auth.json", keys = ["*.env.HTTPS_PROXY", "*.env.https_proxy", "*.env.ALL_PROXY", "*.env.all_proxy", "*.env.NO_PROXY", "*.env.no_proxy"] }]
+host_hints = [
+  { file = "{home}/models.json", key = "providers.*.baseUrl" },
+  { file = "{home}/models.json", key = "providers.*.models.*.baseUrl" },
+  { file = "{home}/auth.json", key = "*.env.AZURE_OPENAI_BASE_URL" },
+  { file = "{home}/auth.json", key = "*.env.LLAMA_BASE_URL" },
+]
+hint_env = ["AZURE_OPENAI_BASE_URL", "LLAMA_BASE_URL"]
+secret_files = ["{home}/auth.json", "{home}/models.json", "{home}/mcp.json", "{home}/mcp-auth.json"]
+native = [{ name = "sessions", root = "{home}/sessions", pattern = "**/*.jsonl" }]
+first_screen = "If Pi has no model sign-in yet, type /login first. If Pi asks whether to trust the project folder (it does when the folder holds .pi settings or .agents skills), choose Trust."
+end_note = "To start Pi again, use goalcup continue. The resume command Pi prints runs outside the recorder."
+skills_dir = "{home}/skills"
