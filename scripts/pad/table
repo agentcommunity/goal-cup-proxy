@@ -83,7 +83,7 @@ def harness_file(cid, sha=None):
         text = (ROOT / rel).read_text(encoding="utf-8") if (ROOT / rel).is_file() else None
     return None if text is None else tomllib.loads(text)
 
-def passed(r):  # PASS, or every check PASS but C3 not exercised (Hermes sends no plant back)
+def passed(r):  # PASS, or every check PASS but C3 not exercised (any harness: a plant not sent back is not tested)
     c3 = [w for w in r.get("why") or [] if str(w).startswith("C3 INCONCLUSIVE")]
     return r.get("result") == "PASS" or (all(g(r.get("checks"), c) == "PASS" for c in CHECKS if c != "C3")
                                          and g(r.get("checks"), "C3") == "INCONCLUSIVE" and c3

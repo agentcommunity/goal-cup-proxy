@@ -1569,11 +1569,9 @@ class MiniFixRound(unittest.TestCase):
             self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", (calls, row["why"]))
         row = self.child_row({}, ["2026-11-01T10:02:00Z"])  # no window on the child or its parent
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
-        # The verifier gives a Hermes task-log child no times: the parent's span stands in for it.
+        # The parent's own call span never stands in for a child: it always holds the parent's calls.
         span = {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}
         row = self.child_row({}, ["2026-11-01T10:02:00Z"], span)
-        self.assertNotIn("INCONCLUSIVE", " ".join(w for w in row["why"] if w.startswith("C2")), row["why"])
-        row = self.child_row({}, ["2026-11-01T11:00:00Z"], span)
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
     def test_hermes_task_log_accepts_wire_evidence_for_its_delegation(self):
@@ -1592,6 +1590,10 @@ class MiniFixRound(unittest.TestCase):
         row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-0": window})
         self.assertEqual(row["checks"]["C2"], "PASS", row["why"])
         row = self.child_row(child, ["2026-11-01T10:02:00Z"], delegations={"t0/task-1": window})
+        self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
+        # The child's own window wins over its wider delegation's: a call elsewhere in the delegation proves nothing.
+        wide = {"first": "2026-11-01T10:00:00Z", "last": "2026-11-01T10:05:00Z"}
+        row = self.child_row(child, ["2026-11-01T10:04:00Z"], delegations={"t0/task-0": window, "t0": wide})
         self.assertEqual(row["checks"]["C2"], "INCONCLUSIVE", row["why"])
 
     def test_hermes_recorded_task_window_requires_an_intact_stream(self):
