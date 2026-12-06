@@ -1,17 +1,24 @@
 # Weekly update pull requests. Each one goes through review like any other change: the CI
 # `check` job and, before it merges, the gate (README.md, "The gate"). A dependency update to the
 # upload Worker ships with the next `wrangler deploy` from main.
+#
+# Paused until after the cup (set back to the default of 5 in February 2027):
+# `open-pull-requests-limit: 0` stops routine version bumps, which would change GUARDED files
+# (Cargo.toml, Cargo.lock) and void the release pad rows. Security alerts stay on.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
   - package-ecosystem: npm
     directory: /server/worker
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
