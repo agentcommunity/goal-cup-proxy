@@ -12,8 +12,8 @@ the database must change, the SQL (the website's migration, mirrored in
 (applied) for `stored_bytes` and `chunk_count`. The purge of expired device requests needs
 `20261127173807` (applied 27 Nov 2026). The staging Worker's `x-goalcup-deployment` header needs
 `20261130224007` (applied 30 Nov 2026). Then run `npm test` in
-`server/worker` and the full-tier `upload_worker.rs`, which runs the real client against the Worker
-under `wrangler dev` (`sh scripts/gate.sh full` runs both).
+`server/worker` and `upload_worker.rs`, which runs the real client against the Worker under
+`wrangler dev` (`sh scripts/gate.sh fast --part rest` runs both).
 
 Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/receipt`, `/abandon`, `/seal`), signing and the signed `ack` in chunk answers, `last_ack`, `manifest_sha256` and `connector_dir_sha256`, the `tracer_version` alias, heartbeat `vitals`, and the per-run size limit as `413 quota_exceeded` (only a practice run has a limit now, answered `410`; see the chunk call).
 
