@@ -652,16 +652,34 @@ fn screen_with(extra: &str, setup: Option<Value>) -> String {
 const ROWS: &str =
     "no_prompts = [{ file = \"{home}/s.json\", key = \"permission\", value = \"allow\" }]\n";
 
-/// A connector whose approvals are switched off by settings rows only: setup ran for another
-/// harness, so its rows were never written and the start says so.
+/// A connector whose approvals are switched off by settings rows only: the last setup was for
+/// this harness and said no, so the start says the harness still asks.
 #[test]
 fn start_says_when_this_harness_still_asks() {
+    for no in [
+        json!({"v": 1, "harness": "tester"}),
+        json!({"v": 1, "harness": "tester", "prompts_off": false}),
+    ] {
+        let screen = screen_with(ROWS, Some(no));
+        assert!(
+            screen.contains(&text::no_prompts_left("Tester")),
+            "{screen}"
+        );
+    }
+}
+
+/// `setup.json` holds the last setup only: one for another harness, or none, says nothing about
+/// this harness's rows, so a settings-rows-only connector gets no line.
+#[test]
+fn start_says_nothing_when_setup_names_another_harness_or_none() {
     let other = json!({"v": 1, "harness": "other", "prompts_off": true});
-    let screen = screen_with(ROWS, Some(other));
-    assert!(
-        screen.contains(&text::no_prompts_left("Tester")),
-        "{screen}"
-    );
+    for setup in [Some(other), None] {
+        let screen = screen_with(ROWS, setup);
+        assert!(
+            !screen.contains(&text::no_prompts_left("Tester")),
+            "{screen}"
+        );
+    }
 }
 
 #[test]
