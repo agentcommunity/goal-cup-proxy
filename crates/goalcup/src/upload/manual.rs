@@ -25,6 +25,9 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 
+/// The ticks spent waiting for `upload.lock` before [`run`] calls `waits`.
+const SAYS_WAIT: u32 = 5;
+
 /// What `goalcup upload` found or did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -64,14 +67,29 @@ pub enum Outcome {
 /// the run key recover needs. A sealed entry with nothing left on disk to check against (every
 /// part pruned and `upload.json` lost) is decided by the server: `AlreadyThere` when it holds the
 /// entry sealed, `Stuck` otherwise.
-pub fn run(entry_dir: &Path, run_dir: &Path, ids: (&str, &str), keep: bool) -> Outcome {
+/// `waits` is called once, after 5 s spent waiting for `upload.lock`: one PUT of the other uploader
+/// may take hours, and the caller says so.
+pub fn run(
+    entry_dir: &Path,
+    run_dir: &Path,
+    ids: (&str, &str),
+    keep: bool,
+    waits: &dyn Fn(),
+) -> Outcome {
+    let mut waited = 0;
     let held = loop {
         if recording(entry_dir) {
             return Outcome::StillRecording;
         }
         match state::lock_upload(entry_dir) {
             Some(held) => break held,
-            None => std::thread::sleep(TICK),
+            None => {
+                waited += 1;
+                if waited == SAYS_WAIT {
+                    waits();
+                }
+                std::thread::sleep(TICK);
+            }
         }
     };
     if recording(entry_dir) {

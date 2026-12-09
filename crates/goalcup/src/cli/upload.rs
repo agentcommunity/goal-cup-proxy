@@ -29,7 +29,8 @@ pub fn run(part: Option<String>) -> ExitCode {
     for entry in parts {
         let dir = run_dir(&home, &found.run).join(&entry);
         let keep = super::var("GOALCUP_KEEP_PARTS").is_some_and(|v| v == "1");
-        let out = send(&dir, &found.run_dir, (&found.run, &entry), keep);
+        let waits = || println!("{}", text::upload_waits(&entry));
+        let out = send(&dir, &found.run_dir, (&found.run, &entry), keep, &waits);
         println!("{}", outcome_line(&dir, &out, &entry, &found.run));
         if !matches!(
             out,

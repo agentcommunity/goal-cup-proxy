@@ -130,7 +130,7 @@ fn upload(run: &Path, entry: &Path, keep: bool) -> Outcome {
 fn upload_as(run: &Path, entry: &Path, id: &str, keep: bool) -> Outcome {
     let (run_dir, entry, id) = (run.to_path_buf(), entry.to_path_buf(), id.to_owned());
     common::within(common::HANG, move || {
-        goalcup::upload::manual::run(&entry, &run_dir, (RUN_ID, &id), keep)
+        goalcup::upload::manual::run(&entry, &run_dir, (RUN_ID, &id), keep, &|| ())
     })
 }
 
@@ -232,6 +232,27 @@ fn it_refuses_while_a_recorder_holds_rec_lock() {
     assert_eq!(upload(dir.path(), &entry, false), Outcome::StillRecording);
     drop(uploading);
     assert!(fake.chunks().is_empty() && fake.heartbeats().is_empty());
+}
+
+/// Another uploader holds `upload.lock` and no recorder runs: the wait is said once, and the
+/// upload goes on when the lock is let go.
+#[test]
+fn it_says_once_that_it_waits_for_another_uploader() {
+    let fake = FakeWorker::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (entry, _) = sealed(dir.path(), &fake, DEADLINE);
+    let other = state::lock_upload(&entry).unwrap();
+    let (said, heard) = std::sync::mpsc::channel();
+    let (run_dir, e) = (dir.path().to_path_buf(), entry.clone());
+    let sending = std::thread::spawn(move || {
+        let waits = || said.send(()).unwrap();
+        goalcup::upload::manual::run(&e, &run_dir, (RUN_ID, ENTRY), false, &waits)
+    });
+    assert!(heard.recv_timeout(common::HANG).is_ok(), "the wait is said");
+    assert!(fake.chunks().is_empty(), "nothing is sent while it waits");
+    drop(other);
+    assert_eq!(sending.join().unwrap(), Outcome::Done);
+    assert!(heard.try_recv().is_err(), "said once");
 }
 
 fn parts(entry: &Path) -> Vec<Vec<u8>> {

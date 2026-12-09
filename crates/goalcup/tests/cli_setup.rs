@@ -293,6 +293,7 @@ fn answering_n_still_writes_update_off_and_leaves_no_prompts() {
     let before = snapshot(home.home());
     let (code, all) = setup_tty(&home, &fake.path(), &["--harness", &c.id], "\nn\n");
     assert_eq!(code, Some(0), "{all}");
+    assert!(all.contains(&text::no_prompts_left(&c.name)), "{all}");
     only_ours(&home, &c, &before);
     let iso = isolated_home(&home.goalcup_home(), &c.id);
     let value = |row: &connector::SettingRow| {
