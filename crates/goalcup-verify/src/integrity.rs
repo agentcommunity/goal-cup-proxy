@@ -341,6 +341,9 @@ struct Pass {
     frame_down: usize,
     cadence_t: u64,
     suspend: u64,
+    /// The unexplained nanoseconds of a late COUNT, and where: a `suspend` after it, before the
+    /// next LINK, can still explain them.
+    late_count: Option<(u64, At)>,
     regular_link_t: Option<u64>,
     last_count_wall: u64,
     // Per entry.
@@ -643,6 +646,7 @@ impl Pass {
                 mono_ns,
                 hash,
             } => {
+                self.settle_late_count();
                 self.links += 1;
                 if it.link_ok == Some(false) {
                     self.fail("inv2", "a link hash does not recompute", at);
@@ -875,9 +879,17 @@ impl Pass {
             }
             "suspend" => {
                 let ns = m.get("ns").and_then(Value::as_u64).unwrap_or(0);
-                sat([&mut self.suspend], [ns]);
+                // After a wake the recorder writes the COUNT first: the sleep lies before it.
+                match self.late_count {
+                    Some((g, at)) => {
+                        let rest = g.saturating_sub(ns);
+                        self.late_count = (rest > CADENCE_NS).then_some((rest, at));
+                    }
+                    None => sat([&mut self.suspend], [ns]),
+                }
             }
             "count" => {
+                self.settle_late_count();
                 let d = differ(&Value::Object(m), &self.cur);
                 if !d.is_empty() {
                     let why = format!("a COUNT does not equal the recount: {}", d.join(", "));
@@ -890,8 +902,7 @@ impl Pass {
                 // A recovery frame's COUNT stands at the dead boot's last kept LINK, so a late one is
                 // a real silence too.
                 if gap > CADENCE_NS {
-                    let why = format!("no COUNT for {} s within a boot", gap / 1_000_000_000);
-                    self.fail("recorder_alive", &why, at);
+                    self.late_count = Some((gap, at));
                 }
                 (self.cadence_t, self.suspend, self.last_count_wall) = (self.t, 0, at.2);
                 self.at_count = Some(self.cur.clone());
@@ -937,8 +948,17 @@ impl Pass {
         r
     }
 
+    /// A late COUNT no `suspend` explained by the next LINK, COUNT or the boot's end fails.
+    fn settle_late_count(&mut self) {
+        if let Some((g, at)) = self.late_count.take() {
+            let why = format!("no COUNT for {} s within a boot", g / 1_000_000_000);
+            self.fail("recorder_alive", &why, at);
+        }
+    }
+
     /// Closes the boot: cadence until its last regular link, native ends, totals.
     fn end_boot(&mut self) {
+        self.settle_late_count();
         if let Some(t) = self.regular_link_t.take() {
             let gap = t
                 .saturating_sub(self.cadence_t)
