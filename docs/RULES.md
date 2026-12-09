@@ -107,13 +107,13 @@ The latest possible run ends 192 hours after the window opens.
 - Answering a permission prompt is typing too, so set your harness up in setup to run without them.
   `goalcup setup` offers to set this for you, in the harness's own home under goalcup or, where the
   harness has only a launch flag for it, by adding that flag when goalcup starts it. It never
-  changes your own settings (D86; [guide](PARTICIPANT-GUIDE.md#3-set-up)).
+  changes your own settings ([guide](PARTICIPANT-GUIDE.md#3-set-up)).
 - The review works out who said each message from what the model saw and how the harness structures its
   messages. That is a detection, not a proof. An organizer reviews a message it cannot explain.
 - Goal Cup Proxy never sends anything to the agent, and never relays, edits or blocks your input: no
   reminders, no automatic "keep going", no automatic restart. `goalcup continue` is yours to run.
 - For your harness's goal mode, ask for it in your prompt in plain words; never type `/goal`.
-- The agent may run `goalcup time-left` to ask how much time the run has left (D66). It is an answer
+- The agent may run `goalcup time-left` to ask how much time the run has left. It is an answer
   the agent asks for; Goal Cup Proxy never sends it anything.
 - `goalcup seal` refuses to run inside the agent's session, so the agent does not stop itself by accident. You may
   run `goalcup seal` yourself from another terminal. It asks first, then stops the agent and ends the

@@ -99,9 +99,9 @@ that the participant followed the rules. Anything that behaves worse than stated
 - **A self-built goalcup looks like the release.** The `start` event names only the version, and the
   server checks only the version number the client sends when it opens a run, so a patched goalcup
   can write a record that passes. [RULES](docs/RULES.md#goal-cup-proxy-auth-and-privacy) require the official build.
-- **Local files can change before upload.** The record is synced at most every 5 seconds and
-  uploaded as it grows. A same-user process can rewrite the local files in that window. After
-  upload, the server's copy is what counts.
+- **Local files can change before upload.** The record is uploaded as it grows. A same-user
+  process can rewrite a local part file until that file's bytes are uploaded. With the upload blocked,
+  that is the whole run. After upload, the server's copy is what counts.
 
 ## Out of scope
 

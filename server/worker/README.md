@@ -326,16 +326,17 @@ Use rollback when a deploy is bad and you know the last good version.
 1. Run `git switch main && git pull --ff-only` and `npm ci`. Deploy from `main` only.
 2. Run `npx wrangler deployments list` (before). Save the output. Each row shows its version id. Pick the
    version that was live before the bad deploy.
-3. Run `npx wrangler rollback <version-id> --message "<reason>"`. Answer the prompt.
-4. Run `npx wrangler deployments list` again (after). Check that `ingest.agentcommunity.org` still routes to
+3. Run `npx wrangler versions view <version-id>`. It must show the current `EVENT_ID` and
+   `MIN_COMPETITION_VERSION`. If no earlier version does, switch maintenance on and ask the owner.
+4. Run `npx wrangler rollback <version-id> --message "<reason>"`. Answer the prompt.
+5. Run `npx wrangler deployments list` again (after). Check that `ingest.agentcommunity.org` still routes to
    `goalcup-ingest` ([Deploy checks](#deploy-checks), rule 3).
-5. Confirm: `curl -s https://ingest.agentcommunity.org/v1/health` answers `{"status":"ok"}`. Then run the
+6. Confirm: `curl -s https://ingest.agentcommunity.org/v1/health` answers `{"status":"ok"}`. Then run the
    maintenance state check: a rollback to a version deployed without maintenance ends maintenance.
 
 A rollback restores the code and the variables of that version. It does not undo a database migration or
 change R2. Never roll back to a version deployed before 1.0 ([Deploy checks](#deploy-checks), rule 5).
-To see which `EVENT_ID` a version carries, run `npx wrangler versions view <version-id>`. If you
-cannot find a good version, switch maintenance on and ask the owner.
+If you cannot find a good version, switch maintenance on and ask the owner.
 
 ### Logs
 

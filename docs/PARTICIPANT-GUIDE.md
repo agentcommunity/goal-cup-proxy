@@ -65,8 +65,8 @@ It starts no run and needs no GitHub. Run it again whenever it names something t
 
 1. **Harness.** Pick the harness you will use, or pass `--harness <id>`; the ids are in
    [the harness list](harnesses/README.md). Use the id wherever this page says `<id>`. It prints the
-   harness name, version and path. A harness that is not installed gets "Install it, then run
-   goalcup setup again."
+   harness name, version and path. A harness that is not installed gets "<Harness> is not
+   installed. Install it, then run the command again."
 2. **Sign in.** Press Enter and the harness opens in a home that Goal Cup keeps for it, never in your
    own `~/.claude`, `~/.codex` or the like. Sign in there, or paste your API key when it asks, then
    quit the harness. The sign-in is the harness's own file in that home; the project folder's

@@ -10,7 +10,7 @@ A sheet alone is a complete contribution: status `facts only` says what to build
 
 This is the one harness table; other pages link here and never copy it. Each Connector links to its
 sheet. Each harness has one connector file, `connectors/<id>.toml`. Rows are in connector-id order: a new
-one goes in its place, not at the end. Only the core three are verified by pad rows; every other harness is
+one goes in its place, not at the end. Only the core three are verified, on macOS (Apple silicon), by pad rows; every other harness is
 recorded on the same path but unproven. Versions, tiers and the reason for each are in
 [`connectors/tiers.toml`](../../connectors/tiers.toml), the one home for them;
 [`scripts/pad/rows/PAD-RESULTS.md`](../../scripts/pad/rows/PAD-RESULTS.md) shows them with each case, and
@@ -20,15 +20,15 @@ record or stop: the sheet (section 8 holds the limits).
 | Harness | Connector | Status |
 |---|---|---|
 | Amp | [`amp-cli`](amp-cli.md) | recorded, unproven |
-| Claude Code | [`claude-code-cli`](claude-code-cli.md) | verified by pad rows |
+| Claude Code | [`claude-code-cli`](claude-code-cli.md) | verified on macOS (Apple silicon) by pad rows |
 | Cline CLI | [`cline-cli`](cline-cli.md) | recorded, unproven |
-| Codex | [`codex-cli`](codex-cli.md) | verified by pad rows |
+| Codex | [`codex-cli`](codex-cli.md) | verified on macOS (Apple silicon) by pad rows |
 | GitHub Copilot CLI | [`copilot-cli`](copilot-cli.md) | recorded, unproven |
 | Crush | [`crush-cli`](crush-cli.md) | recorded, unproven |
 | Factory Droid | [`droid-cli`](droid-cli.md) | recorded, unproven |
 | Gemini CLI | [`gemini-cli`](gemini-cli.md) | recorded, unproven |
 | Goose | [`goose-cli`](goose-cli.md) | recorded, unproven |
-| Hermes | [`hermes-cli`](hermes-cli.md) | verified by pad rows |
+| Hermes | [`hermes-cli`](hermes-cli.md) | verified on macOS (Apple silicon) by pad rows |
 | homemade-agent | [`homemade-cli`](homemade-cli.md) | your own loop, recorded on the same path |
 | Kilo CLI | [`kilo-cli`](kilo-cli.md) | recorded, unproven |
 | Kimi Code | [`kimi-code-cli`](kimi-code-cli.md) | recorded, unproven |

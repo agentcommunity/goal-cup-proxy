@@ -305,6 +305,8 @@ or the client's own count to the deadline. Fix the server and the runs catch up.
 | Wrong run is the main run | An account has one main run; a later competition start replaced it. `GET /v1/runs/{id}` on the first shows `ends_at` = the second's start. This is by design. |
 | Emails are late | The cron hands at most 200 to the website's email queue each 5-minute tick, oldest first, and the backlog drains by itself. If none arrive, look for `tick claimNotices:` in `npx wrangler tail`, then at the website's email queue. |
 | A secret leaked (Supabase, GitHub, Cloudflare) | Revoke it at its provider, create a new one, `npx wrangler secret put` it, deploy. Treat the old value as public. |
+| A bad client release | Run `gh release edit <previous tag> --latest`. If `MIN_COMPETITION_VERSION` was raised to the bad version, lower it by pull request and deploy ([steps](../server/worker/README.md#set-the-minimum-competition-version)). Email the participants who installed it. |
+| A security advisory against a crate the shipped binaries link | Run `cargo update -p <crate> --precise <version>`, run the release rows ([Release rows on the Mac](#release-rows-on-the-mac)), then release ([Releasing](#releasing)). |
 
 **A bug in goalcup during the event.** The owner finds the open runs it hits by `tracer_version` on each run's
 newest row in `goal_cup_tracer.entries` (a read-only SELECT; no API shows it). Fix it on `main` and
