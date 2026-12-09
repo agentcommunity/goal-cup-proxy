@@ -408,7 +408,10 @@ fn text_output_holds_no_control_byte_from_the_record() {
         .output()
         .unwrap();
     for b in out.stdout.iter().chain(&out.stderr) {
-        assert!(*b >= 0x20 || matches!(*b, b'\n' | b'\t'), "control byte {b:#x}");
+        assert!(
+            *b >= 0x20 || matches!(*b, b'\n' | b'\t'),
+            "control byte {b:#x}"
+        );
     }
 }
 
@@ -425,7 +428,15 @@ fn open_streams_are_listed_in_order() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| s.as_str().unwrap().split_once('.').unwrap().1.parse().unwrap())
+        .map(|s| {
+            s.as_str()
+                .unwrap()
+                .split_once('.')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap()
+        })
         .collect();
     assert!(open.len() >= 12, "{open:?}");
     assert!(open.windows(2).all(|w| w[0] < w[1]), "{open:?}");

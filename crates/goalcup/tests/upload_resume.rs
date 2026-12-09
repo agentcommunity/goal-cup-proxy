@@ -395,7 +395,10 @@ fn caught_up_sets_last_ok_once_and_an_idle_tick_changes_nothing() {
     while r.tick(&b) == Step::Again {}
     let first = r.j();
     assert_eq!(first.state, State::CaughtUp, "{first:?}");
-    assert!(first.last_ok.is_some(), "the caught-up transition sets last_ok");
+    assert!(
+        first.last_ok.is_some(),
+        "the caught-up transition sets last_ok"
+    );
     assert_eq!(r.fake.chunks().len(), stored, "nothing was sent");
     // `last_ok` has a resolution of one second.
     thread::sleep(Duration::from_millis(1100));

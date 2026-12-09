@@ -29,6 +29,25 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(fixtures().join(name)).unwrap()
 }
 
+/// Every key and value of the fixture `name` is in `read`, the program's type written back. The
+/// types of `upload.json` and `cursors.json` default every field, so a renamed field would parse to
+/// its default: this is what sees it.
+fn keeps_every_value(name: &str, read: &impl serde::Serialize) {
+    fn within(want: &Value, got: &Value, at: &str) {
+        match (want, got) {
+            (Value::Object(want), Value::Object(got)) => {
+                for (k, v) in want {
+                    let got = got.get(k).unwrap_or(&Value::Null);
+                    within(v, got, &format!("{at}.{k}"));
+                }
+            }
+            _ => assert_eq!(want, got, "{at}"),
+        }
+    }
+    let want: Value = serde_json::from_slice(&fixture(name)).unwrap();
+    within(&want, &serde_json::to_value(read).unwrap(), name);
+}
+
 #[test]
 fn server_json_written_by_1_2_0_is_read() {
     let sj = read_json::<ServerJson>(&server_json(&fixtures())).expect("server.json parses");
@@ -45,6 +64,7 @@ fn status_json_written_by_1_2_0_is_read() {
 fn upload_json_written_by_1_2_0_is_read() {
     let up = state::read(&fixtures()).expect("upload.json parses");
     assert_eq!(up.state, State::Done);
+    keeps_every_value("upload.json", &up);
 }
 
 #[test]
@@ -58,7 +78,9 @@ fn cursors_json_written_by_1_2_0_is_read() {
         part: "rec-00000000000000000000.gcr.zst".into(),
         index_len: 158,
     };
-    assert_eq!(Cursors::read(&fixtures()).durable, Some(durable));
+    let cursors = Cursors::read(&fixtures());
+    assert_eq!(cursors.durable, Some(durable));
+    keeps_every_value("cursors.json", &cursors);
 }
 
 #[test]

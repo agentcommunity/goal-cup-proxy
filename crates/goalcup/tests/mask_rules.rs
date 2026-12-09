@@ -657,9 +657,14 @@ fn a_pgp_private_key_block_is_starred() -> Res {
     Ok(())
 }
 
-/// An armored PGP public key block is no secret and stays raw.
+/// An armored PGP public key block, message or signature is no secret and stays raw.
 #[test]
 fn a_pgp_public_key_block_is_left_alone() -> Res {
-    assert_clear(&masker()?, &common::pgp_block("PUBLIC"));
+    let m = masker()?;
+    let public = common::pgp_block("PUBLIC");
+    assert_clear(&m, &public);
+    for kind in ["MESSAGE", "SIGNATURE"] {
+        assert_clear(&m, &public.replace("PUBLIC KEY BLOCK", kind));
+    }
     Ok(())
 }
