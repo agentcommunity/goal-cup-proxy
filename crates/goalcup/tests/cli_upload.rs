@@ -135,6 +135,11 @@ fn a_server_that_is_down_is_said_before_the_part_is_sent() {
         lines[1].starts_with("Upload: not reaching the server"),
         "{said}"
     );
+    let trying = "This command keeps trying until you stop it. Nothing is lost.";
+    assert!(
+        lines[1].ends_with(trying) && !said.contains("by itself"),
+        "{said}"
+    );
     assert_eq!(said.matches("not reaching the server").count(), 1, "{said}");
     assert!(lines.last().unwrap().starts_with("Upload: done."), "{said}");
 }

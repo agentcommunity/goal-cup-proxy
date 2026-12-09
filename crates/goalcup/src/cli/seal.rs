@@ -71,8 +71,11 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
         if !std::io::stdin().is_terminal() {
             return fail(text::SEAL_NEEDS_TERMINAL);
         }
-        // Only a watchdog ends its harness; one `goalcup recover` started is not told apart here.
-        let stops = matches!(target, Some((.., libc::SIGUSR1))) && harness_alive();
+        // Only a watchdog ends its harness, and not one `goalcup recover` started: the part has
+        // one watchdog at a time and every later one is recover's, which logs that it started.
+        let stops = matches!(target, Some((.., libc::SIGUSR1)))
+            && harness_alive()
+            && !super::log::has(&dir, "watchdog_recovered");
         eprint!("{}", text::seal_question(stops.then_some(name)));
         let mut answer = String::new();
         let _ = std::io::stdin().lock().read_line(&mut answer);

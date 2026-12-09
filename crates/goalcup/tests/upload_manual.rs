@@ -280,7 +280,8 @@ fn it_says_that_it_starts_then_a_failed_position_then_the_state() {
             heard.push(match s {
                 Said::Waits => "waits",
                 Said::Starts => "starts",
-                Said::Now(u) if u.state == State::Waiting && u.last_error.is_some() => "down",
+                Said::Down(u) if u.state == State::Waiting && u.last_error.is_some() => "down",
+                Said::Down(_) => "other",
                 Said::Now(u) if u.state == State::Sending => "sending",
                 // Before the first answer is taken: `waiting` with no error.
                 Said::Now(u) if u.state == State::Waiting => "idle",

@@ -35,7 +35,12 @@ pub enum Said<'a> {
     /// The server is asked now what it holds, and the rest is sent. Said once, before the first
     /// call, which waits for a server that does not answer with no cap of its own.
     Starts,
-    /// The upload's state after a chunk or a failed call, and on every tick while it waits.
+    /// The first read of the server's position failed: the state as `waiting` with the error.
+    /// The send loop has not started, so more than a chunk may pass before the next word.
+    Down(&'a UploadJson),
+    /// The send loop's state after a chunk or a failed call, and on every tick while it waits.
+    /// Within the loop only a chunk on its way keeps [`run`] from saying this for a minute:
+    /// it is said after every call, and every other call ends within 30 s.
     Now(&'a UploadJson),
 }
 
@@ -247,7 +252,7 @@ fn position(
         let mut now = lock(j).clone();
         now.state = State::Waiting;
         now.last_error = Some(LastError::new(SystemTime::now(), class, status, text));
-        says(Said::Now(&now));
+        says(Said::Down(&now));
         let wait = b.fail(Mono::now(), e.retry_after().map(Duration::from_secs));
         log_failure(entry_dir, "position", class.word(), status, wait);
         while !b.due(Mono::now()) {
@@ -318,6 +323,9 @@ impl Entry {
             };
             self.b.final_beat(now, &f, &self.j, &self.word);
             self.tried = true;
+            if let Some(says) = all.as_mut() {
+                says(Said::Now(&lock(&self.j)));
+            }
         }
         while self.s.tick(&Mono::now, &Bound::OnDisk, true, &self.j) == Step::Again {
             let Some(says) = all.as_mut() else { break };

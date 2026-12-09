@@ -479,7 +479,8 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
 If bytes are still waiting, the line reads "Upload: ... still waits on this computer. Run goalcup
 upload before <time>, when you are online. Nothing is lost yet." Run `goalcup upload`; it is safe
 to run again. It says when it starts on a part, prints the "Upload:" line again as the upload
-moves or cannot reach the server, and names each part by its number in `goalcup status` (Part 1 is
+moves or cannot reach the server (it keeps trying until you stop it), says once a minute that a
+slow piece is still being sent, and names each part by its number in `goalcup status` (Part 1 is
 the oldest). When another goalcup is already sending the part, it says so and waits. The server
 takes uploads until 24 hours after the run ends, because the run's
 credential ends then. After that time the line says the server closed the run, and what is still on

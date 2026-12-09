@@ -1015,10 +1015,29 @@ fn class_words(class: Class) -> &'static str {
     }
 }
 
-/// The `Upload:` line of `upload.json` at `now`. When nothing will send the part by itself (`end`),
-/// bytes still waiting, or an end the server has not heard, name `goalcup upload` and `upload_by`;
-/// after `upload_by` they cannot be sent (section 5 rule 8).
-pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
+/// Who sends what a part still has waiting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sends {
+    /// The recorder's upload thread: it goes up by itself.
+    Recorder,
+    /// `goalcup upload` or `goalcup seal`, for as long as it runs.
+    Command,
+    /// Nothing: the participant has to run `goalcup upload`.
+    Nobody,
+}
+
+impl Sends {
+    /// With no command sending: nobody once nothing sends the part by itself (`end`).
+    pub fn left(end: bool) -> Sends {
+        if end { Sends::Nobody } else { Sends::Recorder }
+    }
+}
+
+/// The `Upload:` line of `upload.json` at `now`. When nothing will send the part by itself
+/// (`Sends::Nobody`), bytes still waiting, or an end the server has not heard, name `goalcup
+/// upload` and `upload_by`; after `upload_by` they cannot be sent (section 5 rule 8).
+pub fn upload_line(u: &UploadJson, now: u64, who: Sends) -> String {
+    let end = who == Sends::Nobody;
     let t = |s: Option<&String>| s.map(String::as_str).and_then(super::unix_of);
     let by_at = t(u.upload_by.as_ref());
     let by = by_at.map(local_clock);
@@ -1091,10 +1110,15 @@ pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
             let why = err
                 .map(|e| format!(" ({})", class_words(e.class)))
                 .unwrap_or_default();
-            let rest = if u.waiting_bytes > 0 {
-                format!(" {waiting} waits here and goes up by itself.")
-            } else {
-                String::new()
+            // A command sends only while it runs: "by itself" would be false for it.
+            let trying = " This command keeps trying until you stop it.";
+            let rest = match (who, u.waiting_bytes > 0) {
+                (Sends::Command, true) => format!(" {waiting} waits here.{trying}"),
+                (Sends::Command, false) => trying.to_owned(),
+                (Sends::Recorder | Sends::Nobody, true) => {
+                    format!(" {waiting} waits here and goes up by itself.")
+                }
+                (Sends::Recorder | Sends::Nobody, false) => String::new(),
             };
             format!("Upload: not reaching the server{since}{why}.{rest} Nothing is lost.")
         }
@@ -1245,7 +1269,7 @@ pub fn seal_dead_harness_unknown(name: &str) -> String {
     )
 }
 
-/// `stops` names the harness this seal ends: one that runs under a live watchdog.
+/// `stops` names the harness this seal ends: one that runs under the watchdog that started it.
 pub fn seal_question(stops: Option<&str>) -> String {
     let stops = stops.map(|n| format!("stops {n} and ")).unwrap_or_default();
     format!("Sure? This {stops}ends this part. [y/N] ")
@@ -1465,6 +1489,11 @@ pub fn upload_waits(part: usize) -> String {
         "Another goalcup on this computer is sending part {part} now. This waits until it is \
          done. Ctrl-C here is safe: the other one keeps sending."
     )
+}
+
+/// `goalcup upload` and `goalcup seal`, once a minute while one chunk is on its way.
+pub fn upload_still(part: usize, mins: u64) -> String {
+    format!("Part {part}: still sending. This piece has taken {mins} min so far.")
 }
 
 /// `goalcup upload` and `goalcup seal`, before the server is asked: the upload waits for the

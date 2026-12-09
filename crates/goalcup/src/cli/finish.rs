@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::status::by_count;
+use super::text::Sends;
 use super::{ServerJson, text};
 use crate::pipeline::status::{Mode, Status};
 use crate::upload::state::{self as up, UploadJson};
@@ -177,7 +178,7 @@ pub fn screen(
     // The wrap-up sends while the recorder lives: only then is the end screen not the last word.
     let end = !super::alive(st.pid, st.start_id);
     if let Some(u) = upload {
-        out += &format!("{}\n", text::upload_line(u, now, end));
+        out += &format!("{}\n", text::upload_line(u, now, Sends::left(end)));
     }
     out += &format!("{}\n", text::details_at(log));
     Ok(out)
@@ -300,7 +301,7 @@ pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
     while recorder() {
         if let Some(u) = up::read(entry_dir) {
             if pace.due(&u) {
-                say(&text::upload_line(&u, super::now(), false));
+                say(&text::upload_line(&u, super::now(), Sends::Recorder));
             }
             if matches!(
                 u.state,
@@ -317,6 +318,6 @@ pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
     }
     // The wrap-up is over: nothing sends this part by itself now.
     if let Some(u) = up::read(entry_dir) {
-        say(&text::upload_line(&u, super::now(), true));
+        say(&text::upload_line(&u, super::now(), Sends::Nobody));
     }
 }

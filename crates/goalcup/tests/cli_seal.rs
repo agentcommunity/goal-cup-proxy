@@ -315,11 +315,8 @@ fn harness_status(harness: &Stand) -> serde_json::Value {
         "started": "2026-11-07T10:00:00Z", "exit": null}})
 }
 
-/// The question says seal stops the harness only where it does: under a live watchdog. A no there
-/// changes nothing and says the part still records.
-#[test]
-fn the_question_names_a_harness_its_watchdog_will_stop() {
-    let w = World::new(Mode::Recording);
+/// A recording part whose harness runs under a live watchdog; gives both stand-ins.
+fn watched_world(w: &World) -> (Stand, Stand) {
     let harness = stand_in(w.scratch.path(), "h", "USR1 TERM INT HUP", &w.notes());
     let wd = stand_in(w.scratch.path(), "wd", "USR1 TERM", &w.notes());
     put(
@@ -328,6 +325,15 @@ fn the_question_names_a_harness_its_watchdog_will_stop() {
         &with(Mode::Recording, harness_status(&harness)),
     );
     w.watchdog(&wd);
+    (harness, wd)
+}
+
+/// The question says seal stops the harness only where it does: under the watchdog that started
+/// it. A no there changes nothing and says the part still records.
+#[test]
+fn the_question_names_a_harness_its_watchdog_will_stop() {
+    let w = World::new(Mode::Recording);
+    let _stands = watched_world(&w);
     let (code, said) = asked_no(&w);
     assert_eq!(code, Some(1), "{said}");
     assert!(
@@ -340,6 +346,21 @@ fn the_question_names_a_harness_its_watchdog_will_stop() {
     );
     std::thread::sleep(Duration::from_millis(300));
     assert!(!w.hit() && !w.sealed());
+}
+
+/// A watchdog `goalcup recover` started leaves the harness running when the part is sealed, and
+/// its log line says it is one: the question does not say it stops the harness.
+#[test]
+fn the_question_does_not_name_a_harness_under_a_recovered_watchdog() {
+    let w = World::new(Mode::Recording);
+    let _stands = watched_world(&w);
+    goalcup::cli::log::line(&w.dir(), "watchdog_started", &[]);
+    goalcup::cli::log::line(&w.dir(), "watchdog_recovered", &[]);
+    let (code, said) = asked_no(&w);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("Sure? This ends this part. [y/N] "), "{said}");
+    assert!(!said.contains("stops"), "{said}");
+    assert!(said.contains("The part is still recording."), "{said}");
 }
 
 /// A dead part whose harness runs on: seal leaves that harness alone, so the question does not
