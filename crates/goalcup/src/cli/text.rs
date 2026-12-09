@@ -247,8 +247,11 @@ pub const SERVER_OFF: &str = "Server check skipped: GOALCUP_SERVER=off, so nothi
 
 pub fn server_unreachable(e: &ServerError) -> String {
     let said = match e {
-        ServerError::Transport(cause) => format!("goalcup could not reach its server ({cause})."),
-        e => format!("goalcup checked its server: {e}."),
+        ServerError::Transport(cause) => format!(
+            "could not reach its server ({cause}). Check that this computer is online and that no \
+             firewall blocks goalcup."
+        ),
+        e => format!("checked its server: {e}."),
     };
     format!("{said} A run needs it to start.")
 }

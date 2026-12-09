@@ -552,6 +552,7 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
 | `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
+| `could not reach its server (<cause>). Check that this computer is online and that no firewall blocks goalcup. A run needs it to start. Nothing was created.` | Go online, allow goalcup through the firewall, and run `start` again. |
 
 These two are warnings, not refusals: the folder looks synced (a sync client may upload `.env.local`
 and your token), and a folder is on NFS or SMB, where file locks may not hold. A synced folder is
