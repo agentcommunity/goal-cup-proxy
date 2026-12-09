@@ -566,20 +566,25 @@ writes each email and picks the address, and a staging Worker's all go to `deliv
 parameter. All but
 `claimNotices` and `purgeDevices` read `Db.runsForTick(now)` (open runs, and runs that ended in the
 last 48 hours). Every notice is decided here, never in a request handler. The constants (20 minutes
-of silence, idle at 3 and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked,
+of silence, idle at 3 and 6 hours, an hour and 5 minutes to wait for the commit, 5 minutes before GitHub is asked,
 an hour of grace for a `404` or a failing activity API, 100 runs asked of GitHub per tick, 200 notices
 handed off per tick) are in `notices.ts` and `github.ts` and have no variable. The rules are in
 [UPLOAD-API](../../docs/UPLOAD-API.md#what-the-server-does-on-its-own).
 
 Cost: each step reads the run list with one call. `queueNotices` makes one call for the whole batch
-however many runs there are. `closeRuns` makes one call per run due to close. `recordFinalCommits` asks
-GitHub about at most 100 runs (taking turns when more are due), each with 2 to 4 fetches (repository,
-activity, and the commit list and `commits/HEAD` only as a fallback; up to 8 for a run with more than
-100 activities), and makes 100 writes: under 1,000 subrequests in a busy tick, and about 2.5 calls
-a run keeps 1,200 runs an hour under GitHub's 5,000 an hour. So the cron
-needs the paid Workers plan (the free plan allows 50 per invocation). A failed step is logged
-(`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick retries; a notice
-is stored once per run, kind and key, so a retry is safe.
+however many runs there are. `closeRuns` makes one call per run due to close.
+
+`recordFinalCommits` asks GitHub about at most 100 runs a tick (taking turns when more are due). A run
+takes 2 calls (repository, one activity page) for fewer than 100 activities, up to 6 for more, and 8 at
+worst with the fallback (the commit list and `commits/HEAD`), then one write.
+
+So 100 runs take up to 900 subrequests, and with `closeRuns` in the same invocation a tick can pass
+the 1,000 of an invocation; 1,200 runs an hour at 6 calls pass GitHub's 5,000 an hour. The calls
+past either budget fail and are logged, and those runs are asked again on a later tick.
+
+The cron needs the paid Workers plan (the free plan allows 50 subrequests per invocation). A failed
+step is logged (`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick
+retries; a notice is stored once per run, kind and key, so a retry is safe.
 
 Locally, `wrangler dev --test-scheduled` and `curl localhost:8787/__scheduled` run one tick. The outbox
 rows are the objects under `state/notices/`. The tests call `worker.scheduled` on a moved clock

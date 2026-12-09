@@ -1,7 +1,8 @@
 // What the server does on its own, every 5 minutes (the `scheduled` export; wrangler.toml has the
-// cron): close runs that are over, record the judged GitHub commit (src/github.ts) of each run that reached its
-// deadline, queue the run emails into the outbox, and hand the due ones to the website's email queue
-// (Db.claimNotices). Contract: docs/UPLOAD-API.md, "What the server does on its own".
+// cron), in this order (`runTick`): close runs that are over, queue the run emails into the outbox,
+// hand the due ones to the website's email queue (Db.claimNotices), purge expired device requests,
+// and record the judged GitHub commit (src/github.ts) of each run that reached its deadline.
+// Contract: docs/UPLOAD-API.md, "What the server does on its own".
 //
 // A silence email goes out only when the server itself was well for the whole silence (`noteTick`).
 //
@@ -11,7 +12,7 @@
 import { type Ctx, makeCtx } from "./context.ts";
 import { type NoticeKind, type TickRun, endsAt, isReplaced, statusAt } from "./db.ts";
 import type { Env } from "./env.ts";
-import { GITHUB_SETTLE, judgedCommit } from "./github.ts";
+import { GITHUB_GRACE, GITHUB_SETTLE, judgedCommit } from "./github.ts";
 import { addSeconds, formatTime, isTime } from "./util.ts";
 
 /** A run with no heartbeat for this long is silent. */
@@ -24,14 +25,20 @@ export const FLEET_FRESH = 10 * 60;
 export const HEALTH_KEY = "cron/health.json";
 /** Hours without a model request after which an idle notice goes out, one notice each. */
 export const IDLE_HOURS = [3, 6] as const;
-/** The ended notice waits this long for the judged commit, then goes out without one. */
-export const ENDED_WAIT = 3600;
+/**
+ * The ended notice waits this long for the judged commit, then goes out without one: the grace hour
+ * plus one tick, so a commit the fallback stores when the grace hour is up is in the email.
+ */
+export const ENDED_WAIT = GITHUB_GRACE + 300;
 /**
  * The most runs one tick asks GitHub about. When more are due, each tick starts where the window of
  * the tick before ended (`inTurn`), so runs GitHub keeps failing on cannot crowd out the others.
- * Each takes at most 3 + ACTIVITY_PAGES calls (8), and one write: 100 runs stay under the 1,000
- * subrequests of an invocation. At about 2.5 calls each, 1,200 runs an hour stay under GitHub's
- * 5,000 an hour.
+ * A run takes 2 GitHub calls (repository, one activity page) for fewer than 100 activities, up to
+ * 1 + ACTIVITY_PAGES (6) for more, 3 + ACTIVITY_PAGES (8) at worst with the fallback, and one write:
+ * 100 runs take up to 900 subrequests, and `closeRuns` adds one per closing run in the same
+ * invocation, so a tick can pass the 1,000 of an invocation. 1,200 runs at 6 calls pass GitHub's
+ * 5,000 an hour. Either way the calls past the budget fail, are logged, and those runs are asked
+ * again on a later tick.
  */
 export const COMMITS_PER_TICK = 100;
 /** The cron's period: ticks are numbered by it to turn the window. */

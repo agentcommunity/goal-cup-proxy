@@ -554,16 +554,22 @@ So every row with `final_head_fallback` set needs manual review by an organizer 
 
 A `404` for the repository is retried each tick for an hour after `ends_at` (a repository briefly
 private must not lose the submission), then kept as "no commit" (`none`), as is an empty repository
-(`commits/HEAD` `409`). A `401` (the server's token is expired or revoked), `403` or `429` is a problem with the server's token, never an answer
-about the repository: it is asked again each tick for as long as the cron looks at the run, and a run
-still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `401`, `403` or `429` sends the run to the
-flagged commit-list fallback; a `200` there is kept, flagged. Any other error status (`451`,
-a `5xx` that does not go away) is retried for the same hour, then kept as `none` with
-`final_head_fallback` set, so it too goes to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
-<path> ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`;
-an unreachable GitHub keeps nothing and the next tick asks again. Runs that ended more than 48 hours
-ago and are closed are not asked. The final heartbeat's `repo_head` is goalcup's own account of the
-clone.
+(`commits/HEAD` `409`). Any other error status, by status:
+
+| GitHub answers | Within the hour after `ends_at` | After it |
+|---|---|---|
+| `401` (the server's token is expired or revoked), `429`, or `403` with `x-ratelimit-remaining: 0` | asked again each tick | asked again each tick for as long as the cron looks at the run; a run still unanswered then has no judged commit, for an organizer to check |
+| `403` with calls left, `451`, a `5xx`, any other | asked again each tick | from the repository or `commits/HEAD`: kept as `none` with `final_head_fallback` set, for an organizer |
+
+After the hour, any error status from the activity API sends the run to the flagged commit-list
+fallback; a `200` there is kept, flagged.
+
+Every GitHub answer that is not a `200` is a Worker log line `github-status <status> <path>
+ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`; an
+unreachable GitHub keeps nothing and the next tick asks again.
+
+Runs that ended more than 48 hours ago and are closed are not asked. The final heartbeat's
+`repo_head` is goalcup's own account of the clone.
 
 **The emails.** Each is queued at most once per run, kind and key. None is queued for a practice
 run, and none after the run's end except `ended`. A test run mails its operator, with `[TEST]` in
@@ -576,7 +582,7 @@ the subject.
 | `idle_3h` | the run is beating (last heartbeat within 20 minutes), has reported `model_requests` at least once, and its last model request is more than 3 hours old | last model request |
 | `idle_6h` | the same, 6 hours | last model request |
 | `recording` | a heartbeat has flagged the run (`gaps` or `failed`) | run |
-| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour has passed without it. Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
+| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour and 5 minutes have passed without it (the grace hour and one tick, so a fallback commit stored when the grace hour ends is in it). Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
 | `disk_full` | never: the cron no longer queues it. The kind and its text stay, so an old queued row is still sent | none |
 
 The last model request is unset until a heartbeat first reports `model_requests`, so a client that

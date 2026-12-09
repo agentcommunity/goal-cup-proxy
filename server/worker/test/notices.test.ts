@@ -592,6 +592,9 @@ lifecycle("an activity API that keeps failing falls back to commits/HEAD after a
   await r.tick();
   const s = r.storedRun(run.run_id);
   assert.deepEqual([s.final_commit, s.final_head_fallback, s.final_pushed_at, s.final_branch], [LATE, true, null, "main"]);
+  r.after(5 * MIN);
+  await r.tick();
+  assert.deepEqual(only(r, "ended").map((n) => n.payload.commit), [LATE], "the ended email carries the fallback commit");
 }, HOUR);
 
 lifecycle("the fallback asks the commit list for the branch up to the end before commits/HEAD, still flagged", async (r) => {
@@ -770,12 +773,12 @@ lifecycle("an empty repository (no activity, commits/HEAD 409) is a recorded abs
   assert.deepEqual([s.final_commit, s.final_head_fallback, s.final_late_push], ["none", true, false]);
 }, HOUR);
 
-lifecycle("the ended notice goes out an hour after the end even when GitHub never answered", async (r) => {
+lifecycle("the ended notice goes out an hour and a tick after the end even when GitHub never answered", async (r) => {
   stubGithub(() => new Error("offline"));
   const run = await r.start(await r.cred("alice"), "s1");
   r.at(run.deadline_at);
   await r.tick();
-  r.after(55 * MIN);
+  r.after(60 * MIN);
   await r.tick();
   assert.equal(only(r, "ended").length, 0);
   r.after(5 * MIN);
