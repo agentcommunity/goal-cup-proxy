@@ -28,8 +28,9 @@ export const IDLE_HOURS = [3, 6] as const;
 /**
  * The ended notice waits this long for the judged commit, then goes out without one: the grace hour
  * plus one tick, so a commit the fallback stores when the grace hour is up is in the email for the
- * runs that tick reaches, at most COMMITS_PER_TICK. A run past that, or a run whose tick comes more
- * than 300 s late, gets the email without the fallback commit.
+ * runs that tick reaches, at most COMMITS_PER_TICK. A run past that, or a run whose tick at the end
+ * of the grace hour runs at or after ENDED_WAIT past the end, gets the email without the fallback
+ * commit.
  */
 export const ENDED_WAIT = GITHUB_GRACE + 300;
 /**
@@ -84,7 +85,10 @@ export async function recordFinalCommits(ctx: Ctx, now: Date): Promise<number> {
     console.error("WARNING: GITHUB_TOKEN is not set. Production must set it: unauthenticated GitHub calls share one small rate limit and the judged commits may not be read.");
   }
   const began = Date.now();
-  return eachRun("recordFinalCommits", inTurn(due, now), async (run) => {
+  // Each tick starts 7 runs further on, so a stop that comes early never leaves the same runs unasked.
+  const turn = inTurn(due, now);
+  const first = (Math.floor(now.getTime() / TICK_MS) * 7) % Math.max(turn.length, 1);
+  return eachRun("recordFinalCommits", [...turn.slice(first), ...turn.slice(0, first)], async (run) => {
     if (Date.now() - began >= COMMITS_WALL_MS) return 0;
     const judged = await judgedCommit(ctx, run, now);
     if (judged === null) return 0;

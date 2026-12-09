@@ -704,6 +704,10 @@ fn a_connector_with_nothing_to_switch_off_gets_no_line() {
         !screen.contains(&text::no_prompts_left("Tester")),
         "{screen}"
     );
+    assert!(
+        !screen.contains(&text::no_prompts_as_left("Tester")),
+        "{screen}"
+    );
 }
 
 /// A connector with settings rows only records no `no_prompts_args` note.
