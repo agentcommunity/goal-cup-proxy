@@ -287,9 +287,11 @@ impl Sender {
             if let Some((_, bytes)) = stored {
                 (j.sent.chunks, j.sent.bytes) = (j.sent.chunks + 1, j.sent.bytes + bytes);
             }
-            (j.last_ok, j.failures) = (Some(at), self.backoff.failures);
-            // A re-read that did not move keeps `stuck`, `refused` or `waiting` as it was.
+            j.failures = self.backoff.failures;
+            // A re-read that did not move keeps `stuck`, `refused` or `waiting` as it was, and
+            // `last_ok` stays the last time the server took bytes.
             if moved {
+                j.last_ok = Some(at);
                 (j.last_error, j.next_try) = (None, None);
                 if open {
                     j.state = State::Sending;
@@ -299,11 +301,13 @@ impl Sender {
         self.pos = Some(p);
     }
 
-    /// The round is over, or nothing waits: progress for the backoff.
+    /// The round is over, or nothing waits: progress for the backoff, and nothing is left for the
+    /// server to take, which is as good as the server taking bytes for `last_ok`.
     fn caught_up(&mut self, j: &Mutex<UploadJson>) {
         (self.target, self.refusals) = (None, 0);
         self.backoff.progress();
         let mut j = lock(j);
+        j.last_ok = Some(rfc3339(SystemTime::now()));
         j.state = if j.final_ == Final::Sealed {
             State::Done
         } else {

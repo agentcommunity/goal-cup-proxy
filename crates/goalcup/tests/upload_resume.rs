@@ -344,6 +344,37 @@ fn a_worker_failing_every_other_put_never_waits_above_4_s() {
     r.stored_once(&r.cat());
 }
 
+/// `last_ok` is the last time the server took bytes: a position read that works between failed
+/// chunk PUTs does not move it.
+#[test]
+fn last_ok_does_not_move_while_no_chunk_is_stored() {
+    let (mut r, w, _) = rig(48 << 10, 30);
+    let b = Bound::Durable(w.seal(at(31)).unwrap());
+    for _ in 0..3 {
+        r.fake
+            .inject(Route::Chunk, answer(502, json!({"error": "bad_gateway"})));
+    }
+    // Ticks until `n` failures are counted, moving the clock to each `next_try`.
+    let until_failures = |r: &mut Rig, n: u32| {
+        for _ in 0..50 {
+            if r.j().failures >= n {
+                return;
+            }
+            while r.tick(&b) == Step::Again {}
+            let (now, next) = (r.t.get(), r.s.backoff.next_try);
+            r.t.set(next.filter(|m| m.0 > now).map_or(now + S, |m| m.0));
+        }
+        panic!("never failed {n} times: {:?}", r.j());
+    };
+    until_failures(&mut r, 1);
+    let first = r.j().last_ok;
+    // `last_ok` has a resolution of one second.
+    thread::sleep(Duration::from_millis(1100));
+    until_failures(&mut r, 3);
+    assert!(r.fake.chunks().is_empty(), "no chunk was stored");
+    assert_eq!(r.j().last_ok, first);
+}
+
 /// Section 1: a panic anywhere in an uploader thread never ends the process or the thread and is
 /// not raised again: the guard writes one `goalcup.log` line per panic, the upload thread's
 /// `upload.json` says `waiting` with class `internal` (a beat's panic leaves it alone), and the
