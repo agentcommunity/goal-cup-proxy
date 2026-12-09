@@ -193,6 +193,9 @@ server copy with the participant's own entry, and `--known <file>` (one secret v
 secrets check. `dump` prints one JSON line per record. `usage` is the next section. The report and its exit codes are in
 [RECORD-FORMAT](RECORD-FORMAT.md#the-goalcup-verify-check---json-report).
 
+A record made by goalcup 1.2.0 that holds an armored PGP private key fails `goalcup-verify secrets`:
+1.2.0 does not mask that block. It is the recorder's gap, not the participant's doing.
+
 ## The usage command
 
 `goalcup-verify usage` lists the model requests of a fetched run with the model, thread and tokens of

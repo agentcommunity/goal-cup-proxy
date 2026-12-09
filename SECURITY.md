@@ -86,7 +86,9 @@ that the participant followed the rules. Anything that behaves worse than stated
 
 - **Masking has gaps.** It works from the shapes of known secrets and from values the recorder
   knows. A secret in a form nobody listed can survive. Masking keeps length, so the length of
-  every masked value is visible.
+  every masked value is visible. A private key block is masked for the first 15.5 KiB after its
+  `BEGIN` line; the part of a longer block past that bound is not masked (an armored export of
+  several PGP secret keys can pass it).
 - **Tunnels are unread.** A connection to a host not on the list, or a sign-in host, is passed
   through. The seal lists each with host, port, times and bytes. A model gateway behind such a
   host shows only as a named tunnel.
