@@ -148,7 +148,8 @@ fn seal_dead(found: &super::Found, name: &str, harness_ran: bool, torn: bool) ->
         say(text::SEAL_SENDING);
     }
     let keep = super::var("GOALCUP_KEEP_PARTS").is_some_and(|v| v == "1");
-    let out = crate::upload::manual::run(&dir, &found.run_dir, (run, &found.entry), keep);
+    let waits = || println!("{}", text::upload_waits(&found.entry));
+    let out = crate::upload::manual::run(&dir, &found.run_dir, (run, &found.entry), keep, &waits);
     println!(
         "{}",
         super::upload::outcome_line(&dir, &out, &found.entry, run)

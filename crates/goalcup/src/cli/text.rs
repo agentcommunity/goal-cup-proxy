@@ -1446,6 +1446,11 @@ pub fn recording_now(name: &str) -> String {
     format!("{READY_MARK}: {name} opens now.")
 }
 
+/// `goalcup upload` and `goalcup seal`, after 5 s waiting for another uploader of the same part.
+pub fn upload_waits(entry: &str) -> String {
+    format!("Another goalcup is already sending part {entry}. Waiting for it to finish.")
+}
+
 /// `goalcup upload`: the outcomes `upload.json` cannot word.
 pub fn upload_outcome(out: &Outcome, entry: &str, run: &str) -> String {
     let write = format!("Write to {SUPPORT_ADDRESS}.");
