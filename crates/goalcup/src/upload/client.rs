@@ -14,8 +14,10 @@ use std::time::Duration;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a read or a write may go without moving a byte.
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a chunk upload may take as a whole, on boot time.
-const PUT_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long a chunk upload may take as a whole, on boot time. It only stops a server that keeps a
+/// PUT alive a byte at a time: STALL_TIMEOUT already ends a dead or half-open connection, so this
+/// is long enough for a full chunk on a very slow link.
+const PUT_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
 /// How long a JSON call may take as a whole.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most of an answer read. Every answer in docs/UPLOAD-API.md is a few kilobytes.
@@ -554,6 +556,12 @@ mod tests {
              Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    /// A full chunk must be able to finish on a slow link, or it is sent again from byte 0 forever.
+    #[test]
+    fn a_full_chunk_fits_the_put_bound_at_3_kib_per_second() {
+        assert!(crate::upload::chunk::MAX_CHUNK / PUT_TIMEOUT.as_secs() <= 3 * 1024);
     }
 
     /// Point 4: a refused call never shows the token, in the error, its text or its Debug.
