@@ -34,6 +34,12 @@ fn chunks(f: &Value) -> &[Value] {
     f["chunks"].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// The server opened this entry and holds no byte of it: no chunk and no final.
+pub fn holds_nothing(f: &Fetched) -> bool {
+    f.as_ref()
+        .is_ok_and(|f| chunks(f).is_empty() && f["final"].is_null())
+}
+
 /// The link seqs whose hashes the checks need: each chunk's end.
 pub fn wanted(f: &Fetched) -> HashSet<u64> {
     let all = f.iter().flat_map(chunks);

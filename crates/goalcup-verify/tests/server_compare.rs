@@ -186,3 +186,40 @@ fn fw3_pruned_entry_is_named_and_server_copy_stands_in() {
     let args = ["check", o, "--server", "--local", wrong.to_str().unwrap()];
     assert_eq!(run(&args).0, 3);
 }
+
+/// FV-3: an entry the server opened but that never took a byte is named, and does not fail the run.
+#[test]
+fn an_entry_with_no_uploaded_byte_is_named_not_failed() {
+    let mut e = Entry::new("none");
+    e.standard();
+    e.count();
+    let d = e.seal();
+    let run = fetch(&d, "none", |_, _| {}).parent().unwrap().to_path_buf();
+    let empty = run.join("e1111111111111111");
+    fs::create_dir_all(&empty).unwrap();
+    fs::write(empty.join("rec.gcr.zst"), b"").unwrap();
+    let doc = json!({"chunks": [], "final": null, "last_heartbeat": null, "heartbeats": [],
+        "upload_offset": 0, "model_requests": 0});
+    fs::write(empty.join("fetch.json"), doc.to_string()).unwrap();
+    let (code, v) = check(&run, &["--server"]);
+    let en = &v["entries"][1];
+    let res = |id: &str| {
+        en["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap()["result"]
+            .clone()
+    };
+    assert_eq!(res("inv1"), "named");
+    assert!(
+        en["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["result"] != "fail"),
+        "{en}"
+    );
+    assert_ne!(code, 2);
+}

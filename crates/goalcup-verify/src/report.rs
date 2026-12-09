@@ -35,6 +35,13 @@ pub fn build(
         let want = f.as_ref().map(server::wanted).unwrap_or_default();
         let mut o = integrity::check(e, now_ns, &want);
         let mut checks = std::mem::take(&mut o.checks);
+        if f.as_ref().is_some_and(server::holds_nothing)
+            && let Some(c) = checks
+                .iter_mut()
+                .find(|c| c.id == "inv1" && c.result == Res::Fail)
+        {
+            (c.result, c.why) = (Res::Named, "the server holds no byte of this entry".into());
+        }
         if let Some(f) = &f {
             checks.extend(server::checks(e, f, &o, local));
         }
