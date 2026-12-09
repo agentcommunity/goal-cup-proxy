@@ -269,3 +269,26 @@ fn a_dead_entry_whose_lock_is_held_is_still_recording() {
     one_error_line(&w.goalcup(&["seal", "--yes"], false));
     assert!(!w.sealed());
 }
+
+/// LC-3: a dead entry whose `status.json` a power loss left empty is closed as any dead entry.
+#[test]
+fn seal_closes_a_dead_part_whose_status_is_torn() {
+    let w = World::new(Mode::Recording);
+    let harness = stand_in(w.scratch.path(), "h", "USR1 TERM INT HUP", &w.notes());
+    dead_world(&w, &harness);
+    std::fs::write(w.status(), b"").unwrap();
+    let out = w.goalcup(&["seal", "--yes"], false);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let seal = common::records::read_back(&w.dir().join("rec"))
+        .into_iter()
+        .filter_map(|r| match r {
+            goalcup_format::Record::Event { json, .. } => {
+                serde_json::from_slice::<serde_json::Value>(&json).ok()
+            }
+            _ => None,
+        })
+        .rfind(|e| e["ev"] == "seal")
+        .expect("a seal event");
+    assert_eq!(seal["reason"], "recovered");
+}

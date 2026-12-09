@@ -525,6 +525,13 @@ pub fn status_unreadable(path: &Path) -> String {
     )
 }
 
+pub fn status_torn_stopped(path: &Path) -> String {
+    format!(
+        "goalcup could not read \"{}\". This part has stopped. To go on: goalcup continue. To end the run: goalcup seal.",
+        path.display()
+    )
+}
+
 pub const FINISHED: &str = "Recording: finished at";
 
 /// The recording state line (section 4 table); `run` is the run id for the continue line.

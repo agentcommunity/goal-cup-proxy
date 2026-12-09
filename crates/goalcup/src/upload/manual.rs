@@ -189,7 +189,7 @@ fn already(
 
 /// Whether a recorder holds `rec/lock`. The probe takes a shared lock for a moment and lets it go
 /// with the file; a recorder starting in that moment waits for it (PRD-02 9.2 step 2).
-fn recording(entry_dir: &Path) -> bool {
+pub(crate) fn recording(entry_dir: &Path) -> bool {
     let f = std::fs::File::open(entry_dir.join("rec").join("lock"));
     f.is_ok_and(|f| matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
 }

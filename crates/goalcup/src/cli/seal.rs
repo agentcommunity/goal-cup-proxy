@@ -11,7 +11,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use super::{
-    alive, broke, fail, find, home, read_json, say, status_json, text, time_left, watchdog_pid,
+    alive, broke, fail, find, home, read_json, say, status_json, text, time_left, watchdog_alive,
+    watchdog_pid,
 };
 use crate::pipeline::status::{Mode, Status};
 use crate::pipeline::{Closed, close_dead_entry};
@@ -35,10 +36,14 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
     };
     let dir = found.entry_dir();
     let path = status_json(&dir);
-    let Some(st) = read_json::<Status>(&path) else {
+    // A power loss can leave `status.json` empty: a part with no watchdog and a free `rec/lock` is
+    // closed without it, as a dead one.
+    let st = read_json::<Status>(&path);
+    let stopped = || !watchdog_alive(&dir) && !crate::upload::manual::recording(&dir);
+    if st.is_none() && !(dir.is_dir() && stopped()) {
         return broke(&text::status_unreadable(&path));
-    };
-    if st.mode == Mode::Sealed {
+    }
+    if st.as_ref().is_some_and(|s| s.mode == Mode::Sealed) {
         // It may have ended in the participant's absence: show what it recorded.
         if let Ok(screen) = super::finish::end_screen(&dir) {
             print!("{screen}");
@@ -48,8 +53,10 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
     // The watchdog takes SIGUSR1; with none, the recorder takes SIGTERM and seals as `signal`.
     let target = match watchdog_pid(&dir).filter(|&(p, s)| alive(p, s)) {
         Some((p, s)) => Some((p, s, libc::SIGUSR1)),
-        None if alive(st.pid, st.start_id) => Some((st.pid, st.start_id, libc::SIGTERM)),
-        None => None,
+        None => st
+            .as_ref()
+            .filter(|s| alive(s.pid, s.start_id))
+            .map(|s| (s.pid, s.start_id, libc::SIGTERM)),
     };
     let name = found
         .server
@@ -67,8 +74,8 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
         }
     }
     let harness_alive = || {
-        st.harness
-            .as_ref()
+        st.as_ref()
+            .and_then(|s| s.harness.as_ref())
             .is_some_and(|h| h.exit.is_none() && alive(h.pid, h.start_id))
     };
     let harness_ran = harness_alive();
