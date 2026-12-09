@@ -432,7 +432,8 @@ two and `torn_tail` under Invariants), the three honesty checks and the three le
   for an open end, no final heartbeat. `server_equals_local`: the bytes both hold equal the
   `--local` part files, so a copy shorter or longer than them can pass; whether the copy is whole
   is `server_chunks_whole`; it skips without them or if pruned. `server_counts_match`: the server's
-  row and heartbeat against the seal's totals; it skips if not sealed.
+  row and heartbeat against the seal's totals; it skips if not sealed. A copy with no chunk and no
+  final makes `inv1` `named` when the server saw no request and no byte of the entry; else it fails.
 - `secrets` (`inv` null), last, in every entry: the shapes, plus the `--known` values when given;
   see below.
 

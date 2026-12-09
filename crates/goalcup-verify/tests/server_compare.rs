@@ -187,32 +187,43 @@ fn fw3_pruned_entry_is_named_and_server_copy_stands_in() {
     assert_eq!(run(&args).0, 3);
 }
 
-/// FV-3: an entry the server opened but that never took a byte is named, and does not fail the run.
-#[test]
-fn an_entry_with_no_uploaded_byte_is_named_not_failed() {
-    let mut e = Entry::new("none");
+/// A fetched run of two entries, the second an empty copy with `doc` as its fetch.json: the exit
+/// code and the second entry's report.
+fn with_empty_entry(name: &str, doc: Value) -> (i32, Value) {
+    let mut e = Entry::new(name);
     e.standard();
     e.count();
     let d = e.seal();
-    let run = fetch(&d, "none", |_, _| {}).parent().unwrap().to_path_buf();
+    let run = fetch(&d, name, |_, _| {}).parent().unwrap().to_path_buf();
     let empty = run.join("e1111111111111111");
     fs::create_dir_all(&empty).unwrap();
     fs::write(empty.join("rec.gcr.zst"), b"").unwrap();
+    fs::write(empty.join("fetch.json"), doc.to_string()).unwrap();
+    let (code, mut v) = check(&run, &["--server"]);
+    (code, v["entries"][1].take())
+}
+
+/// The result and why of check `id` in one entry's report.
+fn entry_check(en: &Value, id: &str) -> (String, String) {
+    let c = en["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id);
+    let c = c.unwrap();
+    (
+        c["result"].as_str().unwrap().into(),
+        c["why"].as_str().unwrap().into(),
+    )
+}
+
+/// FV-3: an entry the server opened but that never took a byte is named, and does not fail the run.
+#[test]
+fn an_entry_with_no_uploaded_byte_is_named_not_failed() {
     let doc = json!({"chunks": [], "final": null, "last_heartbeat": null, "heartbeats": [],
         "upload_offset": 0, "model_requests": 0});
-    fs::write(empty.join("fetch.json"), doc.to_string()).unwrap();
-    let (code, v) = check(&run, &["--server"]);
-    let en = &v["entries"][1];
-    let res = |id: &str| {
-        en["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == id)
-            .unwrap()["result"]
-            .clone()
-    };
-    assert_eq!(res("inv1"), "named");
+    let (code, en) = with_empty_entry("none", doc);
+    assert_eq!(entry_check(&en, "inv1").0, "named");
     assert!(
         en["checks"]
             .as_array()
@@ -222,4 +233,31 @@ fn an_entry_with_no_uploaded_byte_is_named_not_failed() {
         "{en}"
     );
     assert_ne!(code, 2);
+}
+
+/// An entry whose server row and heartbeat saw 905 model requests, with no chunk on the server,
+/// is a lost recording: it fails, and the why names what the server saw.
+#[test]
+fn an_empty_copy_of_an_entry_the_server_saw_work_in_fails() {
+    let hb = json!({"recording": "ok", "model_requests": 905});
+    let doc = json!({"chunks": [], "final": null, "last_heartbeat": hb, "heartbeats": [hb],
+        "upload_offset": 0, "model_requests": 905});
+    let (code, en) = with_empty_entry("saw-work", doc);
+    let (res, why) = entry_check(&en, "inv1");
+    assert_eq!(res, "fail", "{en}");
+    assert!(why.contains("905"), "{why}");
+    assert_eq!(code, 2);
+}
+
+/// A copy that fetch-run cut before its first object is not an entry the server holds nothing of.
+#[test]
+fn an_empty_copy_cut_by_fetch_run_is_not_called_empty() {
+    let missing = json!({"from_offset": 0, "from_seq": 0, "to_seq": null, "why": "object_bad",
+        "offset": 0, "r2_key": "traces/x"});
+    let doc = json!({"chunks": [], "final": null, "last_heartbeat": null, "heartbeats": [],
+        "upload_offset": 0, "model_requests": 0, "missing": missing});
+    let (code, en) = with_empty_entry("cut-first", doc);
+    assert!(!en.to_string().contains("holds no byte"), "{en}");
+    assert_eq!(entry_check(&en, "inv1").0, "fail", "{en}");
+    assert_eq!(code, 2);
 }
