@@ -1233,6 +1233,12 @@ pub fn seal_dead_harness_left(name: &str) -> String {
     )
 }
 
+pub fn seal_dead_harness_unknown(name: &str) -> String {
+    format!(
+        "goalcup cannot tell whether {name} is still running. If it is, it was not stopped: close it before you run goalcup continue."
+    )
+}
+
 pub fn seal_question(name: &str) -> String {
     format!("Sure? This stops {name} and ends this part. [y/N] ")
 }

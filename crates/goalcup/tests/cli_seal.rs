@@ -251,6 +251,11 @@ fn a_dead_entry_is_sealed_as_recovered_and_the_harness_is_left_alone() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(w.sealed());
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !said.contains(&goalcup::cli::text::seal_dead_harness_unknown("Agent")),
+        "{said}"
+    );
     let text = std::fs::read_to_string(w.status()).unwrap();
     assert!(text.contains("\"reason\":\"recovered\""), "{text}");
     std::thread::sleep(Duration::from_millis(300));
@@ -280,6 +285,12 @@ fn seal_closes_a_dead_part_whose_status_is_torn() {
     let out = w.goalcup(&["seal", "--yes"], false);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{err}");
+    // The harness's pid is unknown, so the participant is told it may still be running.
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains(&goalcup::cli::text::seal_dead_harness_unknown("Agent")),
+        "{said}"
+    );
     let seal = common::records::read_back(&w.dir().join("rec"))
         .into_iter()
         .filter_map(|r| match r {

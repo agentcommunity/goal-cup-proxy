@@ -80,7 +80,7 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
     };
     let harness_ran = harness_alive();
     let Some((pid, start_id, signal)) = target else {
-        return seal_dead(&found, name, harness_ran);
+        return seal_dead(&found, name, harness_ran, st.is_none());
     };
     if let Ok(p) = libc::pid_t::try_from(pid) {
         // SAFETY: `alive` just saw this pid with this start id; it is above 0.
@@ -125,7 +125,7 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
 /// then send it (as `goalcup upload` does). The screen comes first: a server that is down makes the
 /// upload wait with no cap of its own, and the participant has had their counts by then. A harness
 /// still running is not signalled.
-fn seal_dead(found: &super::Found, name: &str, harness_ran: bool) -> ExitCode {
+fn seal_dead(found: &super::Found, name: &str, harness_ran: bool, torn: bool) -> ExitCode {
     let (dir, run) = (found.entry_dir(), found.run.as_str());
     match close_dead_entry(&dir) {
         Err(_) => return fail(&text::seal_still_recording(run)),
@@ -138,6 +138,9 @@ fn seal_dead(found: &super::Found, name: &str, harness_ran: bool) -> ExitCode {
     };
     if harness_ran {
         println!("{}", text::seal_dead_harness_left(name));
+    } else if torn {
+        // No `status.json`: the harness's pid is unknown.
+        println!("{}", text::seal_dead_harness_unknown(name));
     }
     print!("{screen}");
     // What the server does not hold stays on disk and `goalcup upload` sends it later.
