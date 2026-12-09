@@ -302,17 +302,21 @@ impl Sender {
     }
 
     /// The round is over, or nothing waits: progress for the backoff, and nothing is left for the
-    /// server to take, which is as good as the server taking bytes for `last_ok`.
+    /// server to take, which is as good as the server taking bytes for `last_ok`. `last_ok` moves
+    /// only when the state does, so an idle tick leaves `upload.json` as it was.
     fn caught_up(&mut self, j: &Mutex<UploadJson>) {
         (self.target, self.refusals) = (None, 0);
         self.backoff.progress();
         let mut j = lock(j);
-        j.last_ok = Some(rfc3339(SystemTime::now()));
-        j.state = if j.final_ == Final::Sealed {
+        let state = if j.final_ == Final::Sealed {
             State::Done
         } else {
             State::CaughtUp
         };
+        if j.state != state {
+            j.last_ok = Some(rfc3339(SystemTime::now()));
+            j.state = state;
+        }
         (j.failures, j.next_try, j.last_error) = (0, None, None);
     }
 

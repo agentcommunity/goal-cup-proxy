@@ -350,6 +350,7 @@ fn a_worker_failing_every_other_put_never_waits_above_4_s() {
 fn last_ok_does_not_move_while_no_chunk_is_stored() {
     let (mut r, w, _) = rig(48 << 10, 30);
     let b = Bound::Durable(w.seal(at(31)).unwrap());
+    r.fake.inject(Route::Chunk, Inject::default());
     for _ in 0..3 {
         r.fake
             .inject(Route::Chunk, answer(502, json!({"error": "bad_gateway"})));
@@ -367,12 +368,40 @@ fn last_ok_does_not_move_while_no_chunk_is_stored() {
         panic!("never failed {n} times: {:?}", r.j());
     };
     until_failures(&mut r, 1);
+    assert_eq!(r.fake.chunks().len(), 1, "the first chunk was stored");
     let first = r.j().last_ok;
+    assert!(first.is_some(), "a stored chunk sets last_ok");
     // `last_ok` has a resolution of one second.
     thread::sleep(Duration::from_millis(1100));
     until_failures(&mut r, 3);
-    assert!(r.fake.chunks().is_empty(), "no chunk was stored");
+    assert_eq!(r.fake.chunks().len(), 1, "no other chunk was stored");
     assert_eq!(r.j().last_ok, first);
+}
+
+/// First contact with nothing waiting is caught up and sets `last_ok`; an idle tick after it, later
+/// in time, leaves `upload.json` as it was, so the file is not rewritten every tick.
+#[test]
+fn caught_up_sets_last_ok_once_and_an_idle_tick_changes_nothing() {
+    let (mut r, _w, d) = rig(u64::MAX, 6);
+    let b = Bound::Durable(d);
+    r.finish(&b);
+    let stored = r.fake.chunks().len();
+    let p = Policy {
+        spread_first: false,
+        ..Policy::default()
+    };
+    r.s = Sender::new(&p, r.client.clone(), RUN_ID, ENTRY, r._dir.path());
+    r.j = Mutex::new(UploadJson::new(RUN_ID.into(), ENTRY.into()));
+    while r.tick(&b) == Step::Again {}
+    let first = r.j();
+    assert_eq!(first.state, State::CaughtUp, "{first:?}");
+    assert!(first.last_ok.is_some(), "the caught-up transition sets last_ok");
+    assert_eq!(r.fake.chunks().len(), stored, "nothing was sent");
+    // `last_ok` has a resolution of one second.
+    thread::sleep(Duration::from_millis(1100));
+    r.t.set(r.t.get() + 60 * S);
+    while r.tick(&b) == Step::Again {}
+    assert_eq!(r.j(), first);
 }
 
 /// Section 1: a panic anywhere in an uploader thread never ends the process or the thread and is
