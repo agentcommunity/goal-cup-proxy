@@ -1289,6 +1289,15 @@ pub fn no_prompts_left(name: &str) -> String {
     )
 }
 
+/// The start line for a harness whose approvals are switched off by settings rows only, after a
+/// setup for it that did not say yes: its rows may be from an earlier yes.
+pub fn no_prompts_as_left(name: &str) -> String {
+    format!(
+        "The last goalcup setup left {name}'s approval settings as they were. If {name} stops and \
+         waits for approval, run goalcup setup again and answer yes."
+    )
+}
+
 // The start screen and its refusals.
 pub const NEEDS_REPO: &str = "a competition run needs --repo <owner>/<name>, its new, empty, public \
 GitHub repository. To try goalcup first with no GitHub, run: goalcup start --practice";
