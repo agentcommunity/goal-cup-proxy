@@ -1282,19 +1282,13 @@ pub fn no_prompts_flag(name: &str) -> String {
     format!("goalcup will start {name} with its automatic approval flag.")
 }
 
+/// Says what goalcup did, never what the harness will do: an earlier yes, or the participant, may
+/// have switched its approvals off already.
 pub fn no_prompts_left(name: &str) -> String {
     format!(
-        "Left as it is: {name} will stop and wait for approval, and nobody may answer it during the \
-         run. To turn approvals off, run goalcup setup again and answer Y."
-    )
-}
-
-/// The start line for a harness whose approvals are switched off by settings rows only, after a
-/// setup for it that did not say yes: its rows may be from an earlier yes.
-pub fn no_prompts_as_left(name: &str) -> String {
-    format!(
-        "The last goalcup setup left {name}'s approval settings as they were. If {name} stops and \
-         waits for approval, run goalcup setup again and answer yes."
+        "goalcup leaves {name}'s approval settings as they are. If {name} stops and waits for \
+         approval, nobody may answer it during the run. To turn approvals off, run goalcup setup \
+         again and answer Y."
     )
 }
 

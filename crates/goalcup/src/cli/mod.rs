@@ -299,9 +299,10 @@ pub fn saved_harness(home: &Path) -> Option<String> {
 /// Appends `plan.effective.no_prompts_args`, templates filled, to `plan.argv` when `setup.json`
 /// names `plan.connector.id` and holds `prompts_off: true` (D86). Records whether the flag was added
 /// (only for a connector that has args) and returns the corresponding start screen line. A
-/// connector with settings rows only gets the "left as they were" line only when `setup.json`
+/// connector with settings rows only gets the "leaves as they are" line only when `setup.json`
 /// names this harness without that yes: it holds the last setup only, so one for another harness
-/// says nothing about this harness's rows, and a no keeps rows an earlier yes wrote.
+/// says nothing about this harness's rows. The line never says the harness asks: a no keeps rows
+/// an earlier yes wrote.
 fn add_no_prompts_args(home: &Path, workspace: &Path, plan: &mut LaunchPlan) -> Option<String> {
     let args = &plan.effective.no_prompts_args;
     if args.is_empty() && plan.effective.no_prompts.is_empty() {
@@ -314,7 +315,7 @@ fn add_no_prompts_args(home: &Path, workspace: &Path, plan: &mut LaunchPlan) -> 
     let yes =
         this && v.is_some_and(|v| v.get("prompts_off") == Some(&serde_json::Value::Bool(true)));
     if args.is_empty() {
-        return (this && !yes).then(|| text::no_prompts_as_left(&plan.effective.name));
+        return (this && !yes).then(|| text::no_prompts_left(&plan.effective.name));
     }
     plan.notes.push(serde_json::json!({
         "ev": "note", "what": "no_prompts_args", "added": yes,
