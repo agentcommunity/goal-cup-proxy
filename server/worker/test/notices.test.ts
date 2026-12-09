@@ -690,6 +690,25 @@ test("a GitHub answer that is not a 200 has its body cancelled unread", async ()
   assert.ok(cancelled);
 });
 
+test("the final-commit step asks about no further run once 4 minutes have passed in it", async () => {
+  let clock = Date.parse(t(3600 + 10 * MIN));
+  const now = mock.method(Date, "now", () => clock);
+  const calls = stubGithub(() => {
+    clock += 5 * MIN * 1000; // a slow GitHub: this call took 5 minutes
+    return json({}, 503);
+  });
+  const due = [1, 2, 3].map((i) => ({ run_id: `r000000000000000${i}`, member_id: "m", mode: "competition", repo_url: REPO, official_start: T0, deadline_at: t(3600), replaced_at: null, final_commit: null }) as unknown as TickRun);
+  const ctx = { env: { DB_BACKEND: "local" }, db: { runsForTick: async () => due } } as unknown as Ctx;
+  const warn = mock.method(console, "warn", () => {});
+  try {
+    assert.equal(await recordFinalCommits(ctx, new Date(t(3600 + 10 * MIN))), 0);
+  } finally {
+    warn.mock.restore();
+    now.mock.restore();
+  }
+  assert.equal(calls.length, 1, "the runs after the first are left for a later tick");
+});
+
 test("when more runs are due than one tick asks about, the window turns so every run gets its turn", () => {
   const due = Array.from({ length: COMMITS_PER_TICK + 7 }, (_, i) => i);
   const seen = new Set<number>();

@@ -27,7 +27,9 @@ export const HEALTH_KEY = "cron/health.json";
 export const IDLE_HOURS = [3, 6] as const;
 /**
  * The ended notice waits this long for the judged commit, then goes out without one: the grace hour
- * plus one tick, so a commit the fallback stores when the grace hour is up is in the email.
+ * plus one tick, so a commit the fallback stores when the grace hour is up is in the email for the
+ * runs that tick reaches, at most COMMITS_PER_TICK. A run past that, or a run whose tick comes more
+ * than 300 s late, gets the email without the fallback commit.
  */
 export const ENDED_WAIT = GITHUB_GRACE + 300;
 /**
@@ -36,11 +38,13 @@ export const ENDED_WAIT = GITHUB_GRACE + 300;
  * A run takes 2 GitHub calls (repository, one activity page) for fewer than 100 activities, up to
  * 1 + ACTIVITY_PAGES (6) for more, 3 + ACTIVITY_PAGES (8) at worst with the fallback, and one write:
  * 100 runs take up to 900 subrequests, and `closeRuns` adds one per closing run in the same
- * invocation, so a tick can pass the 1,000 of an invocation. 1,200 runs at 6 calls pass GitHub's
- * 5,000 an hour. Either way the calls past the budget fail, are logged, and those runs are asked
- * again on a later tick.
+ * invocation. 1,200 runs at 6 calls pass GitHub's 5,000 an hour. A call past a budget fails, is
+ * logged, and its run is asked again on a later tick. Each call may take 8 s, and a Cron Trigger
+ * has 15 minutes of wall time, so the step asks about no further run after COMMITS_WALL_MS.
  */
 export const COMMITS_PER_TICK = 100;
+/** After this long in the final-commit step, the runs not yet asked wait for a later tick. */
+const COMMITS_WALL_MS = 4 * 60 * 1000;
 /** The cron's period: ticks are numbered by it to turn the window. */
 const TICK_MS = 5 * 60 * 1000;
 
@@ -79,7 +83,9 @@ export async function recordFinalCommits(ctx: Ctx, now: Date): Promise<number> {
   if (due.length > 0 && !ctx.env.GITHUB_TOKEN && ctx.env.DB_BACKEND !== "local") {
     console.error("WARNING: GITHUB_TOKEN is not set. Production must set it: unauthenticated GitHub calls share one small rate limit and the judged commits may not be read.");
   }
+  const began = Date.now();
   return eachRun("recordFinalCommits", inTurn(due, now), async (run) => {
+    if (Date.now() - began >= COMMITS_WALL_MS) return 0;
     const judged = await judgedCommit(ctx, run, now);
     if (judged === null) return 0;
     await ctx.db.recordFinalCommit(run.member_id, run.run_id, judged.commit, formatTime(now), judged.detail);

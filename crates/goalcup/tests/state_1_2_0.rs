@@ -29,9 +29,8 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(fixtures().join(name)).unwrap()
 }
 
-/// Every key and value of the fixture `name` is in `read`, the program's type written back. The
-/// types of `upload.json` and `cursors.json` default every field, so a renamed field would parse to
-/// its default: this is what sees it.
+/// Every key and value of the fixture `name` is in `read`, the program's type written back. A type
+/// that defaults a field would parse a renamed field to its default: this is what sees it.
 fn keeps_every_value(name: &str, read: &impl serde::Serialize) {
     fn within(want: &Value, got: &Value, at: &str) {
         match (want, got) {
@@ -52,12 +51,14 @@ fn keeps_every_value(name: &str, read: &impl serde::Serialize) {
 fn server_json_written_by_1_2_0_is_read() {
     let sj = read_json::<ServerJson>(&server_json(&fixtures())).expect("server.json parses");
     assert_eq!(sj.run, RUN);
+    keeps_every_value("server.json", &sj);
 }
 
 #[test]
 fn status_json_written_by_1_2_0_is_read() {
     let st = Status::read(&fixtures()).expect("status.json parses");
     assert_eq!(st.mode, Mode::Sealed);
+    keeps_every_value("status.json", &st);
 }
 
 #[test]

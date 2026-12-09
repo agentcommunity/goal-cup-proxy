@@ -1,6 +1,7 @@
 # Release: on three targets, run the Rust guards, build the two binaries, package each as a
 # tarball, smoke-test each tarball and packaging/install.sh on its own architecture, and attach
-# the tarballs, SHA256SUMS, install.sh to a GitHub release, each with a build provenance attestation.
+# the tarballs, SHA256SUMS, install.sh to a GitHub release. The release carries a build provenance
+# attestation for each file when the attestation step passes.
 #
 # - A `v*` tag push builds and publishes the release for that tag. The tag must equal
 #   `v` plus the workspace version in Cargo.toml, because the binaries print that version and
@@ -136,12 +137,15 @@ jobs:
       # proves which workflow run built it (packaging/README.md).
       # A failed attestation does not stop the release: the checksums are the check that gates.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        id: attest
         continue-on-error: true
         with:
           subject-path: |
             dist/*.tar.gz
             dist/SHA256SUMS
             dist/install.sh
+      - if: steps.attest.outcome == 'failure'
+        run: echo "::warning::no build provenance attestation for this release"
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}

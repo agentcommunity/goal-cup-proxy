@@ -484,6 +484,13 @@ fn a_warn_is_printed_in_the_text_form() {
     assert!(t.contains("gap_reason_unknown warn"), "{t}");
 }
 
+/// The verifier's own sentences print as written: an apostrophe is not escaped.
+#[test]
+fn the_text_form_prints_an_apostrophe_as_is() {
+    let t = text(&m_seal_totals_wrong("apostrophe-text"));
+    assert!(t.contains("the seal's totals differ"), "{t}");
+}
+
 #[test]
 fn missing_input_exits_3() {
     let gone = tmp("missing").join("no-such-entry");

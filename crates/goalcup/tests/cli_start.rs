@@ -653,16 +653,21 @@ const ROWS: &str =
     "no_prompts = [{ file = \"{home}/s.json\", key = \"permission\", value = \"allow\" }]\n";
 
 /// A connector whose approvals are switched off by settings rows only: the last setup was for
-/// this harness and said no, so the start says the harness still asks.
+/// this harness and did not say yes, and wrote and removed no row, so the start says the settings
+/// were left as they were, never that the harness asks.
 #[test]
-fn start_says_when_this_harness_still_asks() {
+fn start_says_when_this_harness_settings_were_left() {
     for no in [
         json!({"v": 1, "harness": "tester"}),
         json!({"v": 1, "harness": "tester", "prompts_off": false}),
     ] {
         let screen = screen_with(ROWS, Some(no));
         assert!(
-            screen.contains(&text::no_prompts_left("Tester")),
+            screen.contains(&text::no_prompts_as_left("Tester")),
+            "{screen}"
+        );
+        assert!(
+            !screen.contains(&text::no_prompts_left("Tester")),
             "{screen}"
         );
     }
@@ -676,7 +681,7 @@ fn start_says_nothing_when_setup_names_another_harness_or_none() {
     for setup in [Some(other), None] {
         let screen = screen_with(ROWS, setup);
         assert!(
-            !screen.contains(&text::no_prompts_left("Tester")),
+            !screen.contains(&text::no_prompts_as_left("Tester")),
             "{screen}"
         );
     }
@@ -687,7 +692,7 @@ fn start_says_nothing_when_setup_switched_prompts_off() {
     let yes = json!({"v": 1, "harness": "tester", "prompts_off": true});
     let screen = screen_with(ROWS, Some(yes));
     assert!(
-        !screen.contains(&text::no_prompts_left("Tester")),
+        !screen.contains(&text::no_prompts_as_left("Tester")),
         "{screen}"
     );
 }
