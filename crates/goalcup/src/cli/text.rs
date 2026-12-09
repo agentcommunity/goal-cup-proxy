@@ -525,10 +525,10 @@ pub fn status_unreadable(path: &Path) -> String {
     )
 }
 
-pub fn status_torn_stopped(path: &Path) -> String {
+pub fn status_torn_stopped(run: &str) -> String {
     format!(
-        "goalcup could not read \"{}\". This part has stopped. To go on: goalcup continue. To end this part: goalcup seal.",
-        path.display()
+        "This part has stopped and its status file cannot be read (a power loss does this). To go \
+         on, run: goalcup continue {run}. If time is up for this run, run: goalcup seal"
     )
 }
 
@@ -1072,8 +1072,14 @@ pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
                 s @ 60..3600 => format!("{} min", s / 60),
                 s => span_words(s * 1000),
             };
+            // One chunk may take hours on a slow link: say that sending goes on.
+            let more = if u.state == Upload::Sending && u.waiting_bytes > 0 {
+                format!(" {waiting} more is being sent now.")
+            } else {
+                String::new()
+            };
             format!(
-                "Upload: the server holds everything up to {} ({ago} ago).",
+                "Upload: the server holds everything up to {} ({ago} ago).{more}",
                 local_time(at, false)
             )
         }
@@ -1235,7 +1241,7 @@ pub fn seal_dead_harness_left(name: &str) -> String {
 
 pub fn seal_dead_harness_unknown(name: &str) -> String {
     format!(
-        "goalcup cannot tell whether {name} is still running. If it is, it was not stopped: close it before you run goalcup continue."
+        "If {name} is still open in another terminal, close it there before you run goalcup continue."
     )
 }
 
@@ -1286,9 +1292,9 @@ pub fn no_prompts_flag(name: &str) -> String {
 /// have switched its approvals off already.
 pub fn no_prompts_left(name: &str) -> String {
     format!(
-        "goalcup leaves {name}'s approval settings as they are. If {name} stops and waits for \
-         approval, nobody may answer it during the run. To turn approvals off, run goalcup setup \
-         again and answer Y."
+        "goalcup leaves {name}'s approval settings as they are. If {name} stops to ask for \
+         approval during a run, it waits and you are not allowed to answer. To turn approvals off, \
+         run goalcup setup again and answer Y."
     )
 }
 
@@ -1448,7 +1454,10 @@ pub fn recording_now(name: &str) -> String {
 
 /// `goalcup upload` and `goalcup seal`, after 5 s waiting for another uploader of the same part.
 pub fn upload_waits(entry: &str) -> String {
-    format!("Another goalcup is already sending part {entry}. Waiting for it to finish.")
+    format!(
+        "Another goalcup on this computer is sending part {entry} now. This waits until it is \
+         done. Ctrl-C here is safe: the other one keeps sending."
+    )
 }
 
 /// `goalcup upload`: the outcomes `upload.json` cannot word.

@@ -248,9 +248,12 @@ pub fn closing(
     )
 }
 
+/// The least time between two [`wrap_up`] lines that differ only in the bytes waiting.
+const WRAP_UP_LINE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The upload progress after the end screen (PRD-06 section 9): while the recorder lives and the
-/// upload is going, one `Upload:` line whenever its state or the bytes waiting change, then the
-/// last word. It ends when the recorder does (its own bound is 60 minutes, PRD-06 section 9).
+/// upload is going, one `Upload:` line whenever its state changes, and at most one a minute while
+/// only the bytes waiting change (they change with every chunk), then the last word. It ends when the recorder does (its own bound is 60 minutes, PRD-06 section 9).
 /// Ctrl-C ends this wait only; the recorder finishes alone.
 pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
     let recorder = || -> bool {
@@ -261,13 +264,16 @@ pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
         return;
     }
     // The end screen just showed the upload line it read; do not print the same state again.
-    let key = |u: &UploadJson| (u.state, u.waiting_bytes, u.final_);
+    let key = |u: &UploadJson| ((u.state, u.final_), u.waiting_bytes);
     let mut shown = up::read(entry_dir).as_ref().map(key);
+    let mut said = std::time::Instant::now();
     while recorder() {
         if let Some(u) = up::read(entry_dir) {
-            if shown != Some(key(&u)) {
+            let now = key(&u);
+            let state = shown.map(|s| s.0) != Some(now.0);
+            if state || (shown != Some(now) && said.elapsed() >= WRAP_UP_LINE) {
                 say(&text::upload_line(&u, super::now(), false));
-                shown = Some(key(&u));
+                (shown, said) = (Some(now), std::time::Instant::now());
             }
             if matches!(
                 u.state,

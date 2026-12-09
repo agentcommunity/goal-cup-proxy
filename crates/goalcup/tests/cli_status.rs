@@ -368,7 +368,7 @@ fn status_names_the_next_step_when_status_is_torn() {
     assert_eq!(out.status.code(), Some(3));
     let all =
         String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
-    let line = text::status_torn_stopped(&part.join("status.json"));
+    let line = text::status_torn_stopped(RUN);
     assert!(all.contains(&line), "{all}");
     assert!(
         line.contains("goalcup continue") && line.contains("goalcup seal"),

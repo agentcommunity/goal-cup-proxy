@@ -289,7 +289,7 @@ pub fn run(part: Option<String>, json: bool) -> ExitCode {
         // A power loss can leave it empty; nothing of a stopped part can say otherwise.
         let stopped = !super::watchdog_alive(&dir) && !crate::upload::manual::recording(&dir);
         say(&if stopped {
-            text::status_torn_stopped(&path)
+            text::status_torn_stopped(&found.run)
         } else {
             text::status_unreadable(&path)
         });

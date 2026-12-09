@@ -280,6 +280,26 @@ fn refused_and_unsent_end_at_the_end() {
     assert!(!line(all_up("sealed"), true).contains("goalcup upload"));
 }
 
+/// One chunk may take hours on a slow link: while it is sent, the line names what is being sent, so
+/// an old "up to" time does not read as stuck. A caught-up part, or one with nothing waiting, keeps
+/// the short line.
+#[test]
+fn a_part_that_is_sending_says_how_much_is_being_sent() {
+    let line = |state: &str, waiting: u64| {
+        let p =
+            json!({"state": state, "waiting_bytes": waiting, "last_ok": "2026-11-07T08:00:00Z"});
+        text::upload_line(&upload(p), NOW, false)
+    };
+    let sending = line("sending", 30_000_000);
+    assert!(
+        sending.contains("(2 h 0 min ago). 30 MB more is being sent now."),
+        "{sending}"
+    );
+    for quiet in [line("sending", 0), line("caught_up", 30_000_000)] {
+        assert!(quiet.ends_with("(2 h 0 min ago)."), "{quiet}");
+    }
+}
+
 #[test]
 fn every_gap_reason_has_words() {
     let other = |n: u8| format!("other ({n})");
