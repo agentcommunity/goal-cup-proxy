@@ -1245,7 +1245,7 @@ pub fn seal_dead_harness_unknown(name: &str) -> String {
     )
 }
 
-/// `stops` names the harness while it runs; a harness that has stopped is not named.
+/// `stops` names the harness this seal ends: one that runs under a live watchdog.
 pub fn seal_question(stops: Option<&str>) -> String {
     let stops = stops.map(|n| format!("stops {n} and ")).unwrap_or_default();
     format!("Sure? This {stops}ends this part. [y/N] ")
@@ -1467,12 +1467,14 @@ pub fn upload_waits(part: usize) -> String {
     )
 }
 
-/// `goalcup upload` and `goalcup seal`, before the first chunk: the upload waits for the server
-/// with no cap of its own, and one chunk may take hours on a slow link.
-pub fn upload_sends(part: usize) -> String {
+/// `goalcup upload` and `goalcup seal`, before the server is asked: the upload waits for the
+/// server with no cap of its own, and one chunk may take hours on a slow link. True too when the
+/// server already holds the part.
+pub fn upload_starts(part: usize) -> String {
     format!(
-        "Sending part {part} to the server. If the server is not reachable this waits. Ctrl-C is \
-         safe: what was not sent stays on this computer and goalcup upload sends it later."
+        "Part {part}: asking the server what it holds, then sending the rest. If the server is not \
+         reachable this waits. Ctrl-C is safe: what was not sent stays on this computer and \
+         goalcup upload sends it later."
     )
 }
 

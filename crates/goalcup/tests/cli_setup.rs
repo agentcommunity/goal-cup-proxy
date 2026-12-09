@@ -8,8 +8,6 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -89,38 +87,12 @@ fn setup_env(
 
 /// Like `setup`, but stdin and stdout are a pty holding `typed`; gives the exit code and output.
 fn setup_tty(home: &TempHome, path: &str, args: &[&str], typed: &str) -> (Option<i32>, String) {
-    let (mut master, mut slave) = (0, 0);
-    let none = std::ptr::null_mut();
-    let rc = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            none,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    assert_eq!(rc, 0, "no pty here");
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
-    let mut input = std::fs::File::from(master.try_clone().unwrap());
-    input.write_all(typed.as_bytes()).unwrap();
-    // Drained while the child runs, so output past the pty buffer cannot block it.
-    let mut reader = std::fs::File::from(master);
-    let drain = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = reader.read_to_end(&mut bytes);
-        bytes
-    });
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_goalcup"));
     home.apply(&mut cmd)
         .env("GOALCUP_SERVER", "off")
         .env("PATH", path);
     cmd.arg("setup").args(args).current_dir(home.home());
-    cmd.stdin(slave.try_clone().unwrap())
-        .stdout(slave.try_clone().unwrap());
-    let code = cmd.stderr(slave).status().expect("goalcup runs").code();
-    drop(cmd);
-    (code, lossy(&drain.join().unwrap()))
+    common::tty::run(cmd, typed)
 }
 
 fn lossy(bytes: &[u8]) -> String {

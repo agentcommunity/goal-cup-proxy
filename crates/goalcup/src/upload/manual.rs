@@ -32,8 +32,9 @@ const SAYS_WAIT: u32 = 5;
 pub enum Said<'a> {
     /// 5 s were spent waiting for another uploader's `upload.lock`. Said once.
     Waits,
-    /// The server answered and the entry's bytes go up now. Said once.
-    Sends,
+    /// The server is asked now what it holds, and the rest is sent. Said once, before the first
+    /// call, which waits for a server that does not answer with no cap of its own.
+    Starts,
     /// The upload's state after a chunk or a failed call, and on every tick while it waits.
     Now(&'a UploadJson),
 }
@@ -144,6 +145,7 @@ pub fn run(
         };
     };
     let (j, file) = (Mutex::new(json), Mutex::new(Writer::new(entry_dir.into())));
+    says(Said::Starts);
     let out = match (position(&client, entry_dir, ids, &j, says), end, link) {
         (Err(o), ..) => o,
         (Ok(p), None, _) if p.sealed => Outcome::AlreadyThere,
@@ -156,7 +158,6 @@ pub fn run(
             let seal = closed.unwrap_or_else(|| facts(seal, pipeline::entry_totals(entry_dir)));
             let mut e = Entry::new(entry_dir, client, ids, point, seal, (j, file));
             e.held = Some(held);
-            says(Said::Sends);
             // Dropping `e` writes `upload.json`.
             return loop {
                 match e.step(Some(&mut *says)) {

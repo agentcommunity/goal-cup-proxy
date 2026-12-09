@@ -230,11 +230,7 @@ fn dead_world(w: &World, harness: &Stand) {
             json: br#"{"ev":"x"}"#.to_vec(),
         }],
     );
-    let st = with(
-        Mode::Recording,
-        json!({"harness": {"pid": harness.0.id(), "start_id": harness.start_id(),
-            "started": "2026-11-07T10:00:00Z", "exit": null}}),
-    );
+    let st = with(Mode::Recording, harness_status(harness));
     put(&dir, "status.json", &st);
 }
 
@@ -304,16 +300,62 @@ fn seal_closes_a_dead_part_whose_status_is_torn() {
     assert_eq!(seal["reason"], "recovered");
 }
 
-/// The question names the harness only while it runs: a dead one is not said to be stopped, and
-/// a no on a part that has stopped does not say it still records.
+/// `goalcup seal` on a terminal, answered no: the exit code and all it printed.
+fn asked_no(w: &World) -> (Option<i32>, String) {
+    let mut cmd = Command::new(common::bin());
+    w.home.apply(&mut cmd).arg("seal");
+    cmd.env("GOALCUP_SERVER", "off")
+        .env_remove("GOALCUP_TIME_LEFT_FILE");
+    common::tty::run(cmd, "n\n")
+}
+
+/// A status naming `harness` as the part's running harness.
+fn harness_status(harness: &Stand) -> serde_json::Value {
+    json!({"harness": {"pid": harness.0.id(), "start_id": harness.start_id(),
+        "started": "2026-11-07T10:00:00Z", "exit": null}})
+}
+
+/// The question says seal stops the harness only where it does: under a live watchdog. A no there
+/// changes nothing and says the part still records.
 #[test]
-fn the_question_names_the_harness_only_while_it_runs() {
-    use goalcup::cli::text::{seal_not_confirmed, seal_question};
-    assert_eq!(
-        seal_question(Some("Agent")),
-        "Sure? This stops Agent and ends this part. [y/N] "
+fn the_question_names_a_harness_its_watchdog_will_stop() {
+    let w = World::new(Mode::Recording);
+    let harness = stand_in(w.scratch.path(), "h", "USR1 TERM INT HUP", &w.notes());
+    let wd = stand_in(w.scratch.path(), "wd", "USR1 TERM", &w.notes());
+    put(
+        &w.dir(),
+        "status.json",
+        &with(Mode::Recording, harness_status(&harness)),
     );
-    assert_eq!(seal_question(None), "Sure? This ends this part. [y/N] ");
-    assert!(seal_not_confirmed(true).ends_with("still recording."));
-    assert_eq!(seal_not_confirmed(false), "Nothing was changed.");
+    w.watchdog(&wd);
+    let (code, said) = asked_no(&w);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("Sure? This stops Agent and ends this part. [y/N] "),
+        "{said}"
+    );
+    assert!(
+        said.contains("Nothing was changed. The part is still recording."),
+        "{said}"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!w.hit() && !w.sealed());
+}
+
+/// A dead part whose harness runs on: seal leaves that harness alone, so the question does not
+/// say it stops it, and a no does not say the part still records.
+#[test]
+fn the_question_does_not_promise_to_stop_a_harness_seal_leaves_running() {
+    let w = World::new(Mode::Recording);
+    let harness = stand_in(w.scratch.path(), "h", "USR1 TERM INT HUP", &w.notes());
+    dead_world(&w, &harness);
+    let (code, said) = asked_no(&w);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("Sure? This ends this part. [y/N] "), "{said}");
+    assert!(
+        !said.contains("stops") && !said.contains("still recording"),
+        "{said}"
+    );
+    assert!(said.contains("Nothing was changed."), "{said}");
+    assert!(!w.hit() && !w.sealed());
 }

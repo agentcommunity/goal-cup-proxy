@@ -40,19 +40,21 @@ pub fn run(part: Option<String>) -> ExitCode {
 }
 
 /// Sends part `entry` of `found`'s run and prints what happens: that another goalcup sends it,
-/// that this one starts, the `Upload:` line while the upload is not at its last word (paced as
-/// the wrap-up's lines are), then the outcome.
+/// that this one asks the server, the `Upload:` line while the upload is not at its last word
+/// (paced as the wrap-up's lines are), then the outcome.
 pub fn send_part(found: &Found, entry: &str) -> Outcome {
     let (dir, part) = (found.run_dir.join(entry), found.part_no(entry));
     let keep = super::var("GOALCUP_KEEP_PARTS").is_some_and(|v| v == "1");
     let mut pace = super::finish::Pace::new(None);
     let mut says = |said: Said<'_>| match said {
         Said::Waits => println!("{}", text::upload_waits(part)),
-        Said::Sends => println!("{}", text::upload_sends(part)),
+        Said::Starts => println!("{}", text::upload_starts(part)),
         Said::Now(u) => {
-            // The last word is the outcome's line; `caught_up` is a moment before it.
+            // `waiting` with no error is the state before the first answer, not an outage. The
+            // last word is the outcome's line; `caught_up` is a moment before it.
             let goes = match u.state {
-                State::Sending | State::Waiting | State::Refused => true,
+                State::Sending | State::Refused => true,
+                State::Waiting => u.last_error.is_some(),
                 State::Local | State::CaughtUp | State::Stuck | State::Done | State::Closed => {
                     false
                 }

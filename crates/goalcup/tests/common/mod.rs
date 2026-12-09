@@ -6,6 +6,7 @@
 //! - [`home`]: temporary homes for a child, and the real-home guard.
 //! - [`pki`]: a test CA and leaf certificates.
 //! - [`records`]: a part folder built from a list of records.
+//! - [`tty`]: a child on a pty, for the questions asked only on a terminal.
 //! - [`upstream`]: the fake upstream (TLS, HTTP/1.1, HTTP/2, WebSocket).
 //! - [`worker`]: the fake Worker (`docs/UPLOAD-API.md` from a script).
 //! - [`recorder`]: helpers over the calls `Recorder::for_tests` collects, and `real(dir)` over
@@ -19,6 +20,7 @@ pub mod pki;
 pub mod ports;
 pub mod recorder;
 pub mod records;
+pub mod tty;
 pub mod upstream;
 pub mod worker;
 

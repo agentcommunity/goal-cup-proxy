@@ -71,7 +71,9 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
         if !std::io::stdin().is_terminal() {
             return fail(text::SEAL_NEEDS_TERMINAL);
         }
-        eprint!("{}", text::seal_question(harness_alive().then_some(name)));
+        // Only a watchdog ends its harness; one `goalcup recover` started is not told apart here.
+        let stops = matches!(target, Some((.., libc::SIGUSR1))) && harness_alive();
+        eprint!("{}", text::seal_question(stops.then_some(name)));
         let mut answer = String::new();
         let _ = std::io::stdin().lock().read_line(&mut answer);
         if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {

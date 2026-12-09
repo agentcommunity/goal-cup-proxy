@@ -259,10 +259,11 @@ fn it_says_once_that_it_waits_for_another_uploader() {
     assert!(heard.try_recv().is_err(), "said once");
 }
 
-/// The caller hears a server that does not answer as `waiting`, then that the bytes go up, then
-/// the state after a chunk. `upload.json` never holds the failed read of the position.
+/// The caller hears that the server is asked, then a server that does not answer as `waiting`
+/// with its error, then the state after a chunk. `upload.json` never holds the failed read of
+/// the position.
 #[test]
-fn it_says_a_failed_position_then_that_it_sends_then_the_state() {
+fn it_says_that_it_starts_then_a_failed_position_then_the_state() {
     let fake = FakeWorker::start();
     let dir = tempfile::tempdir().unwrap();
     let (entry, _) = sealed(dir.path(), &fake, DEADLINE);
@@ -278,9 +279,11 @@ fn it_says_a_failed_position_then_that_it_sends_then_the_state() {
         let mut says = |s: Said<'_>| {
             heard.push(match s {
                 Said::Waits => "waits",
-                Said::Sends => "sends",
+                Said::Starts => "starts",
                 Said::Now(u) if u.state == State::Waiting && u.last_error.is_some() => "down",
                 Said::Now(u) if u.state == State::Sending => "sending",
+                // Before the first answer is taken: `waiting` with no error.
+                Said::Now(u) if u.state == State::Waiting => "idle",
                 Said::Now(_) => "other",
             });
         };
@@ -289,9 +292,11 @@ fn it_says_a_failed_position_then_that_it_sends_then_the_state() {
     });
     assert_eq!(out, Outcome::Done);
     heard.dedup();
-    assert_eq!(heard[..2], ["down", "sends"], "{heard:?}");
+    assert_eq!(heard[..2], ["starts", "down"], "{heard:?}");
+    let after: Vec<_> = heard[2..].iter().filter(|h| **h != "idle").collect();
+    assert_eq!(after.first(), Some(&&"sending"), "{heard:?}");
     assert!(
-        heard[2..].contains(&"sending") && !heard.contains(&"waits"),
+        !heard[2..].contains(&"down") && !heard.contains(&"waits"),
         "{heard:?}"
     );
     assert!(state::read(&entry).unwrap().last_error.is_none());

@@ -417,8 +417,8 @@ one connection stopped, a model on this computer, many connections open) need no
   have been sent: goalcup offers the first message again, so paste it once and press Enter.
 - Do not delete or move the project folder.
 
-`goalcup seal` stops the agent, if it still runs, and ends the current part (it asks first; `--yes`
-skips that). The run
+`goalcup seal` ends the current part and stops the agent (it asks first; `--yes` skips that). If the
+agent is still running afterwards, goalcup says so. The run
 stays open and `continue` goes on.
 
 **Time left.** `goalcup time-left` prints when the run stops, from the server's last word; the agent
@@ -478,7 +478,7 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
 
 If bytes are still waiting, the line reads "Upload: ... still waits on this computer. Run goalcup
 upload before <time>, when you are online. Nothing is lost yet." Run `goalcup upload`; it is safe
-to run again. It says when it starts to send a part, prints the "Upload:" line again as the upload
+to run again. It says when it starts on a part, prints the "Upload:" line again as the upload
 moves or cannot reach the server, and names each part by its number in `goalcup status` (Part 1 is
 the oldest). When another goalcup is already sending the part, it says so and waits. The server
 takes uploads until 24 hours after the run ends, because the run's
