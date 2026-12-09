@@ -7,7 +7,7 @@ on a tag. "By hand" means nothing runs it for you. The header of each script has
 
 | Script | What it does | Who | Run by |
 |---|---|---|---|
-| `gate.sh` | `fast`: format check, clippy, intra-doc links, the Rust tests and doctests, the Worker tests, the SQL scenarios (when `initdb` is found), the script tests below, `check-links.py`, a check that no tracked file holds a personal path. `full`: fast, then every `#[ignore]` test except `by_hand_*`, the release build and a check that no test hook is in it. | developer, build box | by hand; CI runs `fast` |
+| `gate.sh` | `fast`: format check, clippy, intra-doc links, the Rust tests and doctests, the Worker tests, the client against the real Worker (`upload_worker`), the SQL scenarios (when `initdb` is found; CI sets `PG_BIN`, so a missing `initdb` fails there), the script tests below, `check-links.py`, a check that no tracked file holds a personal path. `full`: fast, then every `#[ignore]` test except `by_hand_*`, the release build and a check that no test hook is in it. | developer, build box | by hand; CI runs `fast` |
 | `check-links.py` | Fails on a broken relative link or anchor in the Markdown files. | developer | `python3 scripts/check-links.py`; the gate |
 | `fetch-run.sh` | Rebuilds a run's trace from the server's copy (checks each chunk's SHA-256) so `goalcup-verify` can judge it. Needs the organizer's read-only credentials. | organizer | by hand; the pad's `fetch` step |
 | `release.sh` | `prepare` opens the version pull request; `tag` runs the pad's release check, then tags what `main` holds. | maintainer | by hand |
