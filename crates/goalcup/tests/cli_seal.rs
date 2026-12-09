@@ -303,3 +303,17 @@ fn seal_closes_a_dead_part_whose_status_is_torn() {
         .expect("a seal event");
     assert_eq!(seal["reason"], "recovered");
 }
+
+/// The question names the harness only while it runs: a dead one is not said to be stopped, and
+/// a no on a part that has stopped does not say it still records.
+#[test]
+fn the_question_names_the_harness_only_while_it_runs() {
+    use goalcup::cli::text::{seal_not_confirmed, seal_question};
+    assert_eq!(
+        seal_question(Some("Agent")),
+        "Sure? This stops Agent and ends this part. [y/N] "
+    );
+    assert_eq!(seal_question(None), "Sure? This ends this part. [y/N] ");
+    assert!(seal_not_confirmed(true).ends_with("still recording."));
+    assert_eq!(seal_not_confirmed(false), "Nothing was changed.");
+}

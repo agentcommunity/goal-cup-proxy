@@ -169,7 +169,11 @@ pub fn prepare(
         match close_dead_entry(&dir) {
             Err(_) => return Err(refuse(text::STILL_RECORDING)),
             Ok(Closed::Failed(kind)) => {
-                return Err(refuse(text::not_closed(&found.run, &last, kind)));
+                return Err(refuse(text::not_closed(
+                    &found.run,
+                    found.part_no(&last),
+                    kind,
+                )));
             }
             Ok(Closed::Sealed(_)) => lines.push(text::RECOVERED.to_owned()),
             Ok(Closed::AlreadySealed) => {}

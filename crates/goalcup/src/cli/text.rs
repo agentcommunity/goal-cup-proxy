@@ -1245,19 +1245,25 @@ pub fn seal_dead_harness_unknown(name: &str) -> String {
     )
 }
 
-pub fn seal_question(name: &str) -> String {
-    format!("Sure? This stops {name} and ends this part. [y/N] ")
+/// `stops` names the harness while it runs; a harness that has stopped is not named.
+pub fn seal_question(stops: Option<&str>) -> String {
+    let stops = stops.map(|n| format!("stops {n} and ")).unwrap_or_default();
+    format!("Sure? This {stops}ends this part. [y/N] ")
 }
 
-pub const SEAL_NOT_CONFIRMED: &str = "Nothing was changed. The part is still recording.";
+pub fn seal_not_confirmed(recording: bool) -> String {
+    let still = if recording {
+        " The part is still recording."
+    } else {
+        ""
+    };
+    format!("Nothing was changed.{still}")
+}
 
 pub const SEAL_NEEDS_TERMINAL: &str = "goalcup seal needs a terminal to ask first. To end the part without asking, run: goalcup seal --yes";
 
 pub const SEAL_WAIT: &str =
     "Ending the part and finishing its record files. This can take a minute.";
-
-/// Said before the dead part's upload, which waits for the server with no cap of its own.
-pub const SEAL_SENDING: &str = "Sending the rest of the record to the server. If the server is not reachable this waits; Ctrl-C leaves the rest on this computer and goalcup upload sends it later.";
 
 pub const SEAL_STILL: &str =
     "Still finishing the record files. Ctrl-C here leaves the seal running.";
@@ -1453,26 +1459,36 @@ pub fn recording_now(name: &str) -> String {
 }
 
 /// `goalcup upload` and `goalcup seal`, after 5 s waiting for another uploader of the same part.
-pub fn upload_waits(entry: &str) -> String {
+/// A part is named by its number in the run, as `goalcup status` lists it.
+pub fn upload_waits(part: usize) -> String {
     format!(
-        "Another goalcup on this computer is sending part {entry} now. This waits until it is \
+        "Another goalcup on this computer is sending part {part} now. This waits until it is \
          done. Ctrl-C here is safe: the other one keeps sending."
     )
 }
 
+/// `goalcup upload` and `goalcup seal`, before the first chunk: the upload waits for the server
+/// with no cap of its own, and one chunk may take hours on a slow link.
+pub fn upload_sends(part: usize) -> String {
+    format!(
+        "Sending part {part} to the server. If the server is not reachable this waits. Ctrl-C is \
+         safe: what was not sent stays on this computer and goalcup upload sends it later."
+    )
+}
+
 /// `goalcup upload`: the outcomes `upload.json` cannot word.
-pub fn upload_outcome(out: &Outcome, entry: &str, run: &str) -> String {
+pub fn upload_outcome(out: &Outcome, part: usize, run: &str) -> String {
     let write = format!("Write to {SUPPORT_ADDRESS}.");
     match out {
         Outcome::Done | Outcome::AlreadyThere => "Upload: done. The server holds this part.".into(),
         Outcome::StillRecording => {
             format!(
-                "Part {entry} is still recording, or its agent is still running and nothing records \
+                "Part {part} is still recording, or its agent is still running and nothing records \
                  it. See: goalcup status. If status says recording is off, run: goalcup recover."
             )
         }
         Outcome::NotClosed => format!(
-            "Part {entry} could not be closed. Run goalcup upload again; \
+            "Part {part} could not be closed. Run goalcup upload again; \
              if it fails again write to {SUPPORT_ADDRESS} naming run {run}."
         ),
         Outcome::Local => LOCAL_ONLY.into(),
@@ -1520,9 +1536,9 @@ pub fn harness_running(name: &str, sealed: bool) -> String {
     )
 }
 
-pub fn not_closed(run: &str, entry: &str, kind: std::io::ErrorKind) -> String {
+pub fn not_closed(run: &str, part: usize, kind: std::io::ErrorKind) -> String {
     format!(
-        "goalcup could not close part {entry} of run {run} ({kind}), so nothing was started. Write \
+        "goalcup could not close part {part} of run {run} ({kind}), so nothing was started. Write \
          to {SUPPORT_ADDRESS}, naming run {run}."
     )
 }

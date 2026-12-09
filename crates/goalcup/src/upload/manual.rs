@@ -10,7 +10,7 @@ use super::chunk::Bound;
 use super::client::{RunPosition, ServerClient, ServerError};
 use super::policy::{Backoff, Class, Policy, ends_manual_upload};
 use super::send::{Sender, Step, lock, log_failure, words};
-use super::state::{self, Confirmed, Final, State, UploadJson, UploadLock, Writer};
+use super::state::{self, Confirmed, Final, LastError, State, UploadJson, UploadLock, Writer};
 use super::{
     SealFacts, ServerWord, TICK, connect, final_due, internal, policy, prune::prune, seal_link,
 };
@@ -25,8 +25,18 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 
-/// The ticks spent waiting for `upload.lock` before [`run`] calls `waits`.
+/// The ticks spent waiting for `upload.lock` before [`run`] says [`Said::Waits`].
 const SAYS_WAIT: u32 = 5;
+
+/// What [`run`] tells its caller while it works: one PUT may take hours, and the caller says so.
+pub enum Said<'a> {
+    /// 5 s were spent waiting for another uploader's `upload.lock`. Said once.
+    Waits,
+    /// The server answered and the entry's bytes go up now. Said once.
+    Sends,
+    /// The upload's state after a chunk or a failed call, and on every tick while it waits.
+    Now(&'a UploadJson),
+}
 
 /// What `goalcup upload` found or did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,15 +76,13 @@ pub enum Outcome {
 /// too: that entry is `goalcup recover`'s (PRD-02 9.1, ledger R3b), and a close here would remove
 /// the run key recover needs. A sealed entry with nothing left on disk to check against (every
 /// part pruned and `upload.json` lost) is decided by the server: `AlreadyThere` when it holds the
-/// entry sealed, `Stuck` otherwise.
-/// `waits` is called once, after 5 s spent waiting for `upload.lock`: one PUT of the other uploader
-/// may take hours, and the caller says so.
+/// entry sealed, `Stuck` otherwise. `says` hears what happens meanwhile ([`Said`]).
 pub fn run(
     entry_dir: &Path,
     run_dir: &Path,
     ids: (&str, &str),
     keep: bool,
-    waits: &dyn Fn(),
+    says: &mut dyn FnMut(Said<'_>),
 ) -> Outcome {
     let mut waited = 0;
     let held = loop {
@@ -86,7 +94,7 @@ pub fn run(
             None => {
                 waited += 1;
                 if waited == SAYS_WAIT {
-                    waits();
+                    says(Said::Waits);
                 }
                 std::thread::sleep(TICK);
             }
@@ -136,7 +144,7 @@ pub fn run(
         };
     };
     let (j, file) = (Mutex::new(json), Mutex::new(Writer::new(entry_dir.into())));
-    let out = match (position(&client, entry_dir, ids, &j), end, link) {
+    let out = match (position(&client, entry_dir, ids, &j, says), end, link) {
         (Err(o), ..) => o,
         (Ok(p), None, _) if p.sealed => Outcome::AlreadyThere,
         (Ok(p), Some(e), _) if p.sealed && p.offset == e.0 => {
@@ -148,11 +156,15 @@ pub fn run(
             let seal = closed.unwrap_or_else(|| facts(seal, pipeline::entry_totals(entry_dir)));
             let mut e = Entry::new(entry_dir, client, ids, point, seal, (j, file));
             e.held = Some(held);
+            says(Said::Sends);
             // Dropping `e` writes `upload.json`.
             return loop {
-                match e.step(true) {
+                match e.step(Some(&mut *says)) {
                     Some(o) => break o,
-                    None => std::thread::sleep(TICK),
+                    None => {
+                        says(Said::Now(&lock(&e.j)));
+                        std::thread::sleep(TICK);
+                    }
                 }
             };
         }
@@ -212,12 +224,14 @@ pub(crate) fn recording(entry_dir: &Path) -> bool {
     f.is_ok_and(|f| matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
 }
 
-/// The server's position, read again on the backoff until it answers or gives up.
+/// The server's position, read again on the backoff until it answers or gives up. A failure is
+/// said as `waiting`, and `upload.json` is left as it was.
 fn position(
     c: &ServerClient,
     entry_dir: &Path,
     (run, entry): (&str, &str),
     j: &Mutex<UploadJson>,
+    says: &mut dyn FnMut(Said<'_>),
 ) -> Result<RunPosition, Outcome> {
     let mut b = Backoff::new(&Policy::from_env());
     loop {
@@ -228,7 +242,11 @@ fn position(
             }
             Err(e) => e,
         };
-        let (class, status, _) = words(&e);
+        let (class, status, text) = words(&e);
+        let mut now = lock(j).clone();
+        now.state = State::Waiting;
+        now.last_error = Some(LastError::new(SystemTime::now(), class, status, text));
+        says(Said::Now(&now));
         let wait = b.fail(Mono::now(), e.retry_after().map(Duration::from_secs));
         log_failure(entry_dir, "position", class.word(), status, wait);
         while !b.due(Mono::now()) {
@@ -285,9 +303,9 @@ impl Entry {
     }
 
     /// One round in the wrap-up's order: the final heartbeat when due, then one sender step, or
-    /// every step while it says `Again` (`all`), then prune once sealed and stored. Some once the
-    /// entry is finished: done, stuck, or refused with 401, 404 or 410.
-    fn step(&mut self, all: bool) -> Option<Outcome> {
+    /// every step while it says `Again` (`all`, told the state after each), then prune once sealed
+    /// and stored. Some once the entry is finished: done, stuck, or refused with 401, 404 or 410.
+    fn step(&mut self, mut all: Option<&mut dyn FnMut(Said<'_>)>) -> Option<Outcome> {
         let now = Mono::now();
         let snap = lock(&self.j).clone();
         if final_due(&self.b, now, self.tried, &snap, &self.point) {
@@ -300,15 +318,18 @@ impl Entry {
             self.b.final_beat(now, &f, &self.j, &self.word);
             self.tried = true;
         }
-        while self.s.tick(&Mono::now, &Bound::OnDisk, true, &self.j) == Step::Again && all {}
+        while self.s.tick(&Mono::now, &Bound::OnDisk, true, &self.j) == Step::Again {
+            let Some(says) = all.as_mut() else { break };
+            says(Said::Now(&lock(&self.j)));
+        }
         // A round of the queue ends with the file holding its state: the queue lets `upload.lock`
         // go after it, and a recorder that exits while the queue thread is inside a later call
         // never runs `drop`.
         let snap = lock(&self.j).clone();
         let mut file = lock(&self.file);
         let _ = match all {
-            true => file.put(Mono::now(), &snap, false),
-            false => file.settle(Mono::now(), &snap),
+            Some(_) => file.put(Mono::now(), &snap, false),
+            None => file.settle(Mono::now(), &snap),
         };
         drop(file);
         if snap.final_ == Final::Sealed && snap.state == State::Done {
@@ -380,7 +401,7 @@ impl Queue {
                 return false;
             }
             let closed = past(lock(&e.j).upload_by.as_deref());
-            let keep = match catch_unwind(AssertUnwindSafe(|| (!closed).then(|| e.step(false)))) {
+            let keep = match catch_unwind(AssertUnwindSafe(|| (!closed).then(|| e.step(None)))) {
                 Ok(Some(None | Some(Outcome::Refused(_)))) => true,
                 Ok(None) => {
                     lock(&e.j).state = State::Closed;
