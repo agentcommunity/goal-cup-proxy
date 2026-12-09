@@ -77,6 +77,8 @@ struct State {
     calls: usize,
     /// A handle on every accepted connection, shut down when the fake is dropped.
     conns: Vec<TcpStream>,
+    /// A chunk PUT with a longer body is read, then its connection closed unanswered.
+    break_above: Option<usize>,
 }
 
 /// Locks `m`, passing a poisoned lock on so a test sees the first panic, not a `PoisonError`.
@@ -165,6 +167,10 @@ impl FakeWorker {
     /// How many requests of any kind the fake has received.
     pub fn calls(&self) -> usize {
         lock(&self.state).calls
+    }
+    /// From now, a chunk PUT whose body is longer than `n` bytes breaks in transit; `None` ends it.
+    pub fn break_puts_above(&self, n: Option<usize>) {
+        lock(&self.state).break_above = n;
     }
     /// The run is over from now (`stop: true`, `seconds_left` 0, reason `deadline`), or not.
     pub fn set_stop(&self, stop: bool) {
@@ -269,6 +275,9 @@ fn answer(req: &Request, state: &Mutex<State>) -> Option<(u16, Option<u64>, Stri
         _ => return Some((404, None, own_error(404).to_string())),
     };
     let mut s = lock(state);
+    if route == Route::Chunk && s.break_above.is_some_and(|n| req.body.len() > n) {
+        return None;
+    }
     let at = s.script.iter().position(|(r, _)| *r == route);
     let inject = at.map(|i| s.script.remove(i).1).unwrap_or_default();
     drop(s);

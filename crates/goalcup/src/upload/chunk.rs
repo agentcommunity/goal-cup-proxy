@@ -53,12 +53,14 @@ pub enum Cut {
     },
 }
 
-/// The next chunk past the server's position (section 3).
+/// The next chunk past the server's position (section 3), of at most `max` compressed bytes, but
+/// always at least one index line within [`MAX_CHUNK`].
 pub fn cut(
     rec_dir: &Path,
     pos: &RunPosition,
     bound: &Bound,
     confirmed: Option<&Confirmed>,
+    max: u64,
 ) -> io::Result<Cut> {
     let s = pos.offset;
     let stuck = |reason| Ok(Cut::Stuck { reason, offset: s });
@@ -120,10 +122,11 @@ pub fn cut(
         .iter()
         .take_while(|l| l.raw_end <= limit && l.c_end <= flen)
     {
-        if l.c_end.saturating_sub(c_start) > MAX_CHUNK {
-            if taken.is_none() {
-                return stuck("an index line lies more than 32 MiB on: a writer bug");
-            }
+        let size = l.c_end.saturating_sub(c_start);
+        if size > MAX_CHUNK && taken.is_none() {
+            return stuck("an index line lies more than 32 MiB on: a writer bug");
+        }
+        if size > max.min(MAX_CHUNK) && taken.is_some() {
             break;
         }
         taken = Some((taken.map_or(*l, |t| t.0), *l));

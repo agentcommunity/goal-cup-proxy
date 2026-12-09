@@ -3,9 +3,10 @@
 //! re-reads and moves only to a position a local index line confirms, and any other position is
 //! `stuck`; an offset in a pruned range is `stuck`; with no live writer nothing past the file is
 //! sent; a 409 with no move backs off; `503 awaiting_final` waits for the final and is then
-//! retried at once; a Worker failing every other PUT never makes a wait above 4 s; a panic in an
-//! uploader thread is caught by the threads' guard, which no scripted answer can reach, so the case
-//! drives the guard itself.
+//! retried at once; a Worker failing every other PUT never makes a wait above 4 s; a PUT that breaks
+//! in transit is followed by a smaller chunk, which grows back only after quick PUTs, and a status
+//! does not shrink it; a panic in an uploader thread is caught by the threads' guard, which no
+//! scripted answer can reach, so the case drives the guard itself.
 
 mod common;
 
@@ -39,6 +40,8 @@ struct Rig {
     s: Sender,
     j: Mutex<UploadJson>,
     t: Cell<u64>,
+    /// How far the clock moves at each read.
+    pace: u64,
 }
 
 /// An entry of `links` flushes of 6,400 raw bytes, rotating at `rotate_at` raw bytes.
@@ -80,6 +83,7 @@ fn rig(rotate_at: u64, links: u64) -> (Rig, PartWriter, Durable) {
             s,
             j,
             t: Cell::new(1000 * S),
+            pace: 0,
         },
         w,
         d,
@@ -88,8 +92,12 @@ fn rig(rotate_at: u64, links: u64) -> (Rig, PartWriter, Durable) {
 
 impl Rig {
     fn tick(&mut self, b: &Bound) -> Step {
-        let t = &self.t;
-        self.s.tick(&|| Mono(t.get()), b, false, &self.j)
+        let (t, pace) = (&self.t, self.pace);
+        let clock = || {
+            t.set(t.get() + pace);
+            Mono(t.get())
+        };
+        self.s.tick(&clock, b, false, &self.j)
     }
     /// Ticks until the entry is caught up, moving the clock to each `next_try`.
     fn finish(&mut self, b: &Bound) {
@@ -169,7 +177,7 @@ fn a_409_moves_only_to_a_position_a_local_line_confirms() {
     let zero: RunPosition = serde_json::from_value(json!({"offset": 0, "next_seq": 0,
         "head": "0".repeat(64)}))
     .unwrap();
-    let Cut::Chunk(c) = chunk::cut(&r.rec, &zero, &early, None).unwrap() else {
+    let Cut::Chunk(c) = chunk::cut(&r.rec, &zero, &early, None, chunk::MAX_CHUNK).unwrap() else {
         panic!("no first chunk");
     };
     let h = chunk::headers(ENTRY, &c, chunk::sha256(&c).unwrap());
@@ -460,4 +468,79 @@ fn what_waits_is_measured_before_the_server_answers() {
     );
     assert!(j.waiting_bytes > 0, "{j:?}");
     assert!(r.fake.chunks().is_empty());
+}
+
+const BREAK: usize = 1 << 10;
+
+/// A record of many index lines and a Sender whose cut never shrinks below 256 bytes.
+fn small_min() -> (Rig, Bound) {
+    let (mut r, w, _) = rig(u64::MAX, 240);
+    let b = Bound::Durable(w.seal(at(241)).unwrap());
+    let p = Policy {
+        spread_first: false,
+        min_chunk: 256,
+        ..Policy::default()
+    };
+    r.s = Sender::new(&p, r.client.clone(), RUN_ID, ENTRY, r._dir.path());
+    assert!(
+        r.cat().len() > 8 * BREAK,
+        "the test needs many small chunks"
+    );
+    (r, b)
+}
+
+/// A link that breaks every PUT longer than `BREAK` bytes still moves the whole record, in chunks
+/// that fit through it.
+#[test]
+fn a_put_that_breaks_in_transit_is_followed_by_a_smaller_chunk() {
+    let (mut r, b) = small_min();
+    r.fake.break_puts_above(Some(BREAK));
+    r.finish(&b);
+    r.stored_once(&r.cat());
+    assert!(r.fake.chunks().iter().all(|c| c.body.len() <= BREAK));
+}
+
+/// Breaks every PUT longer than `BREAK` bytes until one chunk is stored, then lets every PUT
+/// through, the clock moving `pace` at each read. The stored chunks' sizes.
+fn sizes_after_a_shrink(pace: u64) -> Vec<usize> {
+    let (mut r, b) = small_min();
+    r.pace = pace;
+    r.fake.break_puts_above(Some(BREAK));
+    for _ in 0..50 {
+        while r.tick(&b) == Step::Again {}
+        if !r.fake.chunks().is_empty() {
+            break;
+        }
+        r.t.set(r.s.backoff.next_try.map_or(r.t.get() + S, |m| m.0));
+    }
+    assert!(!r.fake.chunks().is_empty(), "nothing went through the link");
+    r.fake.break_puts_above(None);
+    r.finish(&b);
+    r.stored_once(&r.cat());
+    r.fake.chunks().iter().map(|c| c.body.len()).collect()
+}
+
+/// Once chunks go through quickly again, the cut grows back.
+#[test]
+fn a_quick_stored_chunk_grows_the_cut_again() {
+    let sizes = sizes_after_a_shrink(0);
+    assert!(sizes[1..].iter().any(|&n| n > BREAK), "{sizes:?}");
+}
+
+/// A stored chunk whose PUT took 5 minutes or more leaves the cut as it was.
+#[test]
+fn a_slow_stored_chunk_keeps_the_cut() {
+    let sizes = sizes_after_a_shrink(6 * 60 * S);
+    assert!(sizes.iter().all(|&n| n <= BREAK), "{sizes:?}");
+}
+
+/// A PUT the server refused with a status leaves the cut as it was: the retry sends the same chunk.
+#[test]
+fn a_put_refused_with_a_status_does_not_shrink_the_cut() {
+    let (mut r, b) = small_min();
+    r.fake
+        .inject(Route::Chunk, answer(503, json!({"error": "unavailable"})));
+    r.finish(&b);
+    r.stored_once(&r.cat());
+    assert_eq!(r.fake.chunks().len(), 1, "the whole record in one chunk");
 }

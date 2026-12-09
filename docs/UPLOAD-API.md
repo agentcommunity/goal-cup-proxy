@@ -305,6 +305,10 @@ answer is `400 malformed`, so a chunked transfer is refused. `Content-Type: appl
 The path `offset` is the raw GCR1 stream offset of the chunk's first byte; an entry's first chunk is
 at offset 0 with `Goalcup-First-Seq` 0.
 
+The client cuts chunks of up to 32 MiB. After a PUT that broke in transit, the next chunk is at most
+half as large as the one that broke, down to 256 KiB; each chunk stored in under 5 minutes doubles
+the cut again, up to 32 MiB.
+
 Before the body is read the server refuses a bad credential, an entry that is not this run's
 (`404`), a run that is closed, an entry that is sealed, a `Content-Length` over the cap and a missing
 or malformed header. It then requires `offset` = its `offset`, `Goalcup-Prev` = its `head` and
