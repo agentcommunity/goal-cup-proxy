@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 /// A stored chunk whose PUT took less than this doubles the next cut, up to `MAX_CHUNK`.
-const QUICK_PUT: Duration = Duration::from_secs(5 * 60);
+const QUICK_PUT: Duration = Duration::from_secs(60);
 
 /// What the caller does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,7 +244,7 @@ impl Sender {
             }
             Err(e) => {
                 if let ServerError::Transport(_) = e {
-                    self.max_chunk = (len / 2).max(self.p.min_chunk);
+                    self.max_chunk = (len.min(self.max_chunk) / 2).max(self.p.min_chunk);
                 }
                 self.fail(now, "chunk", words(&e), e.retry_after(), j)
             }
