@@ -578,9 +578,16 @@ however many runs there are. `closeRuns` makes one call per run due to close.
 takes 2 calls (repository, one activity page) for fewer than 100 activities, up to 6 for more, and 8 at
 worst with the fallback (the commit list and `commits/HEAD`), then one write.
 
-So 100 runs take up to 900 subrequests, and with `closeRuns` in the same invocation a tick can pass
-the 1,000 of an invocation; 1,200 runs an hour at 6 calls pass GitHub's 5,000 an hour. The calls
-past either budget fail and are logged, and those runs are asked again on a later tick.
+So 100 runs take up to 900 subrequests, plus one per run `closeRuns` closes in the same invocation;
+1,200 runs an hour at 6 calls pass GitHub's 5,000 an hour. A call past a budget fails and is logged,
+and its run is asked again on a later tick.
+
+Each GitHub call may take 8 seconds, and a Cron Trigger has 15 minutes of wall time. So the step asks
+about no further run once 4 minutes have passed in it; the runs not reached are asked on a later tick.
+
+The `ended` email carries the fallback commit for the runs the tick at the end of the grace hour reaches, at
+most 100 a tick. A run past that, or a run whose tick comes more than 300 s late, gets the email
+without the fallback commit.
 
 The cron needs the paid Workers plan (the free plan allows 50 subrequests per invocation). A failed
 step is logged (`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick

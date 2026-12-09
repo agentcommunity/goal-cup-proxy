@@ -511,9 +511,9 @@ may still upload its wrap-up.
 
 A cron runs every 5 minutes. It does five things, in this order, and a step that fails is logged
 and does not stop the next: it closes runs that are over (so a run's status is final without any
-call naming it), it records the GitHub commit at each deadline, it queues the run emails in an
-outbox, it hands the due ones to the website's email queue, and it deletes device requests that
-expired more than a day ago. A client sees none of this. The hand-off is one database call a tick
+call naming it), it queues the run emails in an outbox, it hands the due ones to the website's
+email queue, it deletes device requests that expired more than a day ago, and it records the
+GitHub commit at each deadline. A client sees none of this. The hand-off is one database call a tick
 (`server/worker/src/notices.ts`) for up to 200 outbox rows, oldest first, and each row is handed
 off once: the database writes the email, picks the member's address and puts it in the website's
 email queue, which applies the site's delivery rules and sends it. A staging Worker's emails all go
@@ -558,8 +558,8 @@ private must not lose the submission), then kept as "no commit" (`none`), as is 
 
 | GitHub answers | Within the hour after `ends_at` | After it |
 |---|---|---|
-| `401` (the server's token is expired or revoked), `429`, or `403` with `x-ratelimit-remaining: 0` | asked again each tick | asked again each tick for as long as the cron looks at the run; a run still unanswered then has no judged commit, for an organizer to check |
-| `403` with calls left, `451`, a `5xx`, any other | asked again each tick | from the repository or `commits/HEAD`: kept as `none` with `final_head_fallback` set, for an organizer |
+| `401` (the server's token is expired or revoked), `429`, a `403` with `x-ratelimit-remaining: 0`, or a `403` with a `retry-after` header (a secondary rate limit) | asked again each tick | asked again each tick for as long as the cron looks at the run; a run still unanswered then has no judged commit, for an organizer to check |
+| `403` with calls left and no `retry-after`, `451`, a `5xx`, any other | asked again each tick | from the repository or `commits/HEAD`: kept as `none` with `final_head_fallback` set, for an organizer |
 
 After the hour, any error status from the activity API sends the run to the flagged commit-list
 fallback; a `200` there is kept, flagged.
@@ -582,7 +582,7 @@ the subject.
 | `idle_3h` | the run is beating (last heartbeat within 20 minutes), has reported `model_requests` at least once, and its last model request is more than 3 hours old | last model request |
 | `idle_6h` | the same, 6 hours | last model request |
 | `recording` | a heartbeat has flagged the run (`gaps` or `failed`) | run |
-| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour and 5 minutes have passed without it (the grace hour and one tick, so a fallback commit stored when the grace hour ends is in it). Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
+| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour and 5 minutes have passed without it (the grace hour and one tick, so a fallback commit stored when the grace hour ends is in it for the runs that tick reaches, at most 100 a tick; a run past that, or a run whose tick comes more than 300 s late, gets the email without the fallback commit). Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
 | `disk_full` | never: the cron no longer queues it. The kind and its text stay, so an old queued row is still sent | none |
 
 The last model request is unset until a heartbeat first reports `model_requests`, so a client that
