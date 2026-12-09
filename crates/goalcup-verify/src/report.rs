@@ -1,5 +1,5 @@
 //! The `check --json` report (seam S6, PRD-08 section 4), its exit code, and the text form with
-//! the coverage line (section 5). `why` is one plain line; no record byte is ever printed here.
+//! the coverage line (section 5). `why` is one plain line; record text is printed escaped, never raw.
 
 use crate::history;
 use crate::input::Input;
@@ -139,10 +139,10 @@ fn entry(name: String, o: &Outcome, checks: &[Check]) -> Value {
 /// The text form of one entry: `why` per warned, failed or named check, then the coverage line.
 fn text(name: &str, o: &Outcome, checks: &[Check]) -> String {
     let c = &o.counts;
-    let mut t = format!("goalcup-verify: entry {name}\n");
+    let mut t = format!("goalcup-verify: entry {}\n", name.escape_debug());
     let hist = (checks.iter().find(|k| k.id == "history_complete")).map(history::line);
     for k in checks.iter().filter(|k| k.result >= Res::Warn) {
-        t += &format!("  {} {}: {}\n", k.id, k.result.name(), k.why);
+        t += &format!("  {} {}: {}\n", k.id, k.result.name(), k.why.escape_debug());
     }
     if !o.sealed {
         t += "  The entry is not sealed.\n";

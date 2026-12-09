@@ -996,9 +996,9 @@ impl Pass {
                 self.fail("inv1", "the record holds no PART", At(0, 0, 0));
             }
         }
-        let open: Vec<Value> = self
-            .streams
-            .keys()
+        let mut ids: Vec<u64> = self.streams.keys().copied().collect();
+        ids.sort_unstable();
+        let open: Vec<Value> = (ids.iter())
             .map(|s| format!("{}.{s}", self.boot.unwrap_or(0)).into())
             .collect();
         let sealed = self.seal.is_some();
