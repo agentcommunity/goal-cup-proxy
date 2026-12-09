@@ -4,9 +4,9 @@
 //! `stuck`; an offset in a pruned range is `stuck`; with no live writer nothing past the file is
 //! sent; a 409 with no move backs off; `503 awaiting_final` waits for the final and is then
 //! retried at once; a Worker failing every other PUT never makes a wait above 4 s; a PUT that breaks
-//! in transit is followed by a smaller chunk, which grows back only after quick PUTs, and a status
-//! does not shrink it; a panic in an uploader thread is caught by the threads' guard, which no
-//! scripted answer can reach, so the case drives the guard itself.
+//! in transit is followed by a smaller chunk, which grows back only after quick PUTs of chunks that
+//! fill the cut, and a status does not shrink it; a panic in an uploader thread is caught by the
+//! threads' guard, which no scripted answer can reach, so the case drives the guard itself.
 
 mod common;
 
@@ -543,4 +543,46 @@ fn a_put_refused_with_a_status_does_not_shrink_the_cut() {
     r.finish(&b);
     r.stored_once(&r.cat());
     assert_eq!(r.fake.chunks().len(), 1, "the whole record in one chunk");
+}
+
+/// After a shrink, the live entry's small chunks stored quickly leave the cut where it is: a later
+/// backlog goes up in chunks of the shrunk size, not in one PUT of up to 32 MiB.
+#[test]
+fn small_quick_chunks_do_not_grow_a_shrunk_cut() {
+    let (mut r, all) = small_min();
+    let lines = r.lines(0);
+    let upto = |i: usize| {
+        Bound::Durable(Durable {
+            part: part_name(0),
+            index_len: 0,
+            line: lines[i],
+        })
+    };
+    r.fake.break_puts_above(Some(BREAK));
+    for _ in 0..50 {
+        while r.tick(&all) == Step::Again {}
+        if !r.fake.chunks().is_empty() {
+            break;
+        }
+        r.t.set(r.s.backoff.next_try.map_or(r.t.get() + S, |m| m.0));
+    }
+    r.fake.break_puts_above(None);
+    let done = r.j().confirmed.expect("one chunk went through").seq;
+    let from = lines.iter().position(|l| l.seq == done).unwrap() + 1;
+    // The live entry: one link a round, each stored at once.
+    let round = Policy::default().round.as_nanos() as u64;
+    for i in from..from + 20 {
+        r.t.set(r.t.get() + round);
+        r.finish(&upto(i));
+    }
+    let before = r.fake.chunks().len();
+    assert_eq!(before, 21, "one chunk per link");
+    r.t.set(r.t.get() + round);
+    r.finish(&all);
+    r.stored_once(&r.cat());
+    let sizes: Vec<usize> = r.fake.chunks()[before..]
+        .iter()
+        .map(|c| c.body.len())
+        .collect();
+    assert!(sizes[0] <= 2 * BREAK, "{sizes:?}");
 }

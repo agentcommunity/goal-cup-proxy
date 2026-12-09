@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-/// A stored chunk whose PUT took less than this doubles the next cut, up to `MAX_CHUNK`.
+/// A stored chunk that filled the cut and whose PUT took less than this doubles the next cut, up
+/// to `MAX_CHUNK`.
 const QUICK_PUT: Duration = Duration::from_secs(60);
 
 /// What the caller does next.
@@ -55,7 +56,7 @@ pub struct Sender {
     /// The last measure's `(raw end, waiting bytes)`.
     measured: (u64, u64),
     /// The largest chunk to cut, in memory only: half the chunk whose PUT broke in transit, double
-    /// after a quick stored one.
+    /// after a quick stored one that filled it.
     max_chunk: u64,
 }
 
@@ -211,7 +212,9 @@ impl Sender {
                     stop: false,
                     committed: None,
                 };
-                if ours && Duration::from_nanos(now.0.saturating_sub(start.0)) < QUICK_PUT {
+                // Only a chunk the cut limited says the link takes more.
+                let quick = Duration::from_nanos(now.0.saturating_sub(start.0)) < QUICK_PUT;
+                if ours && quick && len * 2 > self.max_chunk {
                     self.max_chunk = (self.max_chunk * 2).min(chunk::MAX_CHUNK);
                 }
                 // An answer that is not ours is confirmed only by a local line.
