@@ -386,6 +386,7 @@ line.
 | `Not recorded: <host> refused the recorder (it checks its own certificates). Its traffic passed through unread.` | Nothing to fix. The traffic passed unread and the end screen names it. |
 | `Not recorded: <host>'s certificate is not one goalcup trusts (a company proxy?), so goalcup passed it through unread.` | goalcup did not read or record that traffic; the end screen names it. If `<host>` is your model service, its calls are not recorded: use a direct network ([section 1](#1-what-you-need)) and write to support. |
 | `goalcup has not updated this run since ... The computer may have slept or restarted. To go on, run: goalcup continue <run>` | The computer slept or restarted. Run the command. |
+| `This part has stopped and its status file cannot be read (a power loss does this). To go on, run: goalcup continue <run>. If time is up for this run, run: goalcup seal` | The computer lost power or crashed. Run `goalcup continue <run>`; when the run's time is over, run `goalcup seal`. |
 | `<harness> has exited (exit code 0). The run is still open until ... To go on, run: goalcup continue <run>` | The agent ended before the deadline. Run the command. |
 | `goalcup hid N MB it could not check for secrets in time. Those bytes are stars in the record.` | Nothing to do. Hiding too much is the safe side. |
 
@@ -470,12 +471,13 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
   through is always named on its own line with the reason in words
   ([Appendix B](#appendix-b-gap-reasons-in-plain-words)).
 - **Upload** is one line. "The server holds this part's whole record" is the end. Other lines: the server
-  holds everything up to a time; it is not reaching the server (nothing is lost, the rest goes up by
+  holds everything up to a time (and, while a slow upload goes on, how much more is being sent now);
+  it is not reaching the server (nothing is lost, the rest goes up by
   itself); the server refuses the run or the copies differ (write to support).
 
 If bytes are still waiting, the line reads "Upload: ... still waits on this computer. Run goalcup
 upload before <time>, when you are online. Nothing is lost yet." Run `goalcup upload`; it is safe
-to run again. The server takes uploads until 24 hours after the run ends, because the run's
+to run again. When another goalcup is already sending the part, it says so and waits. The server takes uploads until 24 hours after the run ends, because the run's
 credential ends then. After that time the line says the server closed the run, and what is still on
 your computer cannot be sent; the run is judged on what arrived. In the first hour after the seal
 `goalcup` keeps sending by itself.
@@ -499,8 +501,8 @@ prefix, login headers, cookies, passwords in URLs, private keys, login tokens, v
 `api_key`, `secret`, `token` or `password`, and your project's GitHub token. A hidden value is
 replaced by stars of the same length. It cannot catch every secret. These can still be recorded: a
 key the model repeats back in its reply, a key written right after a letter, a digit or `_`, a short
-password, the part of a private key block past the first 15.5 KiB after its `BEGIN` line (a PGP secret
-key with many signatures or a photo, or an export of several keys, can be that long), an AWS secret access key that is not in your environment or your project's `.env` files, most of an AWS session token, and a value with no known shape (for example a line of `cat .env` whose name is not one of
+password, the end of a very long private key block, past its first 15.5 KiB (a PGP secret key with a photo
+or many signatures, or an export of several keys, can be that long), an AWS secret access key that is not in your environment or your project's `.env` files, most of an AWS session token, and a value with no known shape (for example a line of `cat .env` whose name is not one of
 those). For a harness that keeps a database, the database is read whole and can hold the same. Your
 email address and your plan and credit balance are recorded. Raw records stay private. Secrets are
 cleaned again on the server after the event, but that cannot catch every secret either. Use keys you
