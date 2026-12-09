@@ -524,7 +524,7 @@ marker, since no client can send a heartbeat.)
 practice), the judged version is the last push to the repository's default branch that GitHub
 itself timestamped at or before the run's `ends_at` (owner, 21 Oct 2026). Pushes after that do not
 count; commit dates are ignored. From the first tick at or after `ends_at` + 5 minutes (so a push
-GitHub received just before the deadline has reached its activity list), at most 50 runs per tick
+GitHub received just before the deadline has reached its activity list), at most 100 runs per tick
 (oldest first; when more are due, each tick starts where the tick before stopped, so runs GitHub
 keeps failing on cannot hold up the others), 8 seconds per call, the server reads:
 

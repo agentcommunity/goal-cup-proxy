@@ -536,6 +536,8 @@ lifecycle("the end queues one ended notice with the commit", async (r) => {
   assert.equal(calls.length, 0, "nothing is asked of GitHub before the end has settled");
   r.at(settled(run.deadline_at));
   await r.tick();
+  r.after(5 * MIN); // the commit stored by this tick is read by the next
+  await r.tick();
   assert.deepEqual(only(r, "ended").map((n) => [n.dedupe_key, n.payload]), [["", { ends_at: run.deadline_at, commit: SHA, repo_url: REPO, uploaded: false, closes_at: closes(run.deadline_at) }]]);
   assert.deepEqual(calls.map((c) => c.url), ASKED);
   assert.ok(calls.every((c) => c.headers.authorization === "Bearer tok"));
@@ -556,6 +558,8 @@ lifecycle("the judged commit is the last push before the deadline; a later push 
     [s.final_commit, s.final_pushed_at, s.final_branch, s.final_late_push, s.final_force_push, s.final_head_fallback],
     [SHA, t(3000), "main", true, false, false],
   );
+  r.after(5 * MIN);
+  await r.tick();
   assert.deepEqual(only(r, "ended").map((n) => n.payload.commit), [SHA]);
 }, HOUR);
 
@@ -696,6 +700,36 @@ test("when more runs are due than one tick asks about, the window turns so every
   assert.deepEqual(inTurn([1, 2, 3], new Date(at)), [1, 2, 3]);
 });
 
+lifecycle("700 runs ending together all get their commit before the ended notice", async (r) => {
+  const runs = [];
+  for (let i = 0; i < 700; i++) runs.push(await r.start(await r.cred(`m${i}`), `s${i}`));
+  stubGithub(pushed(SHA));
+  const deadline = runs[0]!.deadline_at;
+  for (let minute = 0; minute <= 65; minute += 5) {
+    r.at(t(3600 + minute * MIN));
+    await r.tick();
+  }
+  const ended = only(r, "ended");
+  assert.equal(ended.length, 700);
+  assert.equal(ended.filter((n) => n.payload.commit === null).length, 0);
+  assert.equal(deadline, t(3600));
+}, HOUR);
+
+lifecycle("emails are handed off before GitHub is asked", async (r) => {
+  await r.start(await r.cred("alice"), "s1");
+  const order: string[] = [];
+  const claim = mock.method(LocalDb.prototype, "claimNotices", async () => void order.push("claimNotices"));
+  stubGithub((n, url) => (order.push("github"), pushed(SHA)(n, url)));
+  try {
+    r.at(settled(t(3600)));
+    await r.tick();
+  } finally {
+    claim.mock.restore();
+  }
+  assert.ok(order.includes("github"), "GitHub was asked");
+  assert.ok(order.indexOf("claimNotices") < order.indexOf("github"));
+}, HOUR);
+
 lifecycle("a 404 is retried for an hour before the absence is recorded, and the ended notice says so", async (r) => {
   // A repository that is briefly private: the 404 is not kept, and the next tick records the push.
   const back = await r.start(await r.cred("bob"), "s0");
@@ -762,6 +796,8 @@ lifecycle("the ended notice of a run the server holds sealed says it is all in",
   assert.equal((await r.finish(token, run.run_id, run.entry_id, await r.hold("alice", run.run_id, run.entry_id))).sealed, true);
   r.at(settled(run.deadline_at));
   await r.tick();
+  r.after(5 * MIN); // the commit stored by this tick is read by the next
+  await r.tick();
   assert.deepEqual(only(r, "ended").map((n) => [n.payload.uploaded, n.payload.closes_at]), [[true, closes(run.deadline_at)]]);
 }, HOUR);
 
@@ -814,6 +850,8 @@ lifecycle("no notice after the end, for practice, or for a replaced run", async 
   // The second run's end: the ended notice, and nothing else (it was flagged, and it is over).
   r.at(settled(second.deadline_at));
   await r.tick();
+  r.after(5 * MIN); // the commit stored by this tick is read by the next
+  await r.tick();
   assert.deepEqual(kinds(r, second.run_id), ["ended", "recording", "started"]);
   r.at(t(10 * HOURS));
   await r.tick();
@@ -831,6 +869,9 @@ lifecycle("after the end nothing but ended is queued, even for a run the tick ne
   await r.beat(token, run.run_id, run.entry_id, { recording: "gaps" });
   r.at(settled(run.deadline_at)); // no tick since the start: no started, no recording, no silence either
   assert.equal(await queueNotices(await r.ctx(), new Date(settled(run.deadline_at))), 0, "the commit is not recorded yet, and the hour has not passed");
+  await r.tick();
+  assert.deepEqual(kinds(r), []); // the commit is not recorded until this tick ends
+  r.after(5 * MIN);
   await r.tick();
   assert.deepEqual(kinds(r), ["ended"]);
 }, HOUR);
@@ -893,6 +934,8 @@ lifecycle("a step that fails does not stop the others", async (r) => {
   assert.match(logged.join("\n"), /closeRuns/);
   assert.equal(r.storedRun(run.run_id).status, "open");
   assert.equal(r.storedRun(run.run_id).final_commit, SHA); // the next steps ran
+  r.after(5 * MIN);
+  await r.tick();
   assert.deepEqual(kinds(r), ["ended"]);
 }, HOUR);
 

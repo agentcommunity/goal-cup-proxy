@@ -557,22 +557,25 @@ calls it is deployed. The folder is absent when none is pending.
 ## The cron
 
 `scheduled` in `src/index.ts` runs `runTick` (`src/notices.ts`) every 5 minutes. Five steps, in this
-order, each in its own try/catch: `closeRuns`, `recordFinalCommits`, `queueNotices`, `claimNotices`
+order, each in its own try/catch: `closeRuns`, `queueNotices`, `claimNotices`
 (one database call that hands up to 200 due notices to the website's email queue; the database
-writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`)
-and `purgeDevices` (deletes device requests that expired more than a day ago). All take the time as a parameter. All but
+writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`),
+`purgeDevices` (deletes device requests that expired more than a day ago) and `recordFinalCommits`
+(last, so a slow GitHub cannot keep the emails from being handed off). All take the time as a
+parameter. All but
 `claimNotices` and `purgeDevices` read `Db.runsForTick(now)` (open runs, and runs that ended in the
 last 48 hours). Every notice is decided here, never in a request handler. The constants (20 minutes
 of silence, idle at 3 and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked,
-an hour of grace for a `404` or a failing activity API, 50 runs asked of GitHub per tick, 200 notices
+an hour of grace for a `404` or a failing activity API, 100 runs asked of GitHub per tick, 200 notices
 handed off per tick) are in `notices.ts` and `github.ts` and have no variable. The rules are in
 [UPLOAD-API](../../docs/UPLOAD-API.md#what-the-server-does-on-its-own).
 
 Cost: each step reads the run list with one call. `queueNotices` makes one call for the whole batch
 however many runs there are. `closeRuns` makes one call per run due to close. `recordFinalCommits` asks
-GitHub about at most 50 runs (taking turns when more are due), each with 2 to 4 fetches (repository,
+GitHub about at most 100 runs (taking turns when more are due), each with 2 to 4 fetches (repository,
 activity, and the commit list and `commits/HEAD` only as a fallback; up to 8 for a run with more than
-100 activities), and makes 50 writes. That is a few hundred subrequests in a busy tick, so the cron
+100 activities), and makes 100 writes: under 1,000 subrequests in a busy tick, and about 2.5 calls
+a run keeps 1,200 runs an hour under GitHub's 5,000 an hour. So the cron
 needs the paid Workers plan (the free plan allows 50 per invocation). A failed step is logged
 (`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick retries; a notice
 is stored once per run, kind and key, so a retry is safe.

@@ -29,9 +29,11 @@ export const ENDED_WAIT = 3600;
 /**
  * The most runs one tick asks GitHub about. When more are due, each tick starts where the window of
  * the tick before ended (`inTurn`), so runs GitHub keeps failing on cannot crowd out the others.
- * Each takes at most 3 + ACTIVITY_PAGES calls.
+ * Each takes at most 3 + ACTIVITY_PAGES calls (8), and one write: 100 runs stay under the 1,000
+ * subrequests of an invocation. At about 2.5 calls each, 1,200 runs an hour stay under GitHub's
+ * 5,000 an hour.
  */
-export const COMMITS_PER_TICK = 50;
+export const COMMITS_PER_TICK = 100;
 /** The cron's period: ticks are numbered by it to turn the window. */
 const TICK_MS = 5 * 60 * 1000;
 
@@ -203,7 +205,7 @@ export async function runTick(env: Env): Promise<void> {
     return;
   }
   const now = ctx.now();
-  for (const [name, step] of [["closeRuns", closeRuns], ["recordFinalCommits", recordFinalCommits], ["queueNotices", queueNotices], ["claimNotices", claimNotices], ["purgeDevices", purgeDevices]] as const) {
+  for (const [name, step] of [["closeRuns", closeRuns], ["queueNotices", queueNotices], ["claimNotices", claimNotices], ["purgeDevices", purgeDevices], ["recordFinalCommits", recordFinalCommits]] as const) {
     try {
       await step(ctx, now);
     } catch (e) {
@@ -219,7 +221,7 @@ async function claimNotices(ctx: Ctx, now: Date): Promise<void> {
   return ctx.db.claimNotices(NOTICES_PER_TICK, formatTime(now));
 }
 
-/** Last: housekeeping, so a failure (a Worker deployed before its migration) costs nothing. */
+/** Housekeeping, so a failure (a Worker deployed before its migration) costs nothing. */
 async function purgeDevices(ctx: Ctx, now: Date): Promise<number> {
   return ctx.db.purgeDevices(formatTime(now));
 }
