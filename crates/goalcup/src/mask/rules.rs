@@ -380,8 +380,8 @@ fn pem_lines() -> Option<&'static (Regex, Regex)> {
     static LINES: OnceLock<Option<(Regex, Regex)>> = OnceLock::new();
     LINES
         .get_or_init(|| {
-            let begin = Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").ok()?;
-            let end = Regex::new(r"-----END [A-Z ]*PRIVATE KEY-----").ok()?;
+            let begin = Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----").ok()?;
+            let end = Regex::new(r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----").ok()?;
             Some((begin, end))
         })
         .as_ref()
@@ -878,25 +878,27 @@ mod tests {
     /// dense with `BEGIN` and `END` lines, overlapping ones too, near the body bound.
     #[test]
     fn the_pem_lines_find_what_the_pem_literal_finds() {
-        const PIECES: [&[u8]; 7] = [
+        const PIECES: [&[u8]; 8] = [
             b"-----BEGIN PRIVATE KEY-----",
             b"-----BEGIN EC PRIVATE KEY",
             b"-----END PRIVATE KEY-----",
             b"-----END RSA PRIVATE KEY",
+            b" BLOCK",
             b"-----",
             b"\n",
             b"\xc3\xa9",
         ];
         // The shared literal with its `END` line captured: no capture is a bounded match.
-        let end_line = "?-----END [A-Z ]*PRIVATE KEY-----|";
+        let end_line = "?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|";
         let Some(re) = rows()
             .flatten()
             .find(|r| r.kind == BLOCK_KIND && r.source.contains(end_line))
             .and_then(|r| {
-                Regex::new(
-                    &r.source
-                        .replacen(end_line, "?(-----END [A-Z ]*PRIVATE KEY-----)|", 1),
-                )
+                Regex::new(&r.source.replacen(
+                    end_line,
+                    "?(-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)|",
+                    1,
+                ))
                 .ok()
             })
         else {

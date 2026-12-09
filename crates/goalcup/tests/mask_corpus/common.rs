@@ -58,6 +58,16 @@ pub fn run(set: &[u8], n: usize, seed: usize) -> String {
         .collect()
 }
 
+/// An armored PGP key block of `kind` (`PRIVATE` or `PUBLIC`): an armor header, a blank line,
+/// twelve body lines of 64 base64 characters and a checksum line. Fake, built from [`run`].
+pub fn pgp_block(kind: &str) -> String {
+    let body: Vec<String> = (0..12).map(|i| run(B64, 64, 100 + i)).collect();
+    format!(
+        "-----BEGIN PGP {kind} KEY BLOCK-----\nComment: test\n\n{}\n=AbCd\n-----END PGP {kind} KEY BLOCK-----",
+        body.join("\n")
+    )
+}
+
 /// One fake key per guarded literal: its kind, the key, and the length of its fixed prefix.
 pub fn keys() -> Vec<(&'static str, String, usize)> {
     let jwt = [

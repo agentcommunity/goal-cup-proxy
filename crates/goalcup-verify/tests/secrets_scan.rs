@@ -329,6 +329,7 @@ fn secrets_placeholders_are_no_hit_and_real_bodies_are() {
     );
     let delta = |p: &str| format!("data: {}\n\n", json!({"type": "x.delta", "delta": p}));
     let pem = |body: &str, nl: &str| format!("{head}{nl}{body}{nl}{tail}");
+    let pgp = |body: &str| pem(body, "\n").replace("RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK");
     let cases: Vec<(String, usize)> = vec![
         ("https://user:[REDACTED]@host/".into(), 0),
         (
@@ -340,6 +341,8 @@ fn secrets_placeholders_are_no_hit_and_real_bodies_are() {
         (pem("[REDACTED]", "\\n"), 0),
         (pem(real, "\n"), 1),
         (pem(&format!("[REDACTED]{real}"), "\n"), 1),
+        (pgp("[REDACTED]"), 0),
+        (pgp(real), 1),
         (r#""password": "[REDACTED]******""#.into(), 0),
         (format!(r#""password": "{real}""#), 1),
         (format!("{head} \u{2026}[redacted]\u{2026} {tail}"), 0),

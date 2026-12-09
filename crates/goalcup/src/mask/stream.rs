@@ -418,7 +418,7 @@ static SHAPES: [Shape; 38] = [
     },
     Shape {
         kind: "private_key",
-        source: r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?-u:[\x00-\xFF]){0,15872}?-----END [A-Z ]*PRIVATE KEY-----|(?-u:[\x00-\xFF]){0,15872})",
+        source: r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?-u:[\x00-\xFF]){0,15872}?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?-u:[\x00-\xFF]){0,15872})",
         form: Form::PrivateKey,
     },
     // `xox?-` and `xapp-` one position at a time, as `stripe_key`: a mix is held a little
@@ -910,10 +910,10 @@ fn pem_literal() -> Option<usize> {
         .position(|shape| matches!(shape.form, Form::PrivateKey))
 }
 
-/// The last up-to-eleven header units of a PEM `BEGIN`/`END` line.
+/// The last up-to-seventeen header units of a PEM `BEGIN`/`END` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct HeaderTail {
-    buf: [u8; 11],
+    buf: [u8; 17],
     len: u8,
 }
 
@@ -924,11 +924,13 @@ impl HeaderTail {
             self.len += 1;
         } else {
             self.buf.rotate_left(1);
-            self.buf[10] = b;
+            self.buf[16] = b;
         }
     }
+    /// The header ends in `PRIVATE KEY` or `PRIVATE KEY BLOCK`.
     fn is_private_key(&self) -> bool {
-        self.len == 11 && &self.buf == b"PRIVATE KEY"
+        let tail = &self.buf[..self.len as usize];
+        tail.ends_with(b"PRIVATE KEY") || tail.ends_with(b"PRIVATE KEY BLOCK")
     }
 }
 
@@ -936,7 +938,8 @@ fn pem_header(u: Unit) -> Option<u8> {
     ascii(u).filter(|b| b.is_ascii_uppercase() || *b == b' ')
 }
 
-/// Finds the first `-----END [A-Z ]*PRIVATE KEY-----` in a PEM body, one unit at a time.
+/// Finds the first `-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----` in a PEM body, one unit at a
+/// time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EndLine {
     /// Consecutive dashes seen, capped at five.
@@ -944,7 +947,7 @@ enum EndLine {
     /// Matched this many bytes of `END `.
     Lit(u8),
     Header(HeaderTail),
-    /// Dashes after `PRIVATE KEY`.
+    /// Dashes after `PRIVATE KEY` or `PRIVATE KEY BLOCK`.
     Tail(u8),
 }
 
@@ -1446,11 +1449,11 @@ fn step_bearer(pos: &mut u8, spaced: &mut bool, count: &mut u8, u: Unit) -> bool
 }
 
 impl Pem {
-    /// `-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?-u:[\x00-\xFF]){0,15872}?-----END [A-Z ]*PRIVATE
-    /// KEY-----|(?-u:[\x00-\xFF]){0,15872})`: to an END line that starts within
-    /// [`PEM_BODY_MAX`] bytes, else those bytes and the rest of a character they cut (fewer at
-    /// the end of the stream, which is decided there with every other held byte by the shared
-    /// regexes). `len` is this unit's length in bytes.
+    /// `-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?-u:[\x00-\xFF]){0,15872}?-----END
+    /// [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?-u:[\x00-\xFF]){0,15872})`: to an END line that
+    /// starts within [`PEM_BODY_MAX`] bytes, else those bytes and the rest of a character they
+    /// cut (fewer at the end of the stream, which is decided there with every other held byte by
+    /// the shared regexes). `len` is this unit's length in bytes.
     fn step(&mut self, u: Unit, len: usize, start: &mut u64) -> Step {
         let next = match self {
             Pem::Begin(p) => {
@@ -2540,6 +2543,7 @@ mod tests {
         b"-----BEGIN ",
         b"RSA ",
         b"PRIVATE KEY",
+        b" BLOCK",
         b"-----",
         b"-----END ",
         b"\"",
