@@ -5,7 +5,9 @@ import { afterEach, test } from "node:test";
 import type { Auth } from "../src/auth.ts";
 import type { Ctx } from "../src/context.ts";
 import type { Db, OpenRunArgs } from "../src/db.ts";
+import type { TickRun } from "../src/db.ts";
 import { ApiError } from "../src/errors.ts";
+import { judgedCommit } from "../src/github.ts";
 import { openRun } from "../src/runs.ts";
 import { openBody } from "./helpers/client.ts";
 
@@ -181,4 +183,41 @@ test("a credential that cannot bind to the new run is 409, not a second run for 
   stubGithub(() => new Response("{}", { status: 500 }));
   const { ctx } = ctxWith(false, undefined, "conflict");
   await assert.rejects(openRun(ctx, AUTH, req()), (e) => e instanceof ApiError && e.status === 409 && /goalcup continue/.test(e.message));
+});
+
+test("a 401 from GitHub is never kept as none", async () => {
+  stubGithub(() => new Response("{}", { status: 401 }));
+  const { ctx } = ctxWith(true, "ghp_expired");
+  const run = {
+    run_id: "r", official_start: "2026-11-06T09:00:00Z", deadline_at: "2026-11-13T09:00:00Z", replaced_at: null,
+    repo_url: "https://github.com/someone/goal-cup-entry",
+  } as unknown as TickRun;
+  const twoHoursAfterEnd = new Date("2026-11-13T11:00:00Z");
+  assert.equal(await judgedCommit(ctx, run, twoHoursAfterEnd), null);
+});
+
+test("a GitHub failure on open answers 502 with Retry-After", async () => {
+  const { ctx, opened } = ctxWith(true);
+  const refused = (e: unknown) => {
+    assert.ok(e instanceof ApiError && e.status === 502 && e.code === "upstream_error");
+    const wait = Number(e.headers["retry-after"]);
+    assert.ok(Number.isInteger(wait) && wait >= 30 && wait <= 60, String(e.headers["retry-after"]));
+    return true;
+  };
+  for (const status of [401, 403]) {
+    stubGithub(() => new Response("{}", { status }));
+    await assert.rejects(openRun(ctx, AUTH, req()), refused, `repo ${status}`);
+    stubRepoAndCommits(() => new Response("{}", { status }));
+    await assert.rejects(openRun(ctx, AUTH, req()), refused, `commits ${status}`);
+  }
+  globalThis.fetch = (async () => {
+    throw new TypeError("offline");
+  }) as typeof fetch;
+  await assert.rejects(openRun(ctx, AUTH, req()), refused, "repo unreachable");
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    if (String(input).includes("/commits")) throw new TypeError("offline");
+    return new Response(JSON.stringify({ private: false }), { status: 200 });
+  }) as typeof fetch;
+  await assert.rejects(openRun(ctx, AUTH, req()), refused, "commits unreachable");
+  assert.equal(opened.length, 0);
 });

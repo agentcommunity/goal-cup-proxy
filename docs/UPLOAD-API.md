@@ -221,8 +221,8 @@ only raises the rate limit). First `GET /repos/<owner>/<repo>`: the repository m
 public (`400` if not). Then `GET /repos/<owner>/<repo>/commits?per_page=1`: `409` is an empty
 repository and the open goes on; `200` means the repository already has a commit, and the open is
 `400 malformed` ("The repository must be empty when the run opens. Create a new one with no README,
-.gitignore or license, and start again."). Any other answer, or no answer, is `502 upstream_error`,
-which goalcup retries, so a GitHub outage never refuses a player; nothing is created in any of these
+.gitignore or license, and start again."). Any other answer (a `401` or `403` included), or no answer, is `502 upstream_error` with a
+`Retry-After` of 30 to 60 seconds, which goalcup waits and retries, so a GitHub outage never refuses a player; nothing is created in any of these
 cases. The check applies to competition runs and to test runs that name a repository, and to the first open only: a retried open
 of a run that exists is answered before GitHub is asked, and `continue` never asks. A practice run
 skips both GitHub checks, because it judges nothing.
@@ -554,9 +554,9 @@ So every row with `final_head_fallback` set needs manual review by an organizer 
 
 A `404` for the repository is retried each tick for an hour after `ends_at` (a repository briefly
 private must not lose the submission), then kept as "no commit" (`none`), as is an empty repository
-(`commits/HEAD` `409`). A `403` or `429` is GitHub's rate limit on the server's token, never an answer
+(`commits/HEAD` `409`). A `401` (the server's token is expired or revoked), `403` or `429` is a problem with the server's token, never an answer
 about the repository: it is asked again each tick for as long as the cron looks at the run, and a run
-still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `403` or `429` sends the run to the
+still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `401`, `403` or `429` sends the run to the
 flagged commit-list fallback; a `200` there is kept, flagged. Any other error status (`451`,
 a `5xx` that does not go away) is retried for the same hour, then kept as `none` with
 `final_head_fallback` set, so it too goes to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
