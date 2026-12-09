@@ -25,8 +25,8 @@ To prove which workflow run built a release file, download it and run:
 gh attestation verify goalcup-<x.y.z>-<target>.tar.gz -R agentcommunity/goal-cup-proxy
 ```
 
-It prints `Loaded digest sha256:<digest> for file://goalcup-<x.y.z>-<target>.tar.gz` first and ends with
-`✓ Verification succeeded!`. Any other result: do not run the file. `SHA256SUMS` and `install.sh` verify the same way.
+It prints `Loaded digest sha256:<digest> for file://goalcup-<x.y.z>-<target>.tar.gz` first, then `✓ Verification succeeded!`, and exits 0.
+A file with no attestation prints `Error: no attestations found` and exits 1: do not run the file. `SHA256SUMS` and `install.sh` verify the same way.
 
 It edits no shell profile. When the bin folder is not on `PATH` it prints one line which, when the
 participant runs it, exports `PATH` and appends the same export to `~/.zshrc`, `~/.bashrc`
