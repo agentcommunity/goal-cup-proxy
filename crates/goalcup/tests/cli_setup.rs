@@ -448,3 +448,16 @@ fn setup_refuses_an_inspected_network() {
         "{all}"
     );
 }
+
+#[test]
+fn setup_names_goalcup_when_its_server_is_unreachable() {
+    let _guard = guard();
+    let (home, c) = (TempHome::new(), connector());
+    let fake = Fake::new(&c.program);
+    let args = ["--harness", &c.id, "--yes"];
+    let envs = [("GOALCUP_SERVER", "http://127.0.0.1:9")];
+    let (out, all) = setup_env(&home, &fake.path(), &args, &envs);
+    assert_eq!(out.status.code(), Some(0), "{all}");
+    let line = all.lines().find(|l| l.contains("its server")).expect(&all);
+    assert!(line.starts_with("goalcup "), "{line}");
+}
