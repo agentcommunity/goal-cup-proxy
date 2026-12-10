@@ -205,7 +205,7 @@ fn a_sealed_entry_of_two_parts_is_held_whole_and_sealed() {
     let ids = (run_id.clone(), entry.clone());
     let (e, r) = (entry_dir.clone(), run_dir.clone());
     let sent = common::within(Duration::from_secs(120), move || {
-        run(&e, &r, (&ids.0, &ids.1), false, &|| ())
+        run(&e, &r, (&ids.0, &ids.1), false, &mut |_| ())
     });
     assert_eq!(sent, Outcome::Done);
     assert_eq!(state::read(&entry_dir).unwrap().final_, Final::Sealed);

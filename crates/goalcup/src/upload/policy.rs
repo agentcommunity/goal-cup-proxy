@@ -27,6 +27,8 @@ pub struct Policy {
     pub wrap_up: Duration,
     /// The first interval is a random share of the period, so runs started together spread.
     pub spread_first: bool,
+    /// A PUT that broke in transit halves the next chunk, never below this many compressed bytes.
+    pub min_chunk: u64,
 }
 
 /// The jitter factor's range: every wait is its nominal value times a draw from it.
@@ -44,6 +46,7 @@ impl Default for Policy {
             refused_after: 3,
             wrap_up: Duration::from_secs(60 * 60),
             spread_first: true,
+            min_chunk: 256 << 10,
         }
     }
 }

@@ -232,7 +232,14 @@ fn a_part_without_its_index_still_goes_and_the_entry_is_not_stuck() {
         stop: false,
         committed: None,
     };
-    let cut = chunk::cut(&dir.join("rec"), &pos, &Bound::OnDisk, Some(&c)).unwrap();
+    let cut = chunk::cut(
+        &dir.join("rec"),
+        &pos,
+        &Bound::OnDisk,
+        Some(&c),
+        chunk::MAX_CHUNK,
+    )
+    .unwrap();
     assert!(matches!(cut, Cut::Chunk(_)), "{cut:?}");
 }
 

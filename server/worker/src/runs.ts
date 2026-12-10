@@ -282,9 +282,14 @@ export async function continueRun(ctx: Ctx, auth: Auth, runId: string, request: 
   }
 }
 
-/** A GitHub failure on open: 502 with a spread `Retry-After` of 30 to 60 s, so waiting players do not all ask the one shared token at once. */
-const githubRetry = (message: string): ApiError =>
-  new ApiError(502, "upstream_error", message, { "retry-after": String(30 + Math.floor(Math.random() * 31)) });
+/**
+ * A GitHub failure on open: 502 with a spread `Retry-After` of 30 to 60 s, so waiting players do not all ask the
+ * one shared token at once. Logged with the status and the rate limit GitHub says is left (`res`; none when unreachable).
+ */
+function githubRetry(message: string, res?: Response): ApiError {
+  console.warn(`github-open ${res?.status ?? "unreachable"} ratelimit-remaining=${res?.headers.get("x-ratelimit-remaining") ?? "-"}`);
+  return new ApiError(502, "upstream_error", message, { "retry-after": String(30 + Math.floor(Math.random() * 31)) });
+}
 
 /** GitHub says the repository exists and is public. Failures to ask are 502, so goalcup retries. */
 async function requirePublicGithubRepo(ctx: Ctx, repoUrl: string): Promise<void> {
@@ -297,7 +302,7 @@ async function requirePublicGithubRepo(ctx: Ctx, repoUrl: string): Promise<void>
     throw githubRetry("GitHub could not be reached to check the repository.");
   }
   if (res.status === 404) throw malformed("repo_url is not a public GitHub repository (GitHub says it does not exist).");
-  if (!res.ok) throw githubRetry("GitHub could not check the repository right now.");
+  if (!res.ok) throw githubRetry("GitHub could not check the repository right now.", res);
   const info = (await res.json()) as { private?: unknown };
   if (info.private !== false) throw malformed("repo_url must be a public GitHub repository.");
 }
@@ -320,7 +325,7 @@ async function requireEmptyGithubRepo(ctx: Ctx, repoUrl: string): Promise<void> 
   await res.body?.cancel().catch(() => {});
   if (res.status === 409) return;
   if (res.status === 200) throw malformed(REPO_NOT_EMPTY);
-  throw githubRetry("GitHub could not check the repository right now.");
+  throw githubRetry("GitHub could not check the repository right now.", res);
 }
 
 // ---- GET /v1/runs/{id}[?entry_id=…] -------------------------------------------------------

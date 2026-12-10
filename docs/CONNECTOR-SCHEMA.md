@@ -54,7 +54,7 @@ lines; a link, a file over 1 MiB or one that cannot be read or parsed is skipped
 write `.json`, `.toml`, `.yaml` and `.yml` files only (`.jsonc` and `KEY=value` are not writable),
 never through a link, keeping the other keys; there, as in `skills_dir`, a `*` is a literal name. `"true"` and `"false"` become the format's boolean, any other value a string. A row
 not written is skipped, not a refusal. `goalcup setup --yes` writes the `update_off` and
-`no_prompts` rows and opens nothing; with no terminal and no `--yes`, setup writes nothing and only checks.
+`no_prompts` rows and opens nothing; with no terminal and no `--yes`, setup writes nothing and exits 1, naming both ways to run it.
 
 ## The usage table
 

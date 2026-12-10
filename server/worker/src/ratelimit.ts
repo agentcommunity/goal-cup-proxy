@@ -90,7 +90,10 @@ async function limit(env: Env, scope: LimitScope, value: string): Promise<void> 
   const res = await limiter.get(limiter.idFromName(key)).fetch("https://limiter/hit", { method: "POST", body: JSON.stringify({ limit: perMinute }) });
   if (!res.ok) throw new Error(`device limiter answered ${res.status}`);
   const { allowed, retry_after } = (await res.json()) as { allowed: boolean; retry_after: number };
-  if (!allowed) throw new ApiError(429, "rate_limited", REFUSED[scope], { "retry-after": String(retry_after) });
+  if (!allowed) {
+    console.warn(`rate-limited ${scope}`);
+    throw new ApiError(429, "rate_limited", REFUSED[scope], { "retry-after": String(retry_after) });
+  }
 }
 
 function limitOf(env: Env, scope: LimitScope): number {

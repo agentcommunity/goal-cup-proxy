@@ -351,6 +351,11 @@ impl Found {
     pub fn entry_dir(&self) -> PathBuf {
         self.run_dir.join(&self.entry)
     }
+
+    /// The number `goalcup status` gives part `entry` of this run: 1 is the oldest.
+    pub fn part_no(&self, entry: &str) -> usize {
+        self.entries.iter().position(|e| e == entry).unwrap_or(0) + 1
+    }
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
