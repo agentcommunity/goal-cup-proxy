@@ -354,7 +354,6 @@ fn the_question_names_a_harness_its_watchdog_will_stop() {
 fn the_question_does_not_name_a_harness_under_a_recovered_watchdog() {
     let w = World::new(Mode::Recording);
     let _stands = watched_world(&w);
-    goalcup::cli::log::line(&w.dir(), "watchdog_started", &[]);
     goalcup::cli::log::line(&w.dir(), "watchdog_recovered", &[]);
     let (code, said) = asked_no(&w);
     assert_eq!(code, Some(1), "{said}");

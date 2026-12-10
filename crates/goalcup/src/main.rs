@@ -37,7 +37,8 @@ enum Command {
         /// Your agent (the harness). Without it, the one you chose before, or it asks.
         #[arg(long, value_name = "ID", long_help = harness_help("the one you chose before, or it asks"))]
         harness: Option<String>,
-        /// Ask nothing and open nothing: write the settings and print the agent's home.
+        /// Ask nothing and open nothing: write the settings, approval prompts off among them, and
+        /// print the agent's home.
         #[arg(long)]
         yes: bool,
         /// Add a model host to your list, one goalcup records.

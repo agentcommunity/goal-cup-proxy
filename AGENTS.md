@@ -74,11 +74,14 @@ one after the run by connector id.
 - **Never commit** anything under the repository root's `/pad-out/` or `/harnesses/`, any
   `target/`, a key, or a real run's record.
   A committed fixture is masked and reviewed by eye.
-- **A release during the event continues what an earlier one started.** From the start window until
-  the last run closes, a release must read every state file an earlier Edition 01 release wrote
-  (`server.json`, `status.json`, `upload.json`, `setup.json`, `cursors.json`, `counts.jsonl`, `continue.json`): a field
-  added to one is `Option` or
-  `#[serde(default)]`.
+- **A release continues what an earlier one started.** From the cup release on
+  ([RULES](docs/RULES.md#timeline)), a release must read every state file an earlier release wrote
+  (`server.json`, `status.json`, `upload.json`, `setup.json`, `cursors.json`, `counts.jsonl`,
+  `continue.json`): a field added to one is `Option` or `#[serde(default)]`, and no field is renamed
+  or removed. `crates/goalcup/tests/state_1_2_0.rs` reads the cup release's files from
+  `crates/goalcup/tests/fixtures/state-1.2.0/`. Never regenerate that folder: a release that adds a
+  field adds its own folder and test. The Worker keeps answering every call such a release makes,
+  and `goalcup-verify` keeps reading every record it wrote.
 - **Record raw, interpret later.** The recorder captures bytes. The verifier and the usage reader
   judge them. Do not put rule logic in the recorder.
 

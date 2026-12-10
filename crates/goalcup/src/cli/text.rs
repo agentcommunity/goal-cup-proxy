@@ -170,7 +170,7 @@ pub fn not_installed(name: &str) -> String {
 
 pub fn setup_needs_terminal(name: &str) -> String {
     format!(
-        "Nothing was written and sign-in was not checked. Run goalcup setup in a terminal to sign in to {name}, or goalcup setup --yes to write its settings only."
+        "Nothing was written and sign-in was not checked. Run goalcup setup in a terminal to sign in to {name}, or goalcup setup --yes to write its settings with no question: that answers yes to switching approval prompts off."
     )
 }
 
@@ -1314,6 +1314,9 @@ pub fn no_prompts_question(name: &str) -> String {
     )
 }
 
+/// After an answer to the approval question that is neither a yes nor a no.
+pub const ANSWER_Y_OR_N: &str = "Please answer y or n.";
+
 pub fn no_prompts_flag(name: &str) -> String {
     format!("goalcup will start {name} with its automatic approval flag.")
 }
@@ -1322,9 +1325,10 @@ pub fn no_prompts_flag(name: &str) -> String {
 /// have switched its approvals off already.
 pub fn no_prompts_left(name: &str) -> String {
     format!(
-        "goalcup leaves {name}'s approval settings as they are. If {name} stops to ask for \
-         approval during a run, it waits and you are not allowed to answer. To turn approvals off, \
-         run goalcup setup again and answer Y."
+        "goalcup leaves {name}'s approval settings as they are: settings an earlier goalcup \
+         setup wrote stay in place. If {name} stops to ask for approval during a run, it waits and \
+         you are not allowed to answer. To turn approvals off, run goalcup setup again and answer \
+         Y."
     )
 }
 
@@ -1507,6 +1511,14 @@ pub fn upload_starts(part: usize) -> String {
     )
 }
 
+/// `goalcup upload` on a sealed part whose recorder still runs: its wrap-up sends the part.
+pub fn upload_wraps_up(part: usize) -> String {
+    format!(
+        "Part {part} has ended, and goalcup is still sending it by itself. Nothing to do. See: \
+         goalcup status."
+    )
+}
+
 /// `goalcup upload`: the outcomes `upload.json` cannot word.
 pub fn upload_outcome(out: &Outcome, part: usize, run: &str) -> String {
     let write = format!("Write to {SUPPORT_ADDRESS}.");
@@ -1582,7 +1594,10 @@ pub fn file_changed(file: &str, id: &str) -> String {
 }
 
 pub fn wrong_folder(run: &str, folder: &str) -> String {
-    format!("Run {run} was started in \"{folder}\". Run goalcup continue there.")
+    format!(
+        "Run {run} was started in \"{folder}\". Run goalcup continue there. To continue a \
+         different run, add its id: goalcup continue <run>"
+    )
 }
 
 pub fn updated(name: &str, from: &str, to: &str) -> String {
