@@ -8,7 +8,7 @@ superseded or retired is retained to explain history and references; follow the 
 Entries are short on purpose. The code and its tests are the detail. D1 to D26 are older decisions
 retained for references; some have been superseded or retired.
 
-From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D89
+From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D90
 first; they replace the clauses the status table names.
 
 ## Owner decisions in force
@@ -58,6 +58,7 @@ The owner's decisions for goalcup 1.0. Each points to the entry that carries it.
 **10 Dec 2026**, owner:
 
 - The switch to the cup event is scheduled, not done by hand (D89).
+- The start window does not move (D90).
 
 The open list is in [TODO](../TODO.md).
 
@@ -125,7 +126,7 @@ Update this table in the same PR as any entry it lists.
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
 | D73 | partly superseded | D75, D84 (the sentence on the daemon and the control API) |
 | D74 | partly superseded | D81 (the host rule and the tunnel list), D79 (the tunnel list's row cap) |
-| D75 to D89 | current | |
+| D75 to D90 | current | |
 
 ## D1. No API proxy. The harness's own transcript is the evidence.
 
@@ -1496,5 +1497,16 @@ and no deploy happens on the day. Before, it was a hand step, and a missed one r
 start.
 
 A step that must happen at a set time during the event is a value the deployed Worker already
-holds, never a task for a person or an agent on the day. If the start window moves, `NEXT_EVENT_FROM`
-moves with it ([Worker README](../server/worker/README.md#event_id-switch)).
+holds, never a task for a person or an agent on the day. The start window does not move (D90),
+so `NEXT_EVENT_FROM` stays ([Worker README](../server/worker/README.md#event_id-switch)).
+
+## D90. The start window does not move.
+
+*10 Dec 2026, owner ("we wont move the start window ... lock it").*
+
+The start window opens 23 January 2027, 00:00 UTC and lasts 24 hours. [RULES](RULES.md#timeline) states
+it as final. Three things hold it and agree: the `goalcup-cup-2026` row of the website's `events`
+table (read on 10 Dec 2026: opens 23 January 2027 00:00 UTC, closes 24 January 2027 00:00 UTC, 168-hour
+runs), the dry-run row's close at 22 January 2027 00:00 UTC, and the Worker's `NEXT_EVENT_FROM` (D89).
+A change to any of them is a change to this entry first.
+

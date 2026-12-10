@@ -39,7 +39,7 @@ All times are UTC.
   start with. The cup release, v1.2.0, was tagged on 4 December 2026: a connector competes only if it
   was merged before that tag.
 - **Start window:** opens 23 January 2027, 00:00 UTC and lasts 24 hours. The date and the length
-  may still move; the event site gives the final ones.
+  are final.
 - **During the window:** you finalize your prompt and start your run.
 - **The run's start:** the server opens the run, stamps its official start on its own clock, and
   sets its deadline 168 hours later.

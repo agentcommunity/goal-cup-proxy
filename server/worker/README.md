@@ -475,8 +475,8 @@ Before the switch day, once:
    `goalcup-cup-2026` and `NEXT_EVENT_FROM` = the day before the start window opens, 00:00 UTC.
    Every later production deploy is from `main`, so it keeps them (a hotfix during the cup too).
 2. The `goalcup-cup-2026` row holds the start window from RULES
-   ([OPERATING](../../docs/OPERATING.md#dates-and-checklist), item 1). If the window moves to another
-   day, change `NEXT_EVENT_FROM` through a PR to main and deploy; `test/config.test.ts` pins the value.
+   ([OPERATING](../../docs/OPERATING.md#dates-and-checklist), item 1). The start window is final, so
+   `NEXT_EVENT_FROM` stays as it is; `test/config.test.ts` pins the value.
 
 On the switch day, to see it happened (nothing here is needed for it to happen):
 
