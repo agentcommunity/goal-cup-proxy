@@ -23,3 +23,4 @@ __pycache__/
 # Agent worktrees (local only)
 .claude/worktrees/
 /pad-out/
+.env.local
