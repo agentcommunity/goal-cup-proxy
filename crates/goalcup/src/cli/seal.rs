@@ -62,22 +62,27 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
         .server
         .as_ref()
         .map_or("your agent", |s| s.connector.name.as_str());
-    if !yes {
-        if !std::io::stdin().is_terminal() {
-            return fail(text::SEAL_NEEDS_TERMINAL);
-        }
-        eprint!("{}", text::seal_question(name));
-        let mut answer = String::new();
-        let _ = std::io::stdin().lock().read_line(&mut answer);
-        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-            return fail(text::SEAL_NOT_CONFIRMED);
-        }
-    }
     let harness_alive = || {
         st.as_ref()
             .and_then(|s| s.harness.as_ref())
             .is_some_and(|h| h.exit.is_none() && alive(h.pid, h.start_id))
     };
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            return fail(text::SEAL_NEEDS_TERMINAL);
+        }
+        // Only a watchdog ends its harness, and not one `goalcup recover` started: the part has
+        // one watchdog at a time and every later one is recover's, which logs that it started.
+        let stops = matches!(target, Some((.., libc::SIGUSR1)))
+            && harness_alive()
+            && !super::log::has(&dir, "watchdog_recovered");
+        eprint!("{}", text::seal_question(stops.then_some(name)));
+        let mut answer = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut answer);
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            return fail(&text::seal_not_confirmed(target.is_some()));
+        }
+    }
     let harness_ran = harness_alive();
     let Some((pid, start_id, signal)) = target else {
         return seal_dead(&found, name, harness_ran, st.is_none());
@@ -144,15 +149,6 @@ fn seal_dead(found: &super::Found, name: &str, harness_ran: bool, torn: bool) ->
     }
     print!("{screen}");
     // What the server does not hold stays on disk and `goalcup upload` sends it later.
-    if found.server.as_ref().is_some_and(|s| s.server.is_some()) {
-        say(text::SEAL_SENDING);
-    }
-    let keep = super::var("GOALCUP_KEEP_PARTS").is_some_and(|v| v == "1");
-    let waits = || println!("{}", text::upload_waits(&found.entry));
-    let out = crate::upload::manual::run(&dir, &found.run_dir, (run, &found.entry), keep, &waits);
-    println!(
-        "{}",
-        super::upload::outcome_line(&dir, &out, &found.entry, run)
-    );
+    super::upload::send_part(found, &found.entry);
     ExitCode::SUCCESS
 }

@@ -270,7 +270,7 @@ fn end_screen_with_a_live_recorder_does_not_name_goalcup_upload() {
 #[test]
 fn refused_and_unsent_end_at_the_end() {
     let (by, now) = ("2099-11-08T10:00:00Z", NOW);
-    let line = |p: Value, end: bool| text::upload_line(&upload(p), now, end);
+    let line = |p: Value, end: bool| text::upload_line(&upload(p), now, text::Sends::left(end));
     let refused = json!({"state": "refused", "upload_by": by});
     assert!(line(refused.clone(), false).contains("keeps trying"));
     assert!(!line(refused, true).contains("keeps trying"));
@@ -288,7 +288,7 @@ fn a_part_that_is_sending_says_how_much_is_being_sent() {
     let line = |state: &str, waiting: u64| {
         let p =
             json!({"state": state, "waiting_bytes": waiting, "last_ok": "2026-11-07T08:00:00Z"});
-        text::upload_line(&upload(p), NOW, false)
+        text::upload_line(&upload(p), NOW, text::Sends::Recorder)
     };
     let sending = line("sending", 30_000_000);
     assert!(
@@ -297,6 +297,36 @@ fn a_part_that_is_sending_says_how_much_is_being_sent() {
     );
     for quiet in [line("sending", 0), line("caught_up", 30_000_000)] {
         assert!(quiet.ends_with("(2 h 0 min ago)."), "{quiet}");
+    }
+}
+
+/// "Goes up by itself" is the recorder's: a command sends only while it runs, and says so, with
+/// or without bytes waiting.
+#[test]
+fn a_command_that_cannot_reach_the_server_says_it_keeps_trying() {
+    let line = |who, waiting: u64| {
+        let p = json!({"state": "waiting", "waiting_bytes": waiting,
+            "last_ok": "2026-11-07T08:00:00Z"});
+        text::upload_line(&upload(p), NOW, who)
+    };
+    let trying = "This command keeps trying until you stop it. Nothing is lost.";
+    let by_hand = line(text::Sends::Command, 30_000_000);
+    assert!(
+        by_hand.ends_with(&format!(". 30 MB waits here. {trying}")),
+        "{by_hand}"
+    );
+    let nothing = line(text::Sends::Command, 0);
+    assert!(
+        nothing.ends_with(&format!(". {trying}")) && !nothing.contains("waits here"),
+        "{nothing}"
+    );
+    let recorder = line(text::Sends::Recorder, 30_000_000);
+    assert!(
+        recorder.ends_with(". 30 MB waits here and goes up by itself. Nothing is lost."),
+        "{recorder}"
+    );
+    for l in [by_hand, nothing] {
+        assert!(!l.contains("by itself"), "{l}");
     }
 }
 

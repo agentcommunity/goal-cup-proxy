@@ -8,8 +8,6 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -89,38 +87,12 @@ fn setup_env(
 
 /// Like `setup`, but stdin and stdout are a pty holding `typed`; gives the exit code and output.
 fn setup_tty(home: &TempHome, path: &str, args: &[&str], typed: &str) -> (Option<i32>, String) {
-    let (mut master, mut slave) = (0, 0);
-    let none = std::ptr::null_mut();
-    let rc = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            none,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    assert_eq!(rc, 0, "no pty here");
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
-    let mut input = std::fs::File::from(master.try_clone().unwrap());
-    input.write_all(typed.as_bytes()).unwrap();
-    // Drained while the child runs, so output past the pty buffer cannot block it.
-    let mut reader = std::fs::File::from(master);
-    let drain = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = reader.read_to_end(&mut bytes);
-        bytes
-    });
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_goalcup"));
     home.apply(&mut cmd)
         .env("GOALCUP_SERVER", "off")
         .env("PATH", path);
     cmd.arg("setup").args(args).current_dir(home.home());
-    cmd.stdin(slave.try_clone().unwrap())
-        .stdout(slave.try_clone().unwrap());
-    let code = cmd.stderr(slave).status().expect("goalcup runs").code();
-    drop(cmd);
-    (code, lossy(&drain.join().unwrap()))
+    common::tty::run(cmd, typed)
 }
 
 fn lossy(bytes: &[u8]) -> String {
@@ -322,6 +294,47 @@ fn answering_n_still_writes_update_off_and_leaves_no_prompts() {
     let saved: Value = serde_json::from_slice(&saved).unwrap();
     assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
     assert_ne!(saved["update_off"], Value::Array(vec![]), "{saved}");
+}
+
+/// "no" typed in full is no, as `n` is: the no-prompt rows are not written.
+#[test]
+fn answering_no_in_full_leaves_no_prompts() {
+    let _guard = guard();
+    let (home, c) = (TempHome::new(), connector());
+    let fake = Fake::new(&c.program);
+    let (code, all) = setup_tty(&home, &fake.path(), &["--harness", &c.id], "\nNo\n");
+    assert_eq!(code, Some(0), "{all}");
+    assert!(all.contains(&text::no_prompts_left(&c.name)), "{all}");
+    let saved = fs::read(setup_json(&home.goalcup_home())).unwrap();
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
+}
+
+/// An answer that is neither a yes nor a no is asked again, and the end of input is no: only a
+/// yes someone gave switches approval prompts off.
+#[test]
+fn an_unclear_answer_is_asked_again_and_no_answer_is_no() {
+    let _guard = guard();
+    for typed in ["\nnope\nn\n", "\nq\n\x04", "\n\x04"] {
+        let (home, c) = (TempHome::new(), connector());
+        let fake = Fake::new(&c.program);
+        let (code, all) = setup_tty(&home, &fake.path(), &["--harness", &c.id], typed);
+        assert_eq!(code, Some(0), "{typed:?}: {all}");
+        let asked = all.matches("[Y/n]").count();
+        let again = all.matches(text::ANSWER_Y_OR_N).count();
+        assert_eq!(
+            (asked, again),
+            if typed.len() > 2 { (2, 1) } else { (1, 0) },
+            "{typed:?}: {all}"
+        );
+        assert!(
+            all.contains(&text::no_prompts_left(&c.name)),
+            "{typed:?}: {all}"
+        );
+        let saved = fs::read(setup_json(&home.goalcup_home())).unwrap();
+        let saved: Value = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
+    }
 }
 
 /// `home.home()/tester.toml`: `id = "tester"`, `name = "Tester"`, `program = "goalcup-tester"`,

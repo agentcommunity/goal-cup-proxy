@@ -222,7 +222,7 @@ public (`400` if not). Then `GET /repos/<owner>/<repo>/commits?per_page=1`: `409
 repository and the open goes on; `200` means the repository already has a commit, and the open is
 `400 malformed` ("The repository must be empty when the run opens. Create a new one with no README,
 .gitignore or license, and start again."). Any other answer (a `401` or `403` included), or no answer, is `502 upstream_error` with a
-`Retry-After` of 30 to 60 seconds, which goalcup waits and retries, so a GitHub outage never refuses a player; nothing is created in any of these
+`Retry-After` of 30 to 60 seconds. goalcup waits and retries for up to 15 minutes, then `goalcup start` stops and the participant runs it again; nothing is created in any of these
 cases. The check applies to competition runs and to test runs that name a repository, and to the first open only: a retried open
 of a run that exists is answered before GitHub is asked, and `continue` never asks. A practice run
 skips both GitHub checks, because it judges nothing.
@@ -530,7 +530,8 @@ itself timestamped at or before the run's `ends_at` (owner, 21 Oct 2026). Pushes
 count; commit dates are ignored. From the first tick at or after `ends_at` + 5 minutes (so a push
 GitHub received just before the deadline has reached its activity list), at most 100 runs per tick
 (oldest first; when more are due, each tick starts where the tick before stopped, so runs GitHub
-keeps failing on cannot hold up the others), 8 seconds per call, the server reads:
+keeps failing on cannot hold up the others), 8 seconds per call, and no further run once the step
+has run 4 minutes, the server reads:
 
 1. `GET /repos/{owner}/{repo}`: `default_branch`.
 2. `GET /repos/{owner}/{repo}/activity?ref=refs/heads/<branch>&per_page=100`, newest first, following

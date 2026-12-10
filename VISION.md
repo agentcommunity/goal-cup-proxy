@@ -38,7 +38,7 @@ Goal Cup Proxy records each run. The record shows the rules held, and the runs a
 - **Less code.** Fewer places for things to break. Cut before you add.
 - **No caps of our own** on subagents, calls or bytes. If a limit is needed, it guards a real cost,
   and it says so.
-- **No backward compatibility before Edition 01.** Every run so far is test data. The protocol,
-  verifier, Worker and client may change together.
+- **No backward compatibility before the cup release.** Every run before it is test data. From the
+  cup release on, a release reads what an earlier one wrote ([AGENTS](AGENTS.md#hard-rules)).
 - **Ready one week before the start window opens.**
 - **Test it the way people will use it.** Ask for subagents in the prompt; never force them by config.

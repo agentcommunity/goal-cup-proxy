@@ -56,7 +56,7 @@ Before the window opens:
 1. The `goalcup-cup-2026` row in the website's `events` table has `start_window_opens` and
    `start_window_closes` equal to the start window's opening and closing times from
    [RULES](RULES.md#timeline) (UTC).
-2. The cup release is GitHub's latest release, and production carries the Worker from `main` ([Deploy](#deploy)) with `MIN_COMPETITION_VERSION` at the cup release.
+2. The cup release is GitHub's latest release, and production carries the Worker from `main` at the cup release's commit or later ([Deploy](#deploy); the live deployment's message names its commit), with `MIN_COMPETITION_VERSION` at the cup release.
 3. The `EVENT_ID` switch is done. Staging keeps its own event ids.
 4. The pad's release rows hold ([Releasing](#releasing)).
 5. RULES' [Timeline](RULES.md#timeline) names the cup release's tag date: no `<TAG DATE>` is left.
@@ -65,6 +65,8 @@ Before the window opens:
 7. Test runs are deleted ([Test runs and the pad](#test-runs-and-the-pad)) and the bucket lock rule still
    covers `traces/goalcup-cup-2026/`.
 8. `MAINTENANCE` is `off`.
+9. `GITHUB_TOKEN` does not expire before 48 hours after the last run's deadline: every competition
+   start and every judged commit asks GitHub with it.
 
 The cron hands at most 200 due emails to the website's email queue each 5-minute tick, oldest first
 (the most the database takes in one call). A burst of 1,500 `started` mails at the window opening is
@@ -77,8 +79,9 @@ deployment, the domain still routes to `goalcup-ingest`, variables come from `wr
 
 ```sh
 npm ci && npm test                                            # type-check, unit and end-to-end tests
-CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy --env staging  # staging
-CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy                # production: top level, no --env
+SHA=$(git rev-parse --short HEAD)                             # the live deployment names its commit
+CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy --env staging --tag "$SHA" --message "$SHA"  # staging
+CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy --tag "$SHA" --message "$SHA"                # production: top level, no --env
 ```
 
 **Staging (agents may).** Deploy with `--env staging` from `main`. It carries the same
@@ -193,8 +196,8 @@ server copy with the participant's own entry, and `--known <file>` (one secret v
 secrets check. `dump` prints one JSON line per record. `usage` is the next section. The report and its exit codes are in
 [RECORD-FORMAT](RECORD-FORMAT.md#the-goalcup-verify-check---json-report).
 
-A record made by goalcup 1.2.0 that holds an armored PGP private key fails `goalcup-verify secrets`:
-1.2.0 does not mask that block. It is the recorder's gap, not the participant's doing.
+A record made by goalcup 1.2.0 that holds an armored PGP private key fails the `secrets` check, in
+`goalcup-verify check` (exit 2) and in `goalcup-verify secrets`: 1.2.0 does not mask that block. It is the recorder's gap, not the participant's doing.
 
 ## The usage command
 
@@ -294,12 +297,12 @@ or the client's own count to the deadline. Fix the server and the runs catch up.
 
 | Symptom | Do |
 |---|---|
-| A bad deploy, or anything you cannot explain | Switch maintenance on with `npx wrangler deploy --var MAINTENANCE:on` from a clean checkout of the commit that is live now ([steps](../server/worker/README.md#maintenance-on-and-off)); do not edit `wrangler.toml`. Every call answers `503 maintenance` with `Retry-After` (default 300 s), clients back off, and the cron pauses. Any deploy during maintenance must repeat `--var MAINTENANCE:on`, or maintenance ends. Then fix forward, and switch it off by a deploy without the flag. It blocks new starts too: there is no separate pause. |
+| A bad deploy, or anything you cannot explain | Switch maintenance on with `npx wrangler deploy --var MAINTENANCE:on` from a clean checkout of the commit that is live now ([steps](../server/worker/README.md#maintenance-on-and-off)); do not edit `wrangler.toml`. Every call but `GET /v1/health` answers `503 maintenance` with `Retry-After` (default 300 s), clients back off, and the cron pauses. Any deploy during maintenance must repeat `--var MAINTENANCE:on`, or maintenance ends. Then fix forward, and switch it off by a deploy without the flag. It blocks new starts too: there is no separate pause. |
 | A deploy answers runs `401`, `404` (a lost route), `410`, `413` or anything else it should not | Runs keep recording and ask again with backoff; none stops. After repeated refusals the participant's terminal and `goalcup status` say the server refuses this run and that goalcup keeps trying. Hotfix, or roll back to a 1.0 version ([Rollback](../server/worker/README.md#rollback)); the uploads catch up by themselves. |
 | Supabase is down or read-only | The Worker answers `502 upstream_error`; `goalcup` retries for as long as the run lasts. Nothing is lost. Optionally switch maintenance on for a clean `503`. The cron catches up when Supabase is back. |
 | R2 is down | Chunk puts answer `502`; same as above. A retried chunk is safe. |
-| GitHub is down or rate-limits | Opens answer `502` (the client retries). The cron retries the judged commit (the last push to the default branch at or before `ends_at`) each tick for 48 hours; the `ended` mail waits an hour and 5 minutes for it, then goes without it. A repository `404` is retried for an hour before it is kept as `none`; an activity API that fails for an hour falls back to the branch's last commit dated before `ends_at`, then to `commits/HEAD`. Those runs are flagged `final_head_fallback`: check them by hand (commit dates can be set by the agent, and the head may include late pushes). A `401`, a `429`, a `403` with no calls left (`x-ratelimit-remaining: 0`) or a `403` with a `retry-after` header (a secondary rate limit) is never kept: the run is asked again each tick. Any other error status from the repository or `commits/HEAD`, a `403` with calls left and no `retry-after` among them, is retried for the hour, then kept as `none`, flagged `final_head_fallback`. Check that `GITHUB_TOKEN` is set and valid: the cron logs `WARNING: GITHUB_TOKEN is not set` without it. |
-| Many `429` on the device flow (a venue sharing one address) | Raise `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE` or `DEVICE_TOKEN_PER_MINUTE` in `wrangler.toml` and deploy. A member's starts that ask GitHub (6 a minute) and heartbeats (60 a minute) have fixed limits in `src/ratelimit.ts`. Every device call, checked start and heartbeat answers `500 misconfigured` if the `DEVICE_LIMITER` binding or `RATE_LIMIT_KEY` is missing. While the limiter cannot be reached (log line `the rate limiter failed for <scope>; letting the call through: <message>`), every limited call is let through: device starts (`POST /v1/device`), device token polls (`POST /v1/device/token`), checked starts and heartbeats. Each device start inserts one device request row, and each checked start makes up to 2 GitHub calls (the repository, then its commit list). A flood from one address that overloads the limiter is let through the same way. |
+| GitHub is down or rate-limits | Opens answer `502`: the client retries for 15 minutes, then `goalcup start` stops and the participant runs it again. The cron retries the judged commit (the last push to the default branch at or before `ends_at`) each tick for 48 hours; the `ended` mail waits an hour and 5 minutes for it, then goes without it. A repository `404` is retried for an hour before it is kept as `none`; an activity API that fails for an hour falls back to the branch's last commit dated at or before `ends_at`, then to `commits/HEAD`. Those runs are flagged `final_head_fallback`: check them by hand (commit dates can be set by the agent, and the head may include late pushes). A `401`, a `429`, a `403` with no calls left (`x-ratelimit-remaining: 0`) or a `403` with a `retry-after` header (a secondary rate limit) is never kept: the run is asked again each tick. Any other error status from the repository or `commits/HEAD`, a `403` with calls left and no `retry-after` among them, is retried for the hour, then kept as `none`, flagged `final_head_fallback`. Check that `GITHUB_TOKEN` is set and valid: the cron logs `WARNING: GITHUB_TOKEN is not set` without it. An open that GitHub fails logs `github-open <status> ratelimit-remaining=<n>`, with `unreachable` for the status when GitHub did not answer; a `401` there means the token is no longer valid, and every competition start fails until it is replaced. |
+| Many `429` on the device flow (a venue sharing one address) | Raise `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE` or `DEVICE_TOKEN_PER_MINUTE` in `wrangler.toml` and deploy. A member's starts that ask GitHub (6 a minute) and heartbeats (60 a minute) have fixed limits in `src/ratelimit.ts`. Every device call, checked start and heartbeat answers `500 misconfigured` if the `DEVICE_LIMITER` binding or `RATE_LIMIT_KEY` is missing. While the limiter cannot be reached (log line `the rate limiter failed for <scope>; letting the call through: <message>`), every limited call is let through: device starts (`POST /v1/device`), device token polls (`POST /v1/device/token`), checked starts and heartbeats. Each device start inserts one device request row, and each checked start makes up to 2 GitHub calls (the repository, then its commit list). A flood from one address that overloads the limiter is let through the same way. Each refused call logs `rate-limited <scope>` (`start`, `poll`, `token`, `open` or `beat`). |
 | `500 misconfigured` on any call | Read `npx wrangler tail`; the detail is in the log, never in the answer. Usual causes: a missing secret, `APPROVAL_URL`, a test-only variable set in production. |
 | A participant cannot approve a run | The website needs the current terms accepted (`403` or a message on the approval page). A start outside the window is `403` too, and so is a client older than `MIN_COMPETITION_VERSION` (the answer carries an install line). |
 | A participant's run shows `incomplete` | Its last piece did not arrive within 24 hours of the end. It is judged on what arrived. Nothing to repair. |

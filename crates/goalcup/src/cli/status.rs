@@ -237,7 +237,7 @@ pub fn block(
     // upload` would seal the part and close that path.
     let recover = matches!(state, State::Recover { .. });
     let end = !cx.recorder && !recover && (st.mode == Mode::Sealed || !cx.watchdog);
-    lines.extend(upload.map(|u| text::upload_line(u, cx.now, end)));
+    lines.extend(upload.map(|u| text::upload_line(u, cx.now, text::Sends::left(end))));
     lines.push(text::parts_line(parts));
     lines.extend(text::expected_lines(&st.notes));
     let problems = problems(st, state, cx);

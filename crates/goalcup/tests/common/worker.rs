@@ -1,6 +1,6 @@
 //! The fake Worker (PRD-14 section 5): `docs/UPLOAD-API.md` (seam S5) answered from its own
 //! position, with injected answers; it keeps every chunk body and heartbeat and has no continuity
-//! rules (the full tier runs the real Worker), except the continue call's replay. HTTP/1.1,
+//! rules (`upload_worker` runs the real Worker), except the continue call's replay. HTTP/1.1,
 //! keep-alive, any Bearer; an entry is made on first use; ids, the credential and times are fixed
 //! test data (`seconds_left` too).
 //!

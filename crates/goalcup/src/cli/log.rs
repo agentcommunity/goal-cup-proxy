@@ -171,6 +171,12 @@ pub fn line(entry_dir: &Path, event: &'static str, facts: &[(&'static str, Fact)
     }
 }
 
+/// Whether the entry's log holds a line of `event`. An unreadable log holds none.
+pub fn has(entry_dir: &Path, event: &str) -> bool {
+    let log = std::fs::read_to_string(super::goalcup_log(entry_dir)).unwrap_or_default();
+    log.lines().any(|l| l.split(' ').nth(1) == Some(event))
+}
+
 fn push_fact(buf: &mut String, fact: &Fact) {
     match fact {
         Fact::N(n) => {

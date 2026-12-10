@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::status::by_count;
+use super::text::Sends;
 use super::{ServerJson, text};
 use crate::pipeline::status::{Mode, Status};
 use crate::upload::state::{self as up, UploadJson};
@@ -177,7 +178,7 @@ pub fn screen(
     // The wrap-up sends while the recorder lives: only then is the end screen not the last word.
     let end = !super::alive(st.pid, st.start_id);
     if let Some(u) = upload {
-        out += &format!("{}\n", text::upload_line(u, now, end));
+        out += &format!("{}\n", text::upload_line(u, now, Sends::left(end)));
     }
     out += &format!("{}\n", text::details_at(log));
     Ok(out)
@@ -248,8 +249,40 @@ pub fn closing(
     )
 }
 
-/// The least time between two [`wrap_up`] lines that differ only in the bytes waiting.
-const WRAP_UP_LINE: std::time::Duration = std::time::Duration::from_secs(60);
+/// The least time between two `Upload:` lines that differ only in the bytes waiting.
+const BYTES_LINE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Which `upload.json` values get an `Upload:` line while an upload goes: every change of state,
+/// and at most one a minute while only the bytes waiting change (they change with every chunk).
+pub struct Pace {
+    shown: Option<((up::State, up::Final), u64)>,
+    said: std::time::Instant,
+}
+
+impl Pace {
+    /// `shown` is a value the participant has just read, which is not said again.
+    pub fn new(shown: Option<&UploadJson>) -> Pace {
+        Pace {
+            shown: shown.map(Pace::key),
+            said: std::time::Instant::now(),
+        }
+    }
+
+    fn key(u: &UploadJson) -> ((up::State, up::Final), u64) {
+        ((u.state, u.final_), u.waiting_bytes)
+    }
+
+    /// Whether `u` gets a line now; a yes takes it as said.
+    pub fn due(&mut self, u: &UploadJson) -> bool {
+        let now = Pace::key(u);
+        let state = self.shown.map(|s| s.0) != Some(now.0);
+        let due = state || (self.shown != Some(now) && self.said.elapsed() >= BYTES_LINE);
+        if due {
+            (self.shown, self.said) = (Some(now), std::time::Instant::now());
+        }
+        due
+    }
+}
 
 /// The upload progress after the end screen (PRD-06 section 9): while the recorder lives and the
 /// upload is going, one `Upload:` line whenever its state changes, and at most one a minute while
@@ -264,16 +297,11 @@ pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
         return;
     }
     // The end screen just showed the upload line it read; do not print the same state again.
-    let key = |u: &UploadJson| ((u.state, u.final_), u.waiting_bytes);
-    let mut shown = up::read(entry_dir).as_ref().map(key);
-    let mut said = std::time::Instant::now();
+    let mut pace = Pace::new(up::read(entry_dir).as_ref());
     while recorder() {
         if let Some(u) = up::read(entry_dir) {
-            let now = key(&u);
-            let state = shown.map(|s| s.0) != Some(now.0);
-            if state || (shown != Some(now) && said.elapsed() >= WRAP_UP_LINE) {
-                say(&text::upload_line(&u, super::now(), false));
-                (shown, said) = (Some(now), std::time::Instant::now());
+            if pace.due(&u) {
+                say(&text::upload_line(&u, super::now(), Sends::Recorder));
             }
             if matches!(
                 u.state,
@@ -290,6 +318,6 @@ pub fn wrap_up(entry_dir: &Path, say: &mut dyn FnMut(&str)) {
     }
     // The wrap-up is over: nothing sends this part by itself now.
     if let Some(u) = up::read(entry_dir) {
-        say(&text::upload_line(&u, super::now(), true));
+        say(&text::upload_line(&u, super::now(), Sends::Nobody));
     }
 }

@@ -1436,6 +1436,12 @@ as it covers a settings row: a connector's `no_prompts_args` (Gemini CLI, Crush,
 added by `goalcup start` and `continue` only when `setup.json` holds that yes for the harness. A
 connector with nothing to switch off gets no question.
 
+*10 Dec 2026 (pull request 445; no owner ruling).* Only a yes someone gave switches approval
+prompts off: Enter, `y` or `yes`. `n` or `no` is no, any other answer is asked again, and the end of
+input is no; `--yes` answers yes. A no writes and removes nothing: rows an earlier yes wrote stay in
+the harness home, and only the launch flag follows the latest answer. goalcup 1.2.0 took every
+answer but `n` as yes.
+
 This supersedes D67.
 
 ## D87. Company networks are not supported.

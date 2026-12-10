@@ -27,9 +27,10 @@ report of one of those is known, not new, unless it shows that the stated bound 
 ## What runs on your machine
 
 - **One recorder process and its watchdog.** `goalcup start` is the watchdog. It starts the
-  recorder and the harness, restarts a recorder that dies, and ends the harness at the deadline
-  and at the seal. There is no daemon and no service, nothing starts at login, and nothing is left
-  running once the entry is sealed.
+  recorder and the harness, restarts a recorder that dies, and ends the harness it started at the
+  deadline and at the seal. A harness kept recording by `goalcup recover` is left running. There is
+  no daemon and no service, and nothing starts at login. After the seal goalcup only finishes the
+  upload, for at most 60 minutes, and exits.
 - **A loopback proxy.** The recorder listens on `127.0.0.1` only, on a port chosen for the entry.
   The harness reaches it through its proxy variables. Goal Cup never sets a model base URL.
 - **A run CA, trusted only by the harness.** Each entry gets its own certificate authority. It is
