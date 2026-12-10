@@ -296,6 +296,20 @@ fn answering_n_still_writes_update_off_and_leaves_no_prompts() {
     assert_ne!(saved["update_off"], Value::Array(vec![]), "{saved}");
 }
 
+/// "no" typed in full is no, as `n` is: the no-prompt rows are not written.
+#[test]
+fn answering_no_in_full_leaves_no_prompts() {
+    let _guard = guard();
+    let (home, c) = (TempHome::new(), connector());
+    let fake = Fake::new(&c.program);
+    let (code, all) = setup_tty(&home, &fake.path(), &["--harness", &c.id], "\nNo\n");
+    assert_eq!(code, Some(0), "{all}");
+    assert!(all.contains(&text::no_prompts_left(&c.name)), "{all}");
+    let saved = fs::read(setup_json(&home.goalcup_home())).unwrap();
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
+}
+
 /// `home.home()/tester.toml`: `id = "tester"`, `name = "Tester"`, `program = "goalcup-tester"`,
 /// then `extra`.
 fn tester(home: &TempHome, extra: &str) -> PathBuf {

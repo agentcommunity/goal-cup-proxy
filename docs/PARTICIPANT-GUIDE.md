@@ -176,8 +176,14 @@ uploads it. A practice run needs no repository or token, so the agent cannot pus
 do as many as you like. A practice run uploads at most 1 GiB; past that the server answers that it
 reached its upload limit.
 
-Check that the agent works without asking you anything, that `goalcup status` shows "Written so
-far" model requests, and that the end screen ([section 8](#8-the-end)) reads right. If `status` says
+Do practice runs before your run starts. `goalcup status`, `continue`, `recover`, `seal` and
+`upload` act on the newest run on this computer, so a practice run started while your competition
+run is open takes its place; the first line of `goalcup status` then reads "Your practice run". To
+act on your competition run again, name it: `goalcup status <run>`, `goalcup continue <run>`. A
+run's id is its folder's name in `runs/` in goalcup's folder.
+
+Check that the agent works without asking you anything, that `goalcup status` shows "Written in
+this part" model requests, and that the end screen ([section 8](#8-the-end)) reads right. If `status` says
 no model request was written, fix the setup now.
 
 ## 6. Your run
@@ -352,7 +358,8 @@ setup. Then try: goalcup start --practice". `goalcup status --json` prints the r
 (`status.json`, `upload.json`, `server.json`) as JSON; plain `goalcup status` is the screen that
 judges them.
 
-**The recording line** is one of these.
+**The recording line** is one of these. When recording is off, the line itself reads
+`Recording: off.` and the `PROBLEM:` sentence stands under **Problems**.
 
 | It says | What it means and what to do |
 |---|---|
@@ -485,7 +492,7 @@ the oldest). When another goalcup is already sending the part, it says so and wa
 takes uploads until 24 hours after the run ends, because the run's
 credential ends then. After that time the line says the server closed the run, and what is still on
 your computer cannot be sent; the run is judged on what arrived. In the first hour after the seal
-`goalcup` keeps sending by itself.
+`goalcup` keeps sending by itself, and `goalcup upload` then says so and sends nothing.
 
 Record files the server already holds are removed from your computer, so the folder is small. Set
 `GOALCUP_KEEP_PARTS=1` to keep them. `goalcup.log` stays; it is not part of the record and is never
@@ -581,7 +588,7 @@ Every loss in the record is one gap with a reason. The screens use these words.
 | `unsupported_encoding`, `decode_failed` | a reply in a form goalcup cannot read |
 | `source_changed` | a session file was replaced or cut short |
 | `tls_refused` | the program refused the recorder |
-| `pinned` | the host list pins it |
+| `pinned` | the host list says to pass it through unread |
 | `cut_at_seal` | still arriving when the part ended |
 | `h2_unsupported` | a connection goalcup could not follow |
 | `mask_failed` | goalcup could not check it for secrets, so it dropped it |

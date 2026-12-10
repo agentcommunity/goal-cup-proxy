@@ -228,9 +228,9 @@ fn open(plan: &LaunchPlan, name: &str) {
     }
 }
 
-/// Step 3: anything but `n` is yes.
+/// Step 3: anything but `n` or `no` is yes.
 fn confirm(prompt: &str) -> bool {
-    !read_line(prompt).eq_ignore_ascii_case("n")
+    !matches!(read_line(prompt).to_ascii_lowercase().as_str(), "n" | "no")
 }
 
 /// Writes each row into `home` and gives back those written; a row not written gets its line.

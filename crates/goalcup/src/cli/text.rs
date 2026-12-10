@@ -1507,6 +1507,14 @@ pub fn upload_starts(part: usize) -> String {
     )
 }
 
+/// `goalcup upload` on a sealed part whose recorder still runs: its wrap-up sends the part.
+pub fn upload_wraps_up(part: usize) -> String {
+    format!(
+        "Part {part} has ended, and goalcup is still sending it by itself. Nothing to do. See: \
+         goalcup status."
+    )
+}
+
 /// `goalcup upload`: the outcomes `upload.json` cannot word.
 pub fn upload_outcome(out: &Outcome, part: usize, run: &str) -> String {
     let write = format!("Write to {SUPPORT_ADDRESS}.");
@@ -1582,7 +1590,10 @@ pub fn file_changed(file: &str, id: &str) -> String {
 }
 
 pub fn wrong_folder(run: &str, folder: &str) -> String {
-    format!("Run {run} was started in \"{folder}\". Run goalcup continue there.")
+    format!(
+        "Run {run} was started in \"{folder}\". Run goalcup continue there. To continue a \
+         different run, add its id: goalcup continue <run>"
+    )
 }
 
 pub fn updated(name: &str, from: &str, to: &str) -> String {

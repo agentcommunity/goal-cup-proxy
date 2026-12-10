@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use super::text::Sends;
 use super::{Found, fail, find, home, text};
+use crate::pipeline::Status;
+use crate::pipeline::status::Mode;
 use crate::upload::manual::{Outcome, Said, run as send};
 use crate::upload::state::{self, State};
 
@@ -123,8 +125,13 @@ fn outcome_line(dir: &std::path::Path, out: &Outcome, part: usize, run: &str) ->
         out,
         Outcome::StillRecording | Outcome::NotClosed | Outcome::Local | Outcome::NoServer
     );
+    // A sealed part whose recorder still holds `rec/lock` is in its wrap-up.
+    let sealed = || {
+        super::read_json::<Status>(&super::status_json(dir)).is_some_and(|s| s.mode == Mode::Sealed)
+    };
     match state::read(dir) {
         Some(u) if said => text::upload_line(&u, super::now(), Sends::Nobody),
+        _ if matches!(out, Outcome::StillRecording) && sealed() => text::upload_wraps_up(part),
         _ => text::upload_outcome(out, part, run),
     }
 }

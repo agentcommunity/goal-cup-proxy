@@ -181,6 +181,21 @@ fn the_runs_own_server_file_decides_not_the_environment() {
     assert_eq!(fake.stream(ENTRY), all);
 }
 
+/// In the hour after a part ends its recorder still sends it and holds `rec/lock`: `goalcup
+/// upload` says that, not that the part is still recording, and sends nothing itself.
+#[test]
+fn a_part_in_its_wrap_up_is_said_to_send_itself() {
+    let (home, fake) = (TempHome::new(), FakeWorker::start());
+    let (entry, _) = sealed(&home, &fake);
+    let lock = File::open(entry.join("rec").join("lock")).unwrap();
+    lock.lock().unwrap();
+    let out = upload(&home, Some(&fake.url()));
+    assert_eq!(out.status.code(), Some(0));
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(said.trim_end(), cli::text::upload_wraps_up(1), "{said}");
+    assert!(fake.stream(ENTRY).is_empty());
+}
+
 #[test]
 fn the_outcome_words_point_to_recover_and_support_not_to_continue() {
     use goalcup::upload::manual::Outcome;
