@@ -12,6 +12,8 @@ import { isTime, versionTriple } from "./util.ts";
 export interface Config {
   /** The event of competition runs, and of practice runs. */
   eventId: string;
+  /** From `from` (milliseconds) on, competition runs open in `id` instead (NEXT_EVENT_ID, NEXT_EVENT_FROM). */
+  nextEvent: { id: string; from: number } | undefined;
   practiceEventId: string;
   /** The event of organizer test runs (TEST_EVENT_ID); undefined: no test runs here. */
   testEventId: string | undefined;
@@ -110,6 +112,22 @@ function checkTestApprovalKey(env: Env): void {
   }
 }
 
+/** NEXT_EVENT_ID with NEXT_EVENT_FROM. One without the other, or a malformed one, stops every call: a wrong switch must show at the deploy, not on the day. */
+function nextEvent(env: Env): Config["nextEvent"] {
+  const id = env.NEXT_EVENT_ID ?? "";
+  const from = env.NEXT_EVENT_FROM ?? "";
+  if (id === "" && from === "") return undefined;
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || !isTime(from) || Number.isNaN(Date.parse(from))) {
+    throw misconfigured("NEXT_EVENT_ID and NEXT_EVENT_FROM are set together: an event id and an RFC 3339 time like 2026-11-06T09:00:00Z.");
+  }
+  return { id, from: Date.parse(from) };
+}
+
+/** The event a competition run that starts at `now` belongs to. */
+export function competitionEvent(cfg: Config, now: Date): string {
+  return cfg.nextEvent !== undefined && now.getTime() >= cfg.nextEvent.from ? cfg.nextEvent.id : cfg.eventId;
+}
+
 export function readConfig(env: Env): Config {
   checkTestApprovalKey(env);
   // The event id becomes part of every R2 key, so it is restricted to a safe alphabet.
@@ -126,6 +144,7 @@ export function readConfig(env: Env): Config {
   const closes = testOnlyTime(env, "START_WINDOW_CLOSES");
   return {
     eventId: env.EVENT_ID,
+    nextEvent: nextEvent(env),
     practiceEventId: env.PRACTICE_EVENT_ID,
     testEventId: env.TEST_EVENT_ID === "" ? undefined : env.TEST_EVENT_ID,
     runSeconds: testOnlySeconds(env, "RUN_SECONDS") ?? positiveNumber("RUN_HOURS", env.RUN_HOURS, 168, "hours", 24 * 365) * 3600,

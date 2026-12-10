@@ -48,6 +48,7 @@ test("an unknown backend is refused", async () => {
 test("config defaults and validation", () => {
   assert.deepEqual(readConfig(baseEnv), {
     eventId: "cup",
+    nextEvent: undefined,
     practiceEventId: "practice",
     testEventId: undefined,
     runSeconds: 168 * 3600,
@@ -309,4 +310,51 @@ test("the version rule: the first x.y.z, whatever follows is ignored, none is un
   assert.deepEqual(versionTriple("1.2.3.4"), [1, 2, 3]);
   assert.deepEqual(versionTriple("1.2.3 then 4.5.6"), [1, 2, 3]);
   for (const bad of ["", "0.7", "latest", "1..2", "a.b.c", "99999999999999999999.1.1"]) assert.equal(versionTriple(bad), null, bad);
+});
+
+test("NEXT_EVENT_ID and NEXT_EVENT_FROM are set together or not at all", () => {
+  assert.equal(readConfig(baseEnv).nextEvent, undefined);
+  assert.equal(readConfig({ ...baseEnv, NEXT_EVENT_ID: "", NEXT_EVENT_FROM: "" }).nextEvent, undefined);
+  assert.deepEqual(readConfig({ ...baseEnv, NEXT_EVENT_ID: "cup-2", NEXT_EVENT_FROM: "2027-01-22T00:00:00Z" }).nextEvent, {
+    id: "cup-2",
+    from: Date.parse("2027-01-22T00:00:00Z"),
+  });
+  const bad = (vars: Record<string, string>) =>
+    assert.throws(() => readConfig({ ...baseEnv, ...vars }), (e) => e instanceof ApiError && e.code === "misconfigured", JSON.stringify(vars));
+  bad({ NEXT_EVENT_ID: "cup-2" });
+  bad({ NEXT_EVENT_FROM: "2027-01-22T00:00:00Z" });
+  bad({ NEXT_EVENT_ID: "../x", NEXT_EVENT_FROM: "2027-01-22T00:00:00Z" });
+  bad({ NEXT_EVENT_ID: "cup-2", NEXT_EVENT_FROM: "22 January 2027" });
+});
+
+test("from NEXT_EVENT_FROM on, a competition run opens in NEXT_EVENT_ID; practice and test runs stay where they are", async () => {
+  const p = inProcess("2027-01-21T23:59:59Z", { EVENT_ID: "dry", NEXT_EVENT_ID: "cup-2", NEXT_EVENT_FROM: "2027-01-22T00:00:00Z", TEST_EVENT_ID: "test" });
+  try {
+    const eventOf = async (member: string, mode: "competition" | "practice" | "test") => {
+      const token = await credentialFor(p.api, member, mode);
+      const res = await p.api.call("POST", "/v1/runs", { token, json: openBody({ session_id: `s-${member}` }) });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return (await p.db().getRun(member, (res.body as { run_id: string }).run_id, null))!.run.event_id;
+    };
+    assert.equal(await eventOf("before", "competition"), "dry");
+    p.after(1); // 00:00:00 on the day: the switch
+    assert.equal(await eventOf("at", "competition"), "cup-2");
+    assert.equal(await eventOf("at-practice", "practice"), "practice");
+    assert.equal(await eventOf("at-test", "test"), "test");
+    p.after(30 * 24 * 3600);
+    assert.equal(await eventOf("later", "competition"), "cup-2");
+  } finally {
+    p.stop();
+  }
+});
+
+test("production switches to the cup event by itself, the day before the start window opens; staging never switches", () => {
+  const tables = wranglerTables();
+  const env = { ...baseEnv, ...tables.vars } as unknown as Env;
+  assert.equal(tables.vars!.EVENT_ID, "goalcup-dryrun-2026");
+  // RULES' timeline: the start window opens 23 January 2027, 00:00 UTC. The dry-run window closes
+  // at 00:00 UTC the day before, so the switch at that moment leaves no hour in which the old event answers.
+  assert.deepEqual(readConfig(env).nextEvent, { id: "goalcup-cup-2026", from: Date.parse("2027-01-22T00:00:00Z") });
+  assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_ID, "");
+  assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_FROM, "");
 });

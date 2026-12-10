@@ -38,7 +38,7 @@ Less code is better. Cut before you add. Ready one week before the start window 
 | `crates/goalcup` | `goalcup`: the eight commands, the watchdog, the recorder process (proxy, session-file reader, masking, writer, uploader) and the connector loader. `connector/version.rs` parses harness versions and picks the `[[versions]]` row. |
 | `crates/goalcup-verify` | `goalcup-verify`: `check`, `dump`, `secrets`, `usage`. Every judgement about the bytes lives here. |
 | `connectors/` | One `<id>.toml` per harness, `model-hosts.toml` (the one host list) and `tiers.toml` (written by the test pad). Data: the connector files are compiled into both binaries by `crates/goalcup-format/build.rs`, the two list files into `goalcup`, `shapes.tsv` (the masker's shapes) into both. |
-| `server/worker` | The upload server, a Cloudflare Worker. It stores bytes and interprets nothing. |
+| `server/worker` | The upload server, a Cloudflare Worker. It stores bytes and interprets nothing. It switches from the dry-run event to the cup event by itself, at `NEXT_EVENT_FROM` in `wrangler.toml` ([EVENT_ID switch](server/worker/README.md#event_id-switch)). Deploys follow [OPERATING](docs/OPERATING.md#deploy): staging from `main` by an agent, production only on the owner's word. |
 | `server/worker/sql/` | The Postgres functions the Worker calls (a copy of the website migration). Checked by `server/worker/scripts/check-sql.sh` in the gate when Postgres is installed. |
 | `scripts/` | The gate, release, `fetch-run.sh`, the test pad (`scripts/pad/`) and its canary (`scripts/pad/canary`, new harness builds): [scripts/README.md](scripts/README.md). |
 | `skills/` | `goal-cup` (copied into the harness home) and `adding-a-capture-harness` (contributors). |

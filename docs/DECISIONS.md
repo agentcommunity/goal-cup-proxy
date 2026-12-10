@@ -8,7 +8,7 @@ superseded or retired is retained to explain history and references; follow the 
 Entries are short on purpose. The code and its tests are the detail. D1 to D26 are older decisions
 retained for references; some have been superseded or retired.
 
-From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D88
+From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D89
 first; they replace the clauses the status table names.
 
 ## Owner decisions in force
@@ -54,6 +54,10 @@ The owner's decisions for goalcup 1.0. Each points to the entry that carries it.
 **4 Nov 2026**, owner (commit `35e2f2d7`):
 
 - Company networks are not supported: no proxy chaining, no added trust roots (D87).
+
+**10 Dec 2026**, owner:
+
+- The switch to the cup event is scheduled, not done by hand (D89).
 
 The open list is in [TODO](../TODO.md).
 
@@ -121,7 +125,7 @@ Update this table in the same PR as any entry it lists.
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
 | D73 | partly superseded | D75, D84 (the sentence on the daemon and the control API) |
 | D74 | partly superseded | D81 (the host rule and the tunnel list), D79 (the tunnel list's row cap) |
-| D75 to D88 | current | |
+| D75 to D89 | current | |
 
 ## D1. No API proxy. The harness's own transcript is the evidence.
 
@@ -1480,3 +1484,17 @@ part and an update lands, the pin falls back to the installed path, so a restart
 new build under the old watchdog.
 
 This supersedes D70's "Never update over a run".
+
+## D89. The Worker switches to the cup event by itself.
+
+*10 Dec 2026, owner ("the change should be scheduled not expected that I do by hand").*
+
+Production files new competition runs under the dry-run event until the day before the start
+window opens, then under the cup event. The switch is two `wrangler.toml` values, `NEXT_EVENT_ID` and
+`NEXT_EVENT_FROM`: from that time on the Worker picks the cup event when a run opens. No pull request
+and no deploy happens on the day. Before, it was a hand step, and a missed one refused every cup
+start.
+
+A step that must happen at a set time during the event is a value the deployed Worker already
+holds, never a task for a person or an agent on the day. If the start window moves, `NEXT_EVENT_FROM`
+moves with it ([Worker README](../server/worker/README.md#event_id-switch)).
