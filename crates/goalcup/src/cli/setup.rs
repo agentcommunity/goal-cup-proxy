@@ -180,13 +180,13 @@ fn write_home(
     Ok(plan.refusal.as_ref().map(text::refusal))
 }
 
-/// One line typed at the terminal, trimmed; empty at end of input.
-fn read_line(prompt: &str) -> String {
+/// One line typed at the terminal, trimmed; `None` at end of input or when it cannot be read.
+fn read_line(prompt: &str) -> Option<String> {
     let _ = write!(std::io::stdout(), "{prompt}");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut line);
-    line.trim().to_owned()
+    let read = std::io::stdin().lock().read_line(&mut line);
+    read.is_ok_and(|n| n > 0).then(|| line.trim().to_owned())
 }
 
 /// The harness Enter takes: the saved one, else the only one installed.
@@ -208,7 +208,8 @@ fn pick(saved: Option<&str>, installed: &[&str]) -> Option<String> {
     let line = read_line(&format!(
         "Harness (installed: {found}) [{}]: ",
         default.unwrap_or("type an id")
-    ));
+    ))
+    .unwrap_or_default();
     (!line.is_empty())
         .then_some(line)
         .or(default.map(str::to_owned))
@@ -228,9 +229,19 @@ fn open(plan: &LaunchPlan, name: &str) {
     }
 }
 
-/// Step 3: anything but `n` or `no` is yes.
+/// Step 3: Enter, `y` or `yes` is yes; `n` or `no` is no; any other answer is asked again. End of
+/// input is no: an answer nobody gave switches nothing off.
 fn confirm(prompt: &str) -> bool {
-    !matches!(read_line(prompt).to_ascii_lowercase().as_str(), "n" | "no")
+    loop {
+        let Some(answer) = read_line(prompt) else {
+            return false;
+        };
+        match answer.to_ascii_lowercase().as_str() {
+            "" | "y" | "yes" => return true,
+            "n" | "no" => return false,
+            _ => put(text::ANSWER_Y_OR_N),
+        }
+    }
 }
 
 /// Writes each row into `home` and gives back those written; a row not written gets its line.

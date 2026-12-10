@@ -80,8 +80,9 @@ It starts no run and needs no GitHub. Run it again whenever it names something t
    launch flag (Gemini CLI, Crush, OpenCode 2), `goalcup start` and `goalcup continue` add the flag
    for the harness you set up most recently.
    A line then says what setup set in that home, and where. With `--yes` the question is skipped
-   and the answer is yes, and setup asks and opens nothing else. If you say no, run `goalcup setup`
-   again and answer Y before your run.
+   and the answer is yes, and setup asks and opens nothing else. Answer `y` or `n`: Enter is yes, and
+   any other answer gets "Please answer y or n." and the question again. If you say no, run
+   `goalcup setup` again and answer Y before your run. A no does not undo an earlier yes.
 4. **This computer.** One warning line each, none of which stops setup: the computer may sleep
    (keep it on mains power, lid open; under WSL2 set Windows sleep to Never), the server cannot be
    reached, `git` is missing, or the WSL problem above. Then the paragraph of

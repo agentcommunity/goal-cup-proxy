@@ -310,6 +310,33 @@ fn answering_no_in_full_leaves_no_prompts() {
     assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
 }
 
+/// An answer that is neither a yes nor a no is asked again, and the end of input is no: only a
+/// yes someone gave switches approval prompts off.
+#[test]
+fn an_unclear_answer_is_asked_again_and_no_answer_is_no() {
+    let _guard = guard();
+    for typed in ["\nnope\nn\n", "\nq\n\x04", "\n\x04"] {
+        let (home, c) = (TempHome::new(), connector());
+        let fake = Fake::new(&c.program);
+        let (code, all) = setup_tty(&home, &fake.path(), &["--harness", &c.id], typed);
+        assert_eq!(code, Some(0), "{typed:?}: {all}");
+        let asked = all.matches("[Y/n]").count();
+        let again = all.matches(text::ANSWER_Y_OR_N).count();
+        assert_eq!(
+            (asked, again),
+            if typed.len() > 2 { (2, 1) } else { (1, 0) },
+            "{typed:?}: {all}"
+        );
+        assert!(
+            all.contains(&text::no_prompts_left(&c.name)),
+            "{typed:?}: {all}"
+        );
+        let saved = fs::read(setup_json(&home.goalcup_home())).unwrap();
+        let saved: Value = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(saved["no_prompts"], Value::Array(vec![]), "{saved}");
+    }
+}
+
 /// `home.home()/tester.toml`: `id = "tester"`, `name = "Tester"`, `program = "goalcup-tester"`,
 /// then `extra`.
 fn tester(home: &TempHome, extra: &str) -> PathBuf {
