@@ -35,11 +35,15 @@ preview_bucket_name = "goalcup-traces-staging"
 
 [vars]
 # Which event new competition runs belong to, and which one practice runs belong to (rows of
-# goal_cup_tracer.events). One deployment serves one of each: the dry run now. On the day before the
-# start window opens (docs/RULES.md), EVENT_ID becomes "goalcup-cup-2026" (README "EVENT_ID switch";
-# it does not wait for a release). Not before: the dry-run window closes at that day's 00:00 UTC and
-# the cup window opens at the start window's opening time.
+# goal_cup_tracer.events). One deployment serves one of each: the dry run now. From NEXT_EVENT_FROM
+# on, new competition runs belong to NEXT_EVENT_ID instead: the Worker switches to the cup event by
+# itself, with no deploy on the day (README "EVENT_ID switch"). The time is 00:00 UTC on the day
+# before the start window opens (docs/RULES.md). Not before: the dry-run window closes at that
+# moment, and the cup window opens at the start window's opening time. If the start window moves,
+# move NEXT_EVENT_FROM with it (test/config.test.ts pins both values).
 EVENT_ID = "goalcup-dryrun-2026"
+NEXT_EVENT_ID = "goalcup-cup-2026"
+NEXT_EVENT_FROM = "2027-01-22T00:00:00Z"
 PRACTICE_EVENT_ID = "goalcup-practice"
 # Organizer test runs (mode "test"; allowlisted accounts only, enforced by the database). R2 prefix
 # traces/test/, never locked; delete them all with scripts/delete-test-runs.sh.
@@ -140,6 +144,9 @@ preview_bucket_name = "goalcup-traces-staging"
 STAGING = "on"
 # Rows of goal_cup_tracer.events (website migration 20261015120100_goal_cup_tracer_staging_events.sql).
 EVENT_ID = "goalcup-dryrun-staging"
+# Staging never switches events.
+NEXT_EVENT_ID = ""
+NEXT_EVENT_FROM = ""
 PRACTICE_EVENT_ID = "goalcup-practice-staging"
 TEST_EVENT_ID = "test-staging"
 RUN_HOURS = "168"

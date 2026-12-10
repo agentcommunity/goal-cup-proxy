@@ -65,8 +65,8 @@ The build uses each default below until the owner answers.
 - Canary on.
 - Little Snitch back on, with one rule for `goalcup` to any server.
 - In `server/worker/wrangler.toml` `[vars]`: raise `DEVICE_TOKEN_PER_MINUTE` and
-  `DEVICE_START_PER_MINUTE` if the event needs more (1200 and 120 today), and set `EVENT_ID` to the
-  cup event on the day before the start window opens, not earlier.
+  `DEVICE_START_PER_MINUTE` if the event needs more (1200 and 120 today). The switch to the cup
+  event needs no hand: the Worker does it at `NEXT_EVENT_FROM`.
 
 ## After 1.0
 

@@ -2,7 +2,7 @@
 // seal the server makes by itself. The chunk upload is in chunks.ts. Contract: docs/UPLOAD-API.md.
 
 import type { Auth } from "./auth.ts";
-import type { Ctx } from "./context.ts";
+import { type Ctx, competitionEvent } from "./context.ts";
 import { type EntryRow, type MachineFacts, type RecordingState, type Counts, type HeartbeatVitals, type RunRow, boundCredentialExpiry, endsAt, isPastClose, isPastEnd, isReplaced, statusAt } from "./db.ts";
 import { ApiError, closed, conflict, json, malformed, notFound, tooLarge } from "./errors.ts";
 import { githubHeaders } from "./github.ts";
@@ -211,7 +211,7 @@ export async function openRun(ctx: Ctx, auth: Auth, request: Request): Promise<R
   const practice = auth.mode === "practice";
   // A test run belongs to the test event; the database sets its length from that event's run_hours.
   if (auth.mode === "test" && ctx.cfg.testEventId === undefined) throw new ApiError(403, "forbidden", "This server opens no test runs.");
-  const event_id = auth.mode === "test" ? ctx.cfg.testEventId! : practice ? ctx.cfg.practiceEventId : ctx.cfg.eventId;
+  const event_id = auth.mode === "test" ? ctx.cfg.testEventId! : practice ? ctx.cfg.practiceEventId : competitionEvent(ctx.cfg, now);
   const deadline_at = formatTime(addSeconds(now, practice ? ctx.cfg.practiceRunSeconds : ctx.cfg.runSeconds));
   const result = await ctx.db.openRun({
     member_id: auth.member,

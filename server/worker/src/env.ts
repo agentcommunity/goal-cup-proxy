@@ -6,6 +6,12 @@ export interface Env {
 
   /** Event that new competition runs belong to, e.g. "cup". */
   EVENT_ID: string;
+  /**
+   * The event that new competition runs belong to from NEXT_EVENT_FROM (RFC 3339) on, in place of
+   * EVENT_ID. Both set or both empty: the switch to the cup event needs no deploy on the day.
+   */
+  NEXT_EVENT_ID?: string;
+  NEXT_EVENT_FROM?: string;
   /** Event that practice runs belong to, e.g. "practice". */
   PRACTICE_EVENT_ID: string;
   /** Event that organizer test runs belong to (mode `test`); unset: this server opens no test run. */

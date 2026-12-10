@@ -166,6 +166,7 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | Name | Default | Meaning |
 |---|---|---|
 | `EVENT_ID` | none (required) | Event that new competition runs belong to. Lowercase letters, digits, dashes. It becomes part of every R2 key. |
+| `NEXT_EVENT_ID`, `NEXT_EVENT_FROM` | empty (no switch) | From `NEXT_EVENT_FROM` (RFC 3339, `2027-01-22T00:00:00Z`) on, new competition runs belong to `NEXT_EVENT_ID` in place of `EVENT_ID` ([EVENT_ID switch](#event_id-switch)). Runs already open keep their event. Set both or neither: one without the other, or a malformed one, makes every call answer `500 misconfigured`. |
 | `PRACTICE_EVENT_ID` | none (required) | Event that practice runs belong to. |
 | `TEST_EVENT_ID` | none | Event that organizer test runs (mode `test`) belong to. Unset: the server opens no test run (`403`). |
 | `RUN_HOURS` | `168` | A competition run's `deadline_at` = `official_start` + this many hours. |
@@ -361,8 +362,8 @@ If you cannot find a good version, switch maintenance on and ask the owner.
 ### Change a start window
 
 A start window is a row of `goal_cup_tracer.events` in the website's database. The Worker reads it on each
-open. A window change needs no Worker deploy. (A change of `EVENT_ID` does: see the
-[EVENT_ID switch](#event_id-switch).) Steps 1 to 6 run in the website
+open. A window change needs no Worker deploy. (If the cup's window moves to another day,
+`NEXT_EVENT_FROM` moves with it, and that is a deploy: see the [EVENT_ID switch](#event_id-switch).) Steps 1 to 6 run in the website
 checkout (`agentCommunity_PAGE`), not in `server/worker`.
 
 1. Add a migration in `supabase/migrations/` with `goal_cup_tracer` in its file name. It holds an
@@ -452,41 +453,47 @@ is refused again. Below, `<minimum>` is that release's number and `<older>` is t
    `<older>` answers `403`, `<minimum>` answers `200` (a device request nobody approves; it expires by
    itself).
 
-The EVENT_ID switch may carry the same change in its PR, if step 1 already passes on the switch day.
-
 ## EVENT_ID switch
 
-Do the switch on the day before the start window opens (the start is stated once, in
-[RULES](../../docs/RULES.md#timeline)), any time on that UTC day. It does not wait for a release: releases
-continue during the cup (D70). Production `EVENT_ID` stays `goalcup-dryrun-2026` until then. The start windows are database rows
-(website migration `20261016120000_goal_cup_tracer_event_windows.sql`): the dry run closes
-at 00:00 UTC on the switch day and the cup opens when the start window opens, so any time on the switch
-day is safe. If the switch is missed, every cup start is refused ("after the start window ..."):
-competition starts read the dry-run row, which has closed.
+The Worker switches from the dry-run event to the cup event by itself. Nobody deploys on the day.
+`wrangler.toml` `[vars]` holds `EVENT_ID = "goalcup-dryrun-2026"`, `NEXT_EVENT_ID = "goalcup-cup-2026"`
+and `NEXT_EVENT_FROM`: from that time on, every new competition run belongs to the cup event
+(`competitionEvent` in `src/context.ts`). Practice and test runs keep their own events, and a run
+that is already open keeps the event it started in.
 
-1. On a branch, set `EVENT_ID = "goalcup-cup-2026"` in `wrangler.toml` `[vars]` (not
-   `[env.staging.vars]`). If `MIN_COMPETITION_VERSION` is not the cup's minimum yet and that release is
-   the latest release, set it in the same PR ([Minimum competition version](#set-the-minimum-competition-version),
-   step 1 first). If that release is not out yet, leave it and do that section on its own once it is,
-   before the start window opens. Open a PR and merge it to main.
-2. On main at that merge commit: `npm test` (in `server/worker`).
-3. From main only, at that merge commit: run `npm ci`, then the maintenance state check. Run
-   `npx wrangler deployments list` (before). Run `SHA=$(git rev-parse --short HEAD)`, then
-   `npx wrangler deploy --tag "$SHA" --message "$SHA"` (production: top level, no `--env`). If maintenance
-   is on, add `--var MAINTENANCE:on`, or the deploy ends it. Run `npx wrangler deployments list` (after).
-   Check that `ingest.agentcommunity.org` still routes to `goalcup-ingest`
-   ([Deploy checks](#deploy-checks), rule 3). Every later production deploy is from main, so it keeps the cup
-   (a hotfix during the cup too).
-4. Check the live Worker: `npx wrangler deployments status` names the live version, and
-   `npx wrangler versions view <version-id>` shows `EVENT_ID` = `goalcup-cup-2026` (or the dashboard:
-   goalcup-ingest, Settings, Variables), and `MIN_COMPETITION_VERSION` = the cup's minimum once it is set.
-5. Open one practice run and one organizer test run against production; both start. Then
+`NEXT_EVENT_FROM` is 00:00 UTC on the day before the start window opens (the start is stated once, in
+[RULES](../../docs/RULES.md#timeline)). The start windows are database rows (website migration
+`20261016120000_goal_cup_tracer_event_windows.sql`): the dry run closes at that same moment and the
+cup opens when the start window opens, so no hour is left in which the wrong event answers. It does
+not wait for a release: releases continue during the cup (D70). Staging never switches: its two
+values are empty.
+
+Before the switch day, once:
+
+1. Production carries a Worker from `main` that has the two values: `npx wrangler deployments status`
+   names the live version, and `npx wrangler versions view <version-id>` shows `NEXT_EVENT_ID` =
+   `goalcup-cup-2026` and `NEXT_EVENT_FROM` = the day before the start window opens, 00:00 UTC.
+   Every later production deploy is from `main`, so it keeps them (a hotfix during the cup too).
+2. The `goalcup-cup-2026` row holds the start window from RULES
+   ([OPERATING](../../docs/OPERATING.md#dates-and-checklist), item 1). If the window moves to another
+   day, change `NEXT_EVENT_FROM` through a PR to main and deploy; `test/config.test.ts` pins the value.
+
+On the switch day, to see it happened (nothing here is needed for it to happen):
+
+1. A competition start answers "The start window has not opened yet." (the day before it
+   answered "after the start window ...").
+2. One practice run and one organizer test run against production both start. Then
    `sh scripts/delete-test-runs.sh --yes` ([Clean up test runs](#clean-up-test-runs)).
-6. A competition start now answers "The start window has not opened yet." (before the switch it
-   answered "after the start window ..."). After the start window opens, `select distinct event_id from
-   goal_cup_tracer.runs where mode = 'competition' and official_start >= '<START_DATE>'` shows only
-   `goalcup-cup-2026`, and the R2 prefix `traces/goalcup-cup-2026/` holds its chunks.
-   (`<START_DATE>` is the date the start window opens, from RULES.md; fill it in when you run the query.)
+3. After the start window opens, `select distinct event_id from goal_cup_tracer.runs where mode =
+   'competition' and official_start >= '<START_DATE>'` shows only `goalcup-cup-2026`, and the R2
+   prefix `traces/goalcup-cup-2026/` holds its chunks. (`<START_DATE>` is the date the start window
+   opens, from RULES.md; fill it in when you run the query.)
+
+By hand, if the switch must happen at another time: set `EVENT_ID = "goalcup-cup-2026"` in
+`wrangler.toml` `[vars]` (not `[env.staging.vars]`), empty the two `NEXT_EVENT` values, merge the PR
+to main and deploy production with every [deploy check](#deploy-checks). If competition runs open in
+the wrong event after the switch time, every cup start is refused ("after the start window ..."):
+they read the dry-run row, which has closed.
 
 ## Deploying 1.0
 
@@ -507,8 +514,7 @@ Once, in this order. The 1.0 Worker and a 0.7 goalcup do not work together, so t
    never before). Create the `goalcup-usage` bucket.
 6. Smoke (owner): one practice run with the 1.0 goalcup on production, sealed, fetched with
    `scripts/fetch-run.sh` and checked.
-7. The [EVENT_ID switch](#event_id-switch) stays a manual deploy on the switch day; it can be the
-   same deploy as step 5 if the timing fits.
+7. The [EVENT_ID switch](#event_id-switch) happens by itself on the switch day.
 
 There is no rollback to 0.7 after step 5. A bad 1.0 Worker is held with
 [maintenance](#maintenance-on-and-off) on (clients back off and keep everything) and fixed forward.

@@ -16,7 +16,7 @@ pattern such as `~/.pad-keys/<key name>` names no key. This page names secrets o
 | Worker | `goalcup-ingest` at `https://ingest.agentcommunity.org` (custom domain, no workers.dev) | `goalcup-ingest-staging` at `https://<staging host>` | `npm run dev` at `http://localhost:8787` |
 | Trace bucket | `goalcup-traces` (lock on `traces/goalcup-cup-2026/` only) | `goalcup-traces-staging` (no lock) | simulated on disk |
 | Usage bucket | `goalcup-usage` (the owner creates it with the production deploy) | `goalcup-usage-staging` | none |
-| Competition event | `EVENT_ID` in `wrangler.toml`: now `goalcup-dryrun-2026`, then `goalcup-cup-2026` | `goalcup-dryrun-staging` | any |
+| Competition event | `EVENT_ID` in `wrangler.toml`: `goalcup-dryrun-2026`, and from `NEXT_EVENT_FROM` on `NEXT_EVENT_ID`: `goalcup-cup-2026` | `goalcup-dryrun-staging` | any |
 | Practice event | `goalcup-practice` (always open, 10-minute runs) | `goalcup-practice-staging` | any |
 | Test event | `test` | `test-staging` | any |
 | Database | the website's Supabase project, schema `goal_cup_tracer` | the same project | JSON state in the simulated bucket |
@@ -47,7 +47,7 @@ All times UTC.
 |---|---|
 | From 23 Oct until 00:00 on the day before the start window opens | Dry-run window (production, `goalcup-dryrun-2026`). Dry runs can start on any day inside it. |
 | Before the start window opens | The cup release, from `main` ([Releasing](#releasing)): connectors, the skill, the push block and every screen are compiled in, so whatever a participant must get merges before its tag. Then `MIN_COMPETITION_VERSION` is raised to it and production deployed ([steps](../server/worker/README.md#set-the-minimum-competition-version)). Releases may continue during the cup. |
-| The day before the start window opens | The `EVENT_ID` switch, any time on that day ([EVENT_ID switch](../server/worker/README.md#event_id-switch)). The start window itself: [RULES](RULES.md#timeline). |
+| The day before the start window opens, 00:00 | The Worker switches to the cup event by itself: no deploy ([EVENT_ID switch](../server/worker/README.md#event_id-switch)). The start window itself: [RULES](RULES.md#timeline). |
 | Start window | Date and length: [RULES](RULES.md#timeline). |
 | 168 hours after each start | That run's deadline. The latest run ends 192 hours after the window opens. |
 
@@ -57,7 +57,7 @@ Before the window opens:
    `start_window_closes` equal to the start window's opening and closing times from
    [RULES](RULES.md#timeline) (UTC).
 2. The cup release is GitHub's latest release, and production carries the Worker from `main` at the cup release's commit or later ([Deploy](#deploy); the live deployment's message names its commit), with `MIN_COMPETITION_VERSION` at the cup release.
-3. The `EVENT_ID` switch is done. Staging keeps its own event ids.
+3. The live Worker holds `NEXT_EVENT_ID` = `goalcup-cup-2026` and `NEXT_EVENT_FROM` = the day before the start window opens, 00:00 UTC (`npx wrangler versions view <version-id>`), so it switches to the cup event by itself ([EVENT_ID switch](../server/worker/README.md#event_id-switch)). Staging keeps its own event ids.
 4. The pad's release rows hold ([Releasing](#releasing)).
 5. RULES' [Timeline](RULES.md#timeline) names the cup release's tag date: no `<TAG DATE>` is left.
 6. `GET https://ingest.agentcommunity.org/v1/health` answers `{"status":"ok"}`, and one practice run
