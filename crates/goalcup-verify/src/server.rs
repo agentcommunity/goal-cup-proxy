@@ -34,6 +34,20 @@ fn chunks(f: &Value) -> &[Value] {
     f["chunks"].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// What the server saw of an entry whose copy holds no chunk and no final, and that fetch-run did
+/// not cut (`missing.why`): the most model requests of its row and last heartbeat, and its upload
+/// offset. `None` for any other copy.
+pub fn empty(f: &Fetched) -> Option<(u64, u64)> {
+    let f = f.as_ref().ok()?;
+    let held = !chunks(f).is_empty() || !f["final"].is_null();
+    if held || !f["missing"]["why"].is_null() {
+        return None;
+    }
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    let requests = n(&f["model_requests"]).max(n(&f["last_heartbeat"]["model_requests"]));
+    Some((requests, n(&f["upload_offset"])))
+}
+
 /// The link seqs whose hashes the checks need: each chunk's end.
 pub fn wanted(f: &Fetched) -> HashSet<u64> {
     let all = f.iter().flat_map(chunks);

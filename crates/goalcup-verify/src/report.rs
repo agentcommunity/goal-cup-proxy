@@ -1,5 +1,5 @@
 //! The `check --json` report (seam S6, PRD-08 section 4), its exit code, and the text form with
-//! the coverage line (section 5). `why` is one plain line; no record byte is ever printed here.
+//! the coverage line (section 5). `why` is one plain line; record text is printed escaped, never raw.
 
 use crate::history;
 use crate::input::Input;
@@ -35,6 +35,20 @@ pub fn build(
         let want = f.as_ref().map(server::wanted).unwrap_or_default();
         let mut o = integrity::check(e, now_ns, &want);
         let mut checks = std::mem::take(&mut o.checks);
+        // An empty copy is named only when the server saw no request and no byte of the entry.
+        if let Some((requests, offset)) = f.as_ref().and_then(server::empty)
+            && let Some(c) = checks
+                .iter_mut()
+                .find(|c| c.id == "inv1" && c.result == Res::Fail)
+        {
+            if requests == 0 && offset == 0 {
+                (c.result, c.why) = (Res::Named, "the server holds no byte of this entry".into());
+            } else {
+                c.why = format!(
+                    "the server saw {requests} model requests and {offset} bytes of this entry, and its copy holds none"
+                );
+            }
+        }
         if let Some(f) = &f {
             checks.extend(server::checks(e, f, &o, local));
         }
@@ -132,10 +146,10 @@ fn entry(name: String, o: &Outcome, checks: &[Check]) -> Value {
 /// The text form of one entry: `why` per warned, failed or named check, then the coverage line.
 fn text(name: &str, o: &Outcome, checks: &[Check]) -> String {
     let c = &o.counts;
-    let mut t = format!("goalcup-verify: entry {name}\n");
+    let mut t = format!("goalcup-verify: entry {}\n", escaped(name));
     let hist = (checks.iter().find(|k| k.id == "history_complete")).map(history::line);
     for k in checks.iter().filter(|k| k.result >= Res::Warn) {
-        t += &format!("  {} {}: {}\n", k.id, k.result.name(), k.why);
+        t += &format!("  {} {}: {}\n", k.id, k.result.name(), escaped(&k.why));
     }
     if !o.sealed {
         t += "  The entry is not sealed.\n";
@@ -150,4 +164,17 @@ fn text(name: &str, o: &Outcome, checks: &[Check]) -> String {
         c.get("off_ms") / 1000
     );
     t
+}
+
+/// `s` with its control characters and bidi controls escaped, everything else as written.
+fn escaped(s: &str) -> String {
+    let bidi = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let one = |c: char| {
+        if c.is_control() || bidi(c) {
+            c.escape_unicode().to_string()
+        } else {
+            c.to_string()
+        }
+    };
+    s.chars().map(one).collect()
 }

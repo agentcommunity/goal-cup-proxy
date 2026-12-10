@@ -65,8 +65,8 @@ It starts no run and needs no GitHub. Run it again whenever it names something t
 
 1. **Harness.** Pick the harness you will use, or pass `--harness <id>`; the ids are in
    [the harness list](harnesses/README.md). Use the id wherever this page says `<id>`. It prints the
-   harness name, version and path. A harness that is not installed gets "Install it, then run
-   goalcup setup again."
+   harness name, version and path. A harness that is not installed gets "<Harness> is not
+   installed. Install it, then run the command again."
 2. **Sign in.** Press Enter and the harness opens in a home that Goal Cup keeps for it, never in your
    own `~/.claude`, `~/.codex` or the like. Sign in there, or paste your API key when it asks, then
    quit the harness. The sign-in is the harness's own file in that home; the project folder's
@@ -80,12 +80,14 @@ It starts no run and needs no GitHub. Run it again whenever it names something t
    launch flag (Gemini CLI, Crush, OpenCode 2), `goalcup start` and `goalcup continue` add the flag
    for the harness you set up most recently.
    A line then says what setup set in that home, and where. With `--yes` the question is skipped
-   and the answer is yes, and setup asks and opens nothing else. If you say no, run `goalcup setup`
-   again and answer Y before your run.
+   and the answer is yes, and setup asks and opens nothing else. Answer `y` or `n`: Enter is yes, and
+   any other answer gets "Please answer y or n." and the question again. If you say no, run
+   `goalcup setup` again and answer Y before your run. A no does not undo what an earlier yes wrote
+   in the harness's home. A launch flag follows your latest answer.
 4. **This computer.** One warning line each, none of which stops setup: the computer may sleep
    (keep it on mains power, lid open; under WSL2 set Windows sleep to Never), the server cannot be
-   reached, `git` is missing, or the WSL problem above. Then the paragraph of
-   [section 9](#9-what-is-recorded-and-what-is-not).
+   reached, `git` is missing, or the WSL problem above. Then a paragraph on what is hidden and
+   what can still be recorded ([section 9](#9-what-is-recorded-and-what-is-not) has the full list).
 
 A model service `goalcup` does not know (your own gateway, or a provider not on the list):
 
@@ -176,8 +178,14 @@ uploads it. A practice run needs no repository or token, so the agent cannot pus
 do as many as you like. A practice run uploads at most 1 GiB; past that the server answers that it
 reached its upload limit.
 
-Check that the agent works without asking you anything, that `goalcup status` shows "Written so
-far" model requests, and that the end screen ([section 8](#8-the-end)) reads right. If `status` says
+Do practice runs before your run starts. `goalcup status`, `continue`, `recover`, `seal` and
+`upload` act on the newest run on this computer, so a practice run started while your competition
+run is open takes its place; the first line of `goalcup status` then reads "Your practice run". To
+act on your competition run again, name it: `goalcup status <run>`, `goalcup continue <run>`. A
+run's id is its folder's name in `runs/` in goalcup's folder.
+
+Check that the agent works without asking you anything, that `goalcup status` shows "Written in
+this part" model requests, and that the end screen ([section 8](#8-the-end)) reads right. If `status` says
 no model request was written, fix the setup now.
 
 ## 6. Your run
@@ -275,7 +283,8 @@ is still less than 7 days away, sign in with an API key instead: it has no such 
    already have a competition run open, approving replaces it. Your 168 hours start when the server
    opens the run. Ctrl-C while waiting creates nothing.
 
-The start screen lists the kind of run, a sign-in note if your harness needs one, the first message
+The start screen lists the kind of run, a sign-in note if your harness needs one, a line when
+`goalcup` adds the harness's approval flag or leaves its approval settings as they are, the first message
 (below), **Ends** (as in `status`), where the **Upload** goes, the harness's tier
 ([section 4](#4-your-harness-the-list-and-the-tiers)) and home folder, a note when the connector or
 host list comes from a file (not verified), and a sleep warning if needed. The last line,
@@ -352,7 +361,8 @@ setup. Then try: goalcup start --practice". `goalcup status --json` prints the r
 (`status.json`, `upload.json`, `server.json`) as JSON; plain `goalcup status` is the screen that
 judges them.
 
-**The recording line** is one of these.
+**The recording line** is one of these. When recording is off, the line itself reads
+`Recording: off.` and the `PROBLEM:` sentence stands under **Problems**.
 
 | It says | What it means and what to do |
 |---|---|
@@ -368,7 +378,9 @@ judges them.
 | `PROBLEM: Recording is off since ...: it stopped right after each restart, so goalcup lets your agent's traffic pass unrecorded for now.` | The recorder keeps failing, most often because the disk is full. Free space on the disk, outside the project folder. Your agent keeps working and `goalcup` tries again, at most 5 minutes apart; each try can cut a model request in flight, and your agent usually sends it again. If your agent stopped with a connection error, type "keep going". The server is told. |
 
 `goalcup recover` prints that recording is on again, for how long it was off, and that the agent was
-not restarted. If recording is already on, it says there is nothing to recover. It refuses with one
+not restarted. After a recover, `goalcup` no longer stops the agent: at the deadline, or at
+`goalcup seal`, the part ends and the agent keeps running. End it yourself then (Ctrl-C in its
+terminal). If recording is already on, it says there is nothing to recover. It refuses with one
 line, and changes nothing, if the part is sealed, the run is over, `goalcup` still runs for the
 part (it restarts recording itself), the agent is no longer running (it points you to
 `goalcup continue`), or the port or the run's certificate key is gone. If it cannot restart
@@ -386,6 +398,7 @@ line.
 | `Not recorded: <host> refused the recorder (it checks its own certificates). Its traffic passed through unread.` | Nothing to fix. The traffic passed unread and the end screen names it. |
 | `Not recorded: <host>'s certificate is not one goalcup trusts (a company proxy?), so goalcup passed it through unread.` | goalcup did not read or record that traffic; the end screen names it. If `<host>` is your model service, its calls are not recorded: use a direct network ([section 1](#1-what-you-need)) and write to support. |
 | `goalcup has not updated this run since ... The computer may have slept or restarted. To go on, run: goalcup continue <run>` | The computer slept or restarted. Run the command. |
+| `This part has stopped and its status file cannot be read (a power loss does this). To go on, run: goalcup continue <run>. If time is up for this run, run: goalcup seal` | The computer lost power or crashed. Run `goalcup continue <run>`; when the run's time is over, run `goalcup seal`. |
 | `<harness> has exited (exit code 0). The run is still open until ... To go on, run: goalcup continue <run>` | The agent ended before the deadline. Run the command. |
 | `goalcup hid N MB it could not check for secrets in time. Those bytes are stars in the record.` | Nothing to do. Hiding too much is the safe side. |
 
@@ -416,7 +429,8 @@ one connection stopped, a model on this computer, many connections open) need no
   have been sent: goalcup offers the first message again, so paste it once and press Enter.
 - Do not delete or move the project folder.
 
-`goalcup seal` stops the agent and ends the current part (it asks first; `--yes` skips that). The run
+`goalcup seal` ends the current part and stops the agent (it asks first; `--yes` skips that). If the
+agent is still running afterwards, goalcup says so. The run
 stays open and `continue` goes on.
 
 **Time left.** `goalcup time-left` prints when the run stops, from the server's last word; the agent
@@ -470,15 +484,20 @@ Details for support are in "/home/you/.config/goalcup/runs/<run>/<part>/goalcup.
   through is always named on its own line with the reason in words
   ([Appendix B](#appendix-b-gap-reasons-in-plain-words)).
 - **Upload** is one line. "The server holds this part's whole record" is the end. Other lines: the server
-  holds everything up to a time; it is not reaching the server (nothing is lost, the rest goes up by
+  holds everything up to a time (and, while a slow upload goes on, how much more is being sent now);
+  it is not reaching the server (nothing is lost, the rest goes up by
   itself); the server refuses the run or the copies differ (write to support).
 
 If bytes are still waiting, the line reads "Upload: ... still waits on this computer. Run goalcup
 upload before <time>, when you are online. Nothing is lost yet." Run `goalcup upload`; it is safe
-to run again. The server takes uploads until 24 hours after the run ends, because the run's
+to run again. It says when it starts on a part, prints the "Upload:" line again as the upload
+moves or cannot reach the server (it keeps trying until you stop it), says once a minute that a
+slow piece is still being sent, and names each part by its number in `goalcup status` (Part 1 is
+the oldest). When another goalcup is already sending the part, it says so and waits. The server
+takes uploads until 24 hours after the run ends, because the run's
 credential ends then. After that time the line says the server closed the run, and what is still on
 your computer cannot be sent; the run is judged on what arrived. In the first hour after the seal
-`goalcup` keeps sending by itself.
+`goalcup` keeps sending by itself, and `goalcup upload` then says so and sends nothing.
 
 Record files the server already holds are removed from your computer, so the folder is small. Set
 `GOALCUP_KEEP_PARTS=1` to keep them. `goalcup.log` stays; it is not part of the record and is never
@@ -499,7 +518,8 @@ prefix, login headers, cookies, passwords in URLs, private keys, login tokens, v
 `api_key`, `secret`, `token` or `password`, and your project's GitHub token. A hidden value is
 replaced by stars of the same length. It cannot catch every secret. These can still be recorded: a
 key the model repeats back in its reply, a key written right after a letter, a digit or `_`, a short
-password, an AWS secret access key that is not in your environment or your project's `.env` files, most of an AWS session token, and a value with no known shape (for example a line of `cat .env` whose name is not one of
+password, the end of a very long private key block, past its first 15.5 KiB (a PGP secret key with a photo
+or many signatures, or an export of several keys, can be that long), an AWS secret access key that is not in your environment or your project's `.env` files, most of an AWS session token, and a value with no known shape (for example a line of `cat .env` whose name is not one of
 those). For a harness that keeps a database, the database is read whole and can hold the same. Your
 email address and your plan and credit balance are recorded. Raw records stay private. Secrets are
 cleaned again on the server after the event, but that cannot catch every secret either. Use keys you
@@ -531,7 +551,7 @@ Also not recorded, or recorded less:
 ## 10. Help
 
 Write to goalcup@agentcommunity.org. Say which command you ran, and paste the `goalcup status`
-output with the run id it shows. The end screen names the `goalcup.log` of the part; it holds only
+output and your run id (its folder's name in `runs/` in goalcup's folder). The end screen names the `goalcup.log` of the part; it holds only
 fixed words, numbers and host names, never a header, body, token or key. Never paste your GitHub token.
 
 ## Appendix A: start refusals
@@ -552,13 +572,14 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
 | `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
+| `could not reach its server (<cause>). Check that this computer is online and that no firewall blocks goalcup. A run needs it to start. Nothing was created.` | Go online, allow goalcup through the firewall, and run `start` again. |
 
 These two are warnings, not refusals: the folder looks synced (a sync client may upload `.env.local`
 and your token), and a folder is on NFS or SMB, where file locks may not hold. A synced folder is
 found by name (Dropbox, OneDrive, Google Drive, iCloud), so keep out of Desktop and Documents anyway.
 
 The server checks, when it opens the run, that the repository is public and empty and that the run
-is inside the start window. Its refusal text is shown after "goalcup: ". An approval can fail
+is inside the start window. Its refusal text is shown after "goalcup: The server did not open the run: ". An approval can fail
 (denied, expired or interrupted); run the command again.
 
 ## Appendix B: gap reasons in plain words
@@ -572,7 +593,7 @@ Every loss in the record is one gap with a reason. The screens use these words.
 | `unsupported_encoding`, `decode_failed` | a reply in a form goalcup cannot read |
 | `source_changed` | a session file was replaced or cut short |
 | `tls_refused` | the program refused the recorder |
-| `pinned` | the host list pins it |
+| `pinned` | the host list says to pass it through unread |
 | `cut_at_seal` | still arriving when the part ended |
 | `h2_unsupported` | a connection goalcup could not follow |
 | `mask_failed` | goalcup could not check it for secrets, so it dropped it |

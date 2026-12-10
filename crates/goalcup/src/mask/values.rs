@@ -740,11 +740,14 @@ fn pem_body_values(text: &str) -> Vec<SecretValue> {
 }
 
 /// What follows a `-----BEGIN <LABEL>-----` line opening `value`, when the label is capital
-/// letters and spaces ending in `PRIVATE KEY`.
+/// letters and spaces ending in `PRIVATE KEY` or `PRIVATE KEY BLOCK`.
 fn pem_begin(value: &str) -> Option<&str> {
     let rest = value.strip_prefix("-----BEGIN ")?;
     let (label, after) = rest.split_once("-----")?;
-    let label_ok = label.ends_with("PRIVATE KEY")
+    let label_ok = label
+        .strip_suffix(" BLOCK")
+        .unwrap_or(label)
+        .ends_with("PRIVATE KEY")
         && label.bytes().all(|b| b.is_ascii_uppercase() || b == b' ');
     label_ok.then_some(after)
 }

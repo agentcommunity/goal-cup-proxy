@@ -637,3 +637,34 @@ fn run_credential_is_masked() -> Res {
     assert!(!kinds(&m, &out).iter().any(|k| k == "run_credential"));
     Ok(())
 }
+
+/// MK-4: an armored PGP private key block (`gpg --export-secret-keys --armor`) is one
+/// `private_key` block, starred whole; the text around it is untouched.
+#[test]
+fn a_pgp_private_key_block_is_starred() -> Res {
+    let m = masker()?;
+    let block = common::pgp_block("PRIVATE");
+    let (before, after) = ("key follows:\n", "\nnext line\n");
+    let input = format!("{before}{block}{after}");
+    let out = m.mask_whole(input.as_bytes());
+    assert_eq!(kinds(&m, &out), ["private_key"], "{input}");
+    assert!(
+        starred(&out, before.len()..before.len() + block.len()),
+        "{input}"
+    );
+    assert_eq!(&out.bytes[..before.len()], before.as_bytes());
+    assert_eq!(&out.bytes[before.len() + block.len()..], after.as_bytes());
+    Ok(())
+}
+
+/// An armored PGP public key block, message or signature is no secret and stays raw.
+#[test]
+fn a_pgp_public_key_block_is_left_alone() -> Res {
+    let m = masker()?;
+    let public = common::pgp_block("PUBLIC");
+    assert_clear(&m, &public);
+    for kind in ["MESSAGE", "SIGNATURE"] {
+        assert_clear(&m, &public.replace("PUBLIC KEY BLOCK", kind));
+    }
+    Ok(())
+}

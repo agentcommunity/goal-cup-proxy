@@ -170,7 +170,7 @@ pub fn not_installed(name: &str) -> String {
 
 pub fn setup_needs_terminal(name: &str) -> String {
     format!(
-        "Nothing was written and sign-in was not checked. Run goalcup setup in a terminal to sign in to {name}, or goalcup setup --yes to write its settings only."
+        "Nothing was written and sign-in was not checked. Run goalcup setup in a terminal to sign in to {name}, or goalcup setup --yes to write its settings with no question: that answers yes to switching approval prompts off."
     )
 }
 
@@ -247,8 +247,11 @@ pub const SERVER_OFF: &str = "Server check skipped: GOALCUP_SERVER=off, so nothi
 
 pub fn server_unreachable(e: &ServerError) -> String {
     let said = match e {
-        ServerError::Transport(cause) => format!("goalcup could not reach its server ({cause})."),
-        e => format!("goalcup checked its server: {e}."),
+        ServerError::Transport(cause) => format!(
+            "could not reach its server ({cause}). Check that this computer is online and that no \
+             firewall blocks goalcup."
+        ),
+        e => format!("checked its server: {e}."),
     };
     format!("{said} A run needs it to start.")
 }
@@ -519,6 +522,13 @@ pub fn status_unreadable(path: &Path) -> String {
     format!(
         "goalcup could not read \"{}\", so it cannot say how this part is doing. Write to {SUPPORT_ADDRESS}.",
         path.display()
+    )
+}
+
+pub fn status_torn_stopped(run: &str) -> String {
+    format!(
+        "This part has stopped and its status file cannot be read (a power loss does this). To go \
+         on, run: goalcup continue {run}. If time is up for this run, run: goalcup seal"
     )
 }
 
@@ -1005,10 +1015,29 @@ fn class_words(class: Class) -> &'static str {
     }
 }
 
-/// The `Upload:` line of `upload.json` at `now`. When nothing will send the part by itself (`end`),
-/// bytes still waiting, or an end the server has not heard, name `goalcup upload` and `upload_by`;
-/// after `upload_by` they cannot be sent (section 5 rule 8).
-pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
+/// Who sends what a part still has waiting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sends {
+    /// The recorder's upload thread: it goes up by itself.
+    Recorder,
+    /// `goalcup upload` or `goalcup seal`, for as long as it runs.
+    Command,
+    /// Nothing: the participant has to run `goalcup upload`.
+    Nobody,
+}
+
+impl Sends {
+    /// With no command sending: nobody once nothing sends the part by itself (`end`).
+    pub fn left(end: bool) -> Sends {
+        if end { Sends::Nobody } else { Sends::Recorder }
+    }
+}
+
+/// The `Upload:` line of `upload.json` at `now`. When nothing will send the part by itself
+/// (`Sends::Nobody`), bytes still waiting, or an end the server has not heard, name `goalcup
+/// upload` and `upload_by`; after `upload_by` they cannot be sent (section 5 rule 8).
+pub fn upload_line(u: &UploadJson, now: u64, who: Sends) -> String {
+    let end = who == Sends::Nobody;
     let t = |s: Option<&String>| s.map(String::as_str).and_then(super::unix_of);
     let by_at = t(u.upload_by.as_ref());
     let by = by_at.map(local_clock);
@@ -1062,8 +1091,14 @@ pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
                 s @ 60..3600 => format!("{} min", s / 60),
                 s => span_words(s * 1000),
             };
+            // One chunk may take hours on a slow link: say that sending goes on.
+            let more = if u.state == Upload::Sending && u.waiting_bytes > 0 {
+                format!(" {waiting} more is being sent now.")
+            } else {
+                String::new()
+            };
             format!(
-                "Upload: the server holds everything up to {} ({ago} ago).",
+                "Upload: the server holds everything up to {} ({ago} ago).{more}",
                 local_time(at, false)
             )
         }
@@ -1075,10 +1110,15 @@ pub fn upload_line(u: &UploadJson, now: u64, end: bool) -> String {
             let why = err
                 .map(|e| format!(" ({})", class_words(e.class)))
                 .unwrap_or_default();
-            let rest = if u.waiting_bytes > 0 {
-                format!(" {waiting} waits here and goes up by itself.")
-            } else {
-                String::new()
+            // A command sends only while it runs: "by itself" would be false for it.
+            let trying = " This command keeps trying until you stop it.";
+            let rest = match (who, u.waiting_bytes > 0) {
+                (Sends::Command, true) => format!(" {waiting} waits here.{trying}"),
+                (Sends::Command, false) => trying.to_owned(),
+                (Sends::Recorder | Sends::Nobody, true) => {
+                    format!(" {waiting} waits here and goes up by itself.")
+                }
+                (Sends::Recorder | Sends::Nobody, false) => String::new(),
             };
             format!("Upload: not reaching the server{since}{why}.{rest} Nothing is lost.")
         }
@@ -1223,19 +1263,31 @@ pub fn seal_dead_harness_left(name: &str) -> String {
     )
 }
 
-pub fn seal_question(name: &str) -> String {
-    format!("Sure? This stops {name} and ends this part. [y/N] ")
+pub fn seal_dead_harness_unknown(name: &str) -> String {
+    format!(
+        "If {name} is still open in another terminal, close it there before you run goalcup continue."
+    )
 }
 
-pub const SEAL_NOT_CONFIRMED: &str = "Nothing was changed. The part is still recording.";
+/// `stops` names the harness this seal ends: one that runs under the watchdog that started it.
+pub fn seal_question(stops: Option<&str>) -> String {
+    let stops = stops.map(|n| format!("stops {n} and ")).unwrap_or_default();
+    format!("Sure? This {stops}ends this part. [y/N] ")
+}
+
+pub fn seal_not_confirmed(recording: bool) -> String {
+    let still = if recording {
+        " The part is still recording."
+    } else {
+        ""
+    };
+    format!("Nothing was changed.{still}")
+}
 
 pub const SEAL_NEEDS_TERMINAL: &str = "goalcup seal needs a terminal to ask first. To end the part without asking, run: goalcup seal --yes";
 
 pub const SEAL_WAIT: &str =
     "Ending the part and finishing its record files. This can take a minute.";
-
-/// Said before the dead part's upload, which waits for the server with no cap of its own.
-pub const SEAL_SENDING: &str = "Sending the rest of the record to the server. If the server is not reachable this waits; Ctrl-C leaves the rest on this computer and goalcup upload sends it later.";
 
 pub const SEAL_STILL: &str =
     "Still finishing the record files. Ctrl-C here leaves the seal running.";
@@ -1262,14 +1314,21 @@ pub fn no_prompts_question(name: &str) -> String {
     )
 }
 
+/// After an answer to the approval question that is neither a yes nor a no.
+pub const ANSWER_Y_OR_N: &str = "Please answer y or n.";
+
 pub fn no_prompts_flag(name: &str) -> String {
     format!("goalcup will start {name} with its automatic approval flag.")
 }
 
+/// Says what goalcup did, never what the harness will do: an earlier yes, or the participant, may
+/// have switched its approvals off already.
 pub fn no_prompts_left(name: &str) -> String {
     format!(
-        "Left as it is: {name} will stop and wait for approval, and nobody may answer it during the \
-         run. To turn approvals off, run goalcup setup again and answer Y."
+        "goalcup leaves {name}'s approval settings as they are: settings an earlier goalcup \
+         setup wrote stay in place. If {name} stops to ask for approval during a run, it waits and \
+         you are not allowed to answer. To turn approvals off, run goalcup setup again and answer \
+         Y."
     )
 }
 
@@ -1427,19 +1486,52 @@ pub fn recording_now(name: &str) -> String {
     format!("{READY_MARK}: {name} opens now.")
 }
 
+/// `goalcup upload` and `goalcup seal`, after 5 s waiting for another uploader of the same part.
+/// A part is named by its number in the run, as `goalcup status` lists it.
+pub fn upload_waits(part: usize) -> String {
+    format!(
+        "Another goalcup on this computer is sending part {part} now. This waits until it is \
+         done. Ctrl-C here is safe: the other one keeps sending."
+    )
+}
+
+/// `goalcup upload` and `goalcup seal`, once a minute while one chunk is on its way.
+pub fn upload_still(part: usize, mins: u64) -> String {
+    format!("Part {part}: still sending. This piece has taken {mins} min so far.")
+}
+
+/// `goalcup upload` and `goalcup seal`, before the server is asked: the upload waits for the
+/// server with no cap of its own, and one chunk may take hours on a slow link. True too when the
+/// server already holds the part.
+pub fn upload_starts(part: usize) -> String {
+    format!(
+        "Part {part}: asking the server what it holds, then sending the rest. If the server is not \
+         reachable this waits. Ctrl-C is safe: what was not sent stays on this computer and \
+         goalcup upload sends it later."
+    )
+}
+
+/// `goalcup upload` on a sealed part whose recorder still runs: its wrap-up sends the part.
+pub fn upload_wraps_up(part: usize) -> String {
+    format!(
+        "Part {part} has ended, and goalcup is still sending it by itself. Nothing to do. See: \
+         goalcup status."
+    )
+}
+
 /// `goalcup upload`: the outcomes `upload.json` cannot word.
-pub fn upload_outcome(out: &Outcome, entry: &str, run: &str) -> String {
+pub fn upload_outcome(out: &Outcome, part: usize, run: &str) -> String {
     let write = format!("Write to {SUPPORT_ADDRESS}.");
     match out {
         Outcome::Done | Outcome::AlreadyThere => "Upload: done. The server holds this part.".into(),
         Outcome::StillRecording => {
             format!(
-                "Part {entry} is still recording, or its agent is still running and nothing records \
+                "Part {part} is still recording, or its agent is still running and nothing records \
                  it. See: goalcup status. If status says recording is off, run: goalcup recover."
             )
         }
         Outcome::NotClosed => format!(
-            "Part {entry} could not be closed. Run goalcup upload again; \
+            "Part {part} could not be closed. Run goalcup upload again; \
              if it fails again write to {SUPPORT_ADDRESS} naming run {run}."
         ),
         Outcome::Local => LOCAL_ONLY.into(),
@@ -1487,9 +1579,9 @@ pub fn harness_running(name: &str, sealed: bool) -> String {
     )
 }
 
-pub fn not_closed(run: &str, entry: &str, kind: std::io::ErrorKind) -> String {
+pub fn not_closed(run: &str, part: usize, kind: std::io::ErrorKind) -> String {
     format!(
-        "goalcup could not close part {entry} of run {run} ({kind}), so nothing was started. Write \
+        "goalcup could not close part {part} of run {run} ({kind}), so nothing was started. Write \
          to {SUPPORT_ADDRESS}, naming run {run}."
     )
 }
@@ -1502,7 +1594,10 @@ pub fn file_changed(file: &str, id: &str) -> String {
 }
 
 pub fn wrong_folder(run: &str, folder: &str) -> String {
-    format!("Run {run} was started in \"{folder}\". Run goalcup continue there.")
+    format!(
+        "Run {run} was started in \"{folder}\". Run goalcup continue there. To continue a \
+         different run, add its id: goalcup continue <run>"
+    )
 }
 
 pub fn updated(name: &str, from: &str, to: &str) -> String {

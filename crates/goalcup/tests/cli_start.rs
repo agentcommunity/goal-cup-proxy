@@ -636,3 +636,91 @@ fn the_setup_yes_adds_the_no_prompts_args_for_that_harness_only() {
     assert!(!screen.contains(&left), "{screen}");
     assert_eq!(notes, note(true));
 }
+
+/// The start screen for connector `extra` after a `setup.json` with `setup` (None: no file).
+fn screen_with(extra: &str, setup: Option<Value>) -> String {
+    let fix = Fix::new("{home}/skills", extra);
+    if let Some(v) = setup {
+        std::fs::create_dir_all(fix.gc()).unwrap();
+        std::fs::write(setup_json(&fix.gc()), v.to_string()).unwrap();
+    }
+    let mut out = Vec::new();
+    prepare(&fix.args(), &fix.ctx(Server::Off), &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+    String::from_utf8(out).unwrap()
+}
+
+const ROWS: &str =
+    "no_prompts = [{ file = \"{home}/s.json\", key = \"permission\", value = \"allow\" }]\n";
+
+/// A connector whose approvals are switched off by settings rows only: the last setup was for
+/// this harness and did not say yes, and wrote and removed no row, so the start says goalcup
+/// leaves the settings as they are, never that the harness asks.
+#[test]
+fn start_says_when_this_harness_settings_were_left() {
+    for no in [
+        json!({"v": 1, "harness": "tester"}),
+        json!({"v": 1, "harness": "tester", "prompts_off": false}),
+    ] {
+        let screen = screen_with(ROWS, Some(no));
+        let left = text::no_prompts_left("Tester");
+        assert!(screen.contains(&left), "{screen}");
+        assert!(!left.contains("will stop"), "{left}");
+    }
+}
+
+/// `setup.json` holds the last setup only: one for another harness, or none, says nothing about
+/// this harness's rows, so a settings-rows-only connector gets no line.
+#[test]
+fn start_says_nothing_when_setup_names_another_harness_or_none() {
+    let other = json!({"v": 1, "harness": "other", "prompts_off": true});
+    for setup in [Some(other), None] {
+        let screen = screen_with(ROWS, setup);
+        assert!(
+            !screen.contains(&text::no_prompts_left("Tester")),
+            "{screen}"
+        );
+    }
+}
+
+#[test]
+fn start_says_nothing_when_setup_switched_prompts_off() {
+    let yes = json!({"v": 1, "harness": "tester", "prompts_off": true});
+    let screen = screen_with(ROWS, Some(yes));
+    assert!(
+        !screen.contains(&text::no_prompts_left("Tester")),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_connector_with_nothing_to_switch_off_gets_no_line() {
+    let screen = screen_with("", None);
+    assert!(
+        !screen.contains(&text::no_prompts_left("Tester")),
+        "{screen}"
+    );
+}
+
+/// A connector with settings rows only records no `no_prompts_args` note.
+#[test]
+fn settings_rows_only_leave_the_record_unchanged() {
+    let fix = Fix::new("{home}/skills", ROWS);
+    let ready = prepare(&fix.args(), &fix.ctx(Server::Off), &mut Vec::new())
+        .unwrap_or_else(|s| panic!("{}", s.text));
+    assert!(
+        ready
+            .facts
+            .notes
+            .iter()
+            .all(|n| n["what"] != "no_prompts_args")
+    );
+}
+
+#[test]
+fn the_unreachable_line_has_one_prefix() {
+    let fix = Fix::new("{home}/skills", "");
+    let out = spawn_start(&fix, "http://127.0.0.1:9");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("could not reach its server"), "{err}");
+    assert!(!err.contains("goalcup: goalcup"), "{err}");
+}

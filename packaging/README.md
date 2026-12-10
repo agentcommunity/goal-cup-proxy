@@ -19,6 +19,21 @@ older release left in the prefix stay where they are. Options (after `sh -s --`)
 Native Windows gets an `install.ps1` later. The checksum catches a damaged or truncated download;
 it comes from the same release as the tarball, so it is not a signature.
 
+`SHA256SUMS` is the check for every release. A release the workflow made with its attestation
+step also proves which workflow run built each file: download the file and run:
+
+```sh
+gh attestation verify goalcup-<x.y.z>-<target>.tar.gz -R agentcommunity/goal-cup-proxy \
+  --signer-workflow agentcommunity/goal-cup-proxy/.github/workflows/release.yml
+```
+
+On a terminal it prints `Loaded digest sha256:<digest> for file://goalcup-<x.y.z>-<target>.tar.gz`
+first, then `✓ Verification succeeded!`, and exits 0. With its output redirected it prints nothing
+on success: exit code 0 is the answer.
+
+For a release without an attestation (1.2.0 and earlier among them) the command exits 1: check its
+files with `SHA256SUMS` alone.
+
 It edits no shell profile. When the bin folder is not on `PATH` it prints one line which, when the
 participant runs it, exports `PATH` and appends the same export to `~/.zshrc`, `~/.bashrc`
 (`~/.bash_profile` on macOS) or `~/.profile` (by `$SHELL`); for fish it is `fish_add_path`.

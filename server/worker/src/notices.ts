@@ -1,7 +1,8 @@
 // What the server does on its own, every 5 minutes (the `scheduled` export; wrangler.toml has the
-// cron): close runs that are over, record the judged GitHub commit (src/github.ts) of each run that reached its
-// deadline, queue the run emails into the outbox, and hand the due ones to the website's email queue
-// (Db.claimNotices). Contract: docs/UPLOAD-API.md, "What the server does on its own".
+// cron), in this order (`runTick`): close runs that are over, queue the run emails into the outbox,
+// hand the due ones to the website's email queue (Db.claimNotices), purge expired device requests,
+// and record the judged GitHub commit (src/github.ts) of each run that reached its deadline.
+// Contract: docs/UPLOAD-API.md, "What the server does on its own".
 //
 // A silence email goes out only when the server itself was well for the whole silence (`noteTick`).
 //
@@ -11,7 +12,7 @@
 import { type Ctx, makeCtx } from "./context.ts";
 import { type NoticeKind, type TickRun, endsAt, isReplaced, statusAt } from "./db.ts";
 import type { Env } from "./env.ts";
-import { GITHUB_SETTLE, judgedCommit } from "./github.ts";
+import { GITHUB_GRACE, GITHUB_SETTLE, judgedCommit } from "./github.ts";
 import { addSeconds, formatTime, isTime } from "./util.ts";
 
 /** A run with no heartbeat for this long is silent. */
@@ -24,14 +25,27 @@ export const FLEET_FRESH = 10 * 60;
 export const HEALTH_KEY = "cron/health.json";
 /** Hours without a model request after which an idle notice goes out, one notice each. */
 export const IDLE_HOURS = [3, 6] as const;
-/** The ended notice waits this long for the judged commit, then goes out without one. */
-export const ENDED_WAIT = 3600;
+/**
+ * The ended notice waits this long for the judged commit, then goes out without one: the grace hour
+ * plus one tick, so a commit the fallback stores when the grace hour is up is in the email for the
+ * runs that tick reaches, at most COMMITS_PER_TICK. A run past that, or a run whose tick at the end
+ * of the grace hour runs at or after ENDED_WAIT past the end, gets the email without the fallback
+ * commit.
+ */
+export const ENDED_WAIT = GITHUB_GRACE + 300;
 /**
  * The most runs one tick asks GitHub about. When more are due, each tick starts where the window of
  * the tick before ended (`inTurn`), so runs GitHub keeps failing on cannot crowd out the others.
- * Each takes at most 3 + ACTIVITY_PAGES calls.
+ * A run takes 2 GitHub calls (repository, one activity page) for fewer than 100 activities, up to
+ * 1 + ACTIVITY_PAGES (6) for more, 3 + ACTIVITY_PAGES (8) at worst with the fallback, and one write:
+ * 100 runs take up to 900 subrequests, and `closeRuns` adds one per closing run in the same
+ * invocation. 1,200 runs at 6 calls pass GitHub's 5,000 an hour. A call past a budget fails, is
+ * logged, and its run is asked again on a later tick. Each call may take 8 s, and a Cron Trigger
+ * has 15 minutes of wall time, so the step asks about no further run after COMMITS_WALL_MS.
  */
-export const COMMITS_PER_TICK = 50;
+export const COMMITS_PER_TICK = 100;
+/** After this long in the final-commit step, the runs not yet asked wait for a later tick. */
+const COMMITS_WALL_MS = 4 * 60 * 1000;
 /** The cron's period: ticks are numbered by it to turn the window. */
 const TICK_MS = 5 * 60 * 1000;
 
@@ -70,7 +84,12 @@ export async function recordFinalCommits(ctx: Ctx, now: Date): Promise<number> {
   if (due.length > 0 && !ctx.env.GITHUB_TOKEN && ctx.env.DB_BACKEND !== "local") {
     console.error("WARNING: GITHUB_TOKEN is not set. Production must set it: unauthenticated GitHub calls share one small rate limit and the judged commits may not be read.");
   }
-  return eachRun("recordFinalCommits", inTurn(due, now), async (run) => {
+  const began = Date.now();
+  // Each tick starts 7 runs further on, so a stop that comes early never leaves the same runs unasked.
+  const turn = inTurn(due, now);
+  const first = (Math.floor(now.getTime() / TICK_MS) * 7) % Math.max(turn.length, 1);
+  return eachRun("recordFinalCommits", [...turn.slice(first), ...turn.slice(0, first)], async (run) => {
+    if (Date.now() - began >= COMMITS_WALL_MS) return 0;
     const judged = await judgedCommit(ctx, run, now);
     if (judged === null) return 0;
     await ctx.db.recordFinalCommit(run.member_id, run.run_id, judged.commit, formatTime(now), judged.detail);
@@ -203,7 +222,7 @@ export async function runTick(env: Env): Promise<void> {
     return;
   }
   const now = ctx.now();
-  for (const [name, step] of [["closeRuns", closeRuns], ["recordFinalCommits", recordFinalCommits], ["queueNotices", queueNotices], ["claimNotices", claimNotices], ["purgeDevices", purgeDevices]] as const) {
+  for (const [name, step] of [["closeRuns", closeRuns], ["queueNotices", queueNotices], ["claimNotices", claimNotices], ["purgeDevices", purgeDevices], ["recordFinalCommits", recordFinalCommits]] as const) {
     try {
       await step(ctx, now);
     } catch (e) {
@@ -219,7 +238,7 @@ async function claimNotices(ctx: Ctx, now: Date): Promise<void> {
   return ctx.db.claimNotices(NOTICES_PER_TICK, formatTime(now));
 }
 
-/** Last: housekeeping, so a failure (a Worker deployed before its migration) costs nothing. */
+/** Housekeeping, so a failure (a Worker deployed before its migration) costs nothing. */
 async function purgeDevices(ctx: Ctx, now: Date): Promise<number> {
   return ctx.db.purgeDevices(formatTime(now));
 }

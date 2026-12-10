@@ -109,7 +109,7 @@ fn after(c: &Chunk) -> RunPosition {
 }
 
 fn cut(dir: &Path, p: &RunPosition, b: &Bound) -> Cut {
-    chunk::cut(dir, p, b, None).unwrap()
+    chunk::cut(dir, p, b, None, MAX_CHUNK).unwrap()
 }
 
 fn one(dir: &Path, p: &RunPosition, b: &Bound) -> Chunk {
@@ -215,7 +215,7 @@ fn walk_from_zero_sends_every_part_byte_for_byte() {
     };
     for b in [Bound::OnDisk, durable(parts[parts.len() - 1], last)] {
         assert_eq!(
-            chunk::cut(dir.path(), &p, &b, Some(&done)).unwrap(),
+            chunk::cut(dir.path(), &p, &b, Some(&done), MAX_CHUNK).unwrap(),
             Cut::Nothing
         );
         assert!(is_stuck(cut(dir.path(), &p, &b)));
@@ -389,6 +389,27 @@ fn stays_within_32_mib_and_never_has_raw_length_0() {
     )));
 }
 
+/// A smaller `max` takes fewer lines and still ends on an index line; a `max` below the first
+/// line's size takes that one line.
+#[test]
+fn a_smaller_max_cuts_fewer_lines_but_at_least_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = 0;
+    let mut w = PartWriter::open(dir.path(), opts(u64::MAX), ENTRY, BOOT_ID, at(0)).unwrap();
+    let d = work(&mut w, &mut n, 8, 4 << 10);
+    let lines = read_index(&dir.path().join(index_name(0))).unwrap();
+    let b = Bound::Durable(d);
+    let at_most = |max| match chunk::cut(dir.path(), &pos(0, 0, ZERO), &b, None, max).unwrap() {
+        Cut::Chunk(c) => (c.c_end, c.raw_end, c.last_seq),
+        other => panic!("expected a chunk, got {other:?}"),
+    };
+    let end = |l: &IndexLine| (l.c_end, l.raw_end, l.seq);
+    assert_eq!(at_most(lines[2].c_end), end(&lines[2]));
+    assert_eq!(at_most(lines[3].c_end - 1), end(&lines[2]));
+    assert_eq!(at_most(1), end(&lines[0]));
+    assert_eq!(at_most(MAX_CHUNK), end(&lines[7]));
+}
+
 /// A dead entry closed by recovery: the frame after the last `L` line, the recovery frame and
 /// its `R` line go in one chunk.
 #[test]
@@ -456,7 +477,7 @@ fn a_head_or_seq_the_index_does_not_hold_is_stuck() {
         hash: hex(&e.hash),
         at: String::new(),
     };
-    let c = match chunk::cut(dir.path(), &p, &bound, Some(&ok)).unwrap() {
+    let c = match chunk::cut(dir.path(), &p, &bound, Some(&ok), MAX_CHUNK).unwrap() {
         Cut::Chunk(c) => c,
         other => panic!("expected a chunk, got {other:?}"),
     };
@@ -466,7 +487,7 @@ fn a_head_or_seq_the_index_does_not_hold_is_stuck() {
         ..ok
     };
     assert!(is_stuck(
-        chunk::cut(dir.path(), &p, &bound, Some(&wrong)).unwrap()
+        chunk::cut(dir.path(), &p, &bound, Some(&wrong), MAX_CHUNK).unwrap()
     ));
 }
 
@@ -489,7 +510,7 @@ fn a_server_ahead_of_a_part_on_disk_is_stuck() {
     };
     for bound in [Bound::Durable(d), Bound::OnDisk] {
         assert!(is_stuck(
-            chunk::cut(dir.path(), &p, &bound, Some(&ahead)).unwrap()
+            chunk::cut(dir.path(), &p, &bound, Some(&ahead), MAX_CHUNK).unwrap()
         ));
     }
 }

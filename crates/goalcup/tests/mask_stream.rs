@@ -537,3 +537,24 @@ fn runs_that_hold_candidates_stream_in_linear_time() -> Res {
     }
     Ok(())
 }
+
+/// MK-4: an armored PGP private key block, raw and inside a JSON string with `\n` escapes,
+/// equals the whole-record result at every split point.
+#[test]
+fn a_pgp_private_key_block_split_anywhere_equals_the_whole() -> Res {
+    let m = masker()?;
+    let block = common::pgp_block("PRIVATE");
+    let input = format!("{block}\n{}\n", serde_json::json!({ "c": block }));
+    let input = input.as_bytes();
+    let whole = m.mask_whole(input);
+    assert!(starred(&whole, 0..block.len()), "the raw block is masked");
+    let body = block.lines().nth(3).ok_or("a body line")?.as_bytes();
+    assert!(
+        !whole.bytes.windows(body.len()).any(|w| w == body),
+        "the JSON block is masked"
+    );
+    for split in 0..=input.len() {
+        assert_eq!(stream_in(&m, input, &[split]), whole, "split at {split}");
+    }
+    Ok(())
+}

@@ -393,3 +393,51 @@ fn fail_closed_masking_over_1_mib_in_one_stream_warns() {
     assert_eq!(result(&v, "mask_failclosed"), "warn");
     assert_eq!(code, 0);
 }
+
+#[test]
+fn text_output_holds_no_control_byte_from_the_record() {
+    let mut e = Entry::new("escape");
+    e.standard();
+    e.crash("\u{1b}[2K\u{1b}[1Apass", 5_000);
+    e.exchange(EndReason::Complete);
+    e.count();
+    let dir = e.seal();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_goalcup-verify"))
+        .arg("check")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    for b in out.stdout.iter().chain(&out.stderr) {
+        assert!(
+            *b >= 0x20 || matches!(*b, b'\n' | b'\t'),
+            "control byte {b:#x}"
+        );
+    }
+}
+
+#[test]
+fn open_streams_are_listed_in_order() {
+    let mut e = Entry::new("open-order");
+    e.standard();
+    for i in 0..12 {
+        let meta = json!({"path": format!("fake:sessions/o{i}.jsonl"), "gen": 0, "size_at_open": 0, "from": 0, "fid": "3c4d"});
+        e.open(StreamKind::Native, 0, 0, meta);
+    }
+    let (_, v) = check(&e.leave(), &[]);
+    let open: Vec<u64> = item(&v, "streams_closed")["facts"]["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            s.as_str()
+                .unwrap()
+                .split_once('.')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap()
+        })
+        .collect();
+    assert!(open.len() >= 12, "{open:?}");
+    assert!(open.windows(2).all(|w| w[0] < w[1]), "{open:?}");
+}

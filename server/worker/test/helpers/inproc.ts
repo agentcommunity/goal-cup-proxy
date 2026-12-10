@@ -60,11 +60,8 @@ export function inProcess(start: string, vars: Record<string, string> = {}, cf: 
     bucket,
     ctx: () => makeCtx(env),
     tick: async () => {
-      const pending: Promise<unknown>[] = [];
       const controller = { cron: "*/5 * * * *", scheduledTime: now, noRetry() {} } as ScheduledController;
-      const exec = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as ExecutionContext;
-      await worker.scheduled(controller, env, exec);
-      await Promise.all(pending);
+      await worker.scheduled(controller, env);
     },
     db: () => LocalDb.create(asR2(bucket)),
     at: (iso) => {

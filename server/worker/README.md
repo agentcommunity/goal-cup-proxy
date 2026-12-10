@@ -146,7 +146,7 @@ curl -s -XPOST localhost:8787/v1/device/token -H 'content-type: application/json
 | `src/auth.ts` | Bearer run credential to member, and the one run it may touch |
 | `src/runs.ts` | Open, continue, position, heartbeat, and the seal (`trySeal`) |
 | `src/chunks.ts` | The chunk upload: early refusals, retry rule, streaming to R2, atomic commit, the seal on the completing chunk |
-| `src/notices.ts` | The 5-minute cron: close runs, record the judged GitHub commit, queue the run emails and hand them to the website's email queue, purge expired device requests |
+| `src/notices.ts` | The 5-minute cron: close runs, queue the run emails and hand them to the website's email queue, purge expired device requests, record the judged GitHub commit |
 | `src/notes.ts`, `src/advisories.json` | Server notes: the rows of `advisories.json` that match a run's connector, harness version and OS, sent as `notes` in the open and continue answers |
 | `src/github.ts` | The GitHub API: the judged commit (last push before the deadline) and the headers every GitHub call carries |
 | `src/db.ts` | The `Db` interface: one method per step, and the run-state rules (`endsAt`, `statusAt`) |
@@ -175,8 +175,8 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | `DB_BACKEND` | `supabase` | `supabase` (production) or `local` (`wrangler dev` and tests only). Never set `local` in the deployed `wrangler.toml`. |
 | `APPROVAL_URL` | in `wrangler.toml` | The website page where a member approves a device request, without a query string. `verification_uri_complete` adds `?code=<user code>`. |
 | `STAGING` | off | `on` marks a staging deployment. Every database call then sends `x-goalcup-deployment: staging`, which the database reads as staging. It is the only place besides `DB_BACKEND=local` where `TEST_APPROVAL_KEY` may be set. Set only in `[env.staging.vars]`. |
-| `GITHUB_CHECK` | off | `on` makes `POST /v1/runs` ask GitHub that `repo_url` is a public repository (`wrangler.toml` sets `on`; `npm run dev` and the tests turn it off). A missing or private repository is `400`; so is a repository that already has a commit (it must be empty when the run opens: `GET /repos/<owner>/<repo>/commits?per_page=1` answers `409` for an empty one); GitHub unreachable, rate-limiting or answering anything else is `502`, which goalcup retries. A practice open never asks: a practice run judges nothing. |
-| `MAINTENANCE`, `MAINTENANCE_RETRY_AFTER` | off, `300` | `on` makes every call answer `503 maintenance` with that `Retry-After`, before authentication and before any body is read. The cron does nothing while it is on. |
+| `GITHUB_CHECK` | off | `on` makes `POST /v1/runs` ask GitHub that `repo_url` is a public repository (`wrangler.toml` sets `on`; `npm run dev` and the tests turn it off). A missing or private repository is `400`; so is a repository that already has a commit (it must be empty when the run opens: `GET /repos/<owner>/<repo>/commits?per_page=1` answers `409` for an empty one); GitHub unreachable, rejecting the token (`401`), rate-limiting or answering anything else is `502` with a `Retry-After` of 30 to 60 seconds, which goalcup retries. A practice open never asks: a practice run judges nothing. |
+| `MAINTENANCE`, `MAINTENANCE_RETRY_AFTER` | off, `300` | `on` makes every call but `GET /v1/health` answer `503 maintenance` with that `Retry-After`, before authentication and before any body is read. The cron does nothing while it is on. |
 | `DEVICE_START_PER_MINUTE`, `DEVICE_POLL_PER_MINUTE`, `DEVICE_TOKEN_PER_MINUTE` | `120`, `30`, `1200` | Device-flow limits: starts per client address, polls per device code, polls per client address (abuse cap). The two per-member limits, 6 starts a minute that ask GitHub and 60 heartbeats a minute, are constants in `src/ratelimit.ts`. |
 | `RUN_SECONDS`, `CLOSE_AFTER_SECONDS`, `START_WINDOW_OPENS`, `START_WINDOW_CLOSES`, `ADVISORIES_JSON` | none | **Tests only, honoured only with `DB_BACKEND=local`** (anywhere else the Worker answers `500 misconfigured`). Run length in seconds, seconds until a finished run closes (production: 24 hours, fixed), and the competition start window (RFC 3339; an unset edge is open); `ADVISORIES_JSON` replaces `src/advisories.json`. In production the window is the event's row in the database. |
 
@@ -186,7 +186,7 @@ Secrets (`wrangler secret put <NAME>`; locally in `.dev.vars`):
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_KEY` | The project URL, and this environment's own Supabase secret API key (`sb_secret_...`). Any other key kind, including a legacy JWT, is refused (`misconfigured`). The key is sent on `apikey` only, and the Worker logs `key_switch holder=H23 key_fp=<12 hex> key_kind=sb_secret` once per isolate (the first 12 hex of its sha256, never the key). A secret key acts as `service_role`; the Worker's code, not the key, limits it to `public.goal_cup_upload_*`. Not the community-wide service key. |
 | `RATE_LIMIT_KEY` | Random, at least 32 characters: the HMAC key of every rate-limit key. A deployment answers every device call, checked start and heartbeat `500 misconfigured` without it. |
-| `GITHUB_TOKEN` | Read-only token for public repositories. Required in production and staging: the cron reads each run's judged commit (repository, activity and possibly `commits/HEAD`), and the unauthenticated rate limit is shared by every Worker on Cloudflare's egress addresses. Without it the cron logs `WARNING: GITHUB_TOKEN is not set` and carries on. |
+| `GITHUB_TOKEN` | Read-only token for public repositories. Required in production and staging: every checked start (`GITHUB_CHECK`) and the cron's judged-commit reads (repository, activity and possibly `commits/HEAD`) send it, and the unauthenticated rate limit is shared by every Worker on Cloudflare's egress addresses. An expired or revoked token makes every checked start `502` (log `github-open 401`). Without it the cron logs `WARNING: GITHUB_TOKEN is not set` and carries on. |
 | `TEST_APPROVAL_KEY` | **Tests and staging only.** Switches on `POST /v1/device/approve`, which approves a device request as any member. Set anywhere else, every call answers `500 misconfigured`. Unset, the route is `404`. Never set it in production. |
 
 `test/config.test.ts` reads `wrangler.toml` and fails if the top level names `TEST_APPROVAL_KEY` or
@@ -326,16 +326,17 @@ Use rollback when a deploy is bad and you know the last good version.
 1. Run `git switch main && git pull --ff-only` and `npm ci`. Deploy from `main` only.
 2. Run `npx wrangler deployments list` (before). Save the output. Each row shows its version id. Pick the
    version that was live before the bad deploy.
-3. Run `npx wrangler rollback <version-id> --message "<reason>"`. Answer the prompt.
-4. Run `npx wrangler deployments list` again (after). Check that `ingest.agentcommunity.org` still routes to
+3. Run `npx wrangler versions view <version-id>`. It must show the current `EVENT_ID` and
+   `MIN_COMPETITION_VERSION`. If no earlier version does, switch maintenance on and ask the owner.
+4. Run `npx wrangler rollback <version-id> --message "<reason>"`. Answer the prompt.
+5. Run `npx wrangler deployments list` again (after). Check that `ingest.agentcommunity.org` still routes to
    `goalcup-ingest` ([Deploy checks](#deploy-checks), rule 3).
-5. Confirm: `curl -s https://ingest.agentcommunity.org/v1/health` answers `{"status":"ok"}`. Then run the
+6. Confirm: `curl -s https://ingest.agentcommunity.org/v1/health` answers `{"status":"ok"}`. Then run the
    maintenance state check: a rollback to a version deployed without maintenance ends maintenance.
 
 A rollback restores the code and the variables of that version. It does not undo a database migration or
 change R2. Never roll back to a version deployed before 1.0 ([Deploy checks](#deploy-checks), rule 5).
-To see which `EVENT_ID` a version carries, run `npx wrangler versions view <version-id>`. If you
-cannot find a good version, switch maintenance on and ask the owner.
+If you cannot find a good version, switch maintenance on and ask the owner.
 
 ### Logs
 
@@ -343,8 +344,12 @@ cannot find a good version, switch maintenance on and ask the owner.
   `console.error` lines: `misconfigured: ...`, `supabase <fn>: ...`, `tick <step> <run_id>: ...`,
   `unhandled: ...` (a `500 internal`), `r2-put-unrecognised-error` and `seal-failed <run_id>: ...` (the client repeats its
   final heartbeat, which tries the seal again), and the
-  warnings `large-run <run_id> stored=<bytes>` (each 10 GiB a run crosses) and `counts-dropped <run_id>`
-  (a heartbeat's `counts` had the wrong shape and was not kept). Read them in the Cloudflare dashboard:
+  warnings `large-run <run_id> stored=<bytes>` (each 10 GiB a run crosses), `counts-dropped <run_id>`
+  (a heartbeat's `counts` had the wrong shape and was not kept),
+  `github-open <status> ratelimit-remaining=<n>` (GitHub failed a check at open),
+  `github-status <status> <path> ratelimit-remaining=<n>` and `github-unreachable <path>` (the cron's
+  GitHub calls), `rate-limited <scope>` (a `429`) and
+  `the rate limiter failed for <scope>; letting the call through`. Read them in the Cloudflare dashboard:
   Workers & Pages, the Worker, Observability (Logs). Search for the text you need.
 - Invocation logs are off on purpose (`invocation_logs = false`). An invocation log keeps request details,
   such as the `Authorization` header and the client address. The data policy does not allow that. Because of
@@ -557,25 +562,41 @@ calls it is deployed. The folder is absent when none is pending.
 ## The cron
 
 `scheduled` in `src/index.ts` runs `runTick` (`src/notices.ts`) every 5 minutes. Five steps, in this
-order, each in its own try/catch: `closeRuns`, `recordFinalCommits`, `queueNotices`, `claimNotices`
+order, each in its own try/catch: `closeRuns`, `queueNotices`, `claimNotices`
 (one database call that hands up to 200 due notices to the website's email queue; the database
-writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`)
-and `purgeDevices` (deletes device requests that expired more than a day ago). All take the time as a parameter. All but
+writes each email and picks the address, and a staging Worker's all go to `delivered@resend.dev`),
+`purgeDevices` (deletes device requests that expired more than a day ago) and `recordFinalCommits`
+(last, so a slow GitHub cannot keep the emails from being handed off). All take the time as a
+parameter. All but
 `claimNotices` and `purgeDevices` read `Db.runsForTick(now)` (open runs, and runs that ended in the
 last 48 hours). Every notice is decided here, never in a request handler. The constants (20 minutes
-of silence, idle at 3 and 6 hours, an hour to wait for the commit, 5 minutes before GitHub is asked,
-an hour of grace for a `404` or a failing activity API, 50 runs asked of GitHub per tick, 200 notices
+of silence, idle at 3 and 6 hours, an hour and 5 minutes to wait for the commit, 5 minutes before GitHub is asked,
+an hour of grace for a `404` or a failing activity API, 100 runs asked of GitHub per tick, 200 notices
 handed off per tick) are in `notices.ts` and `github.ts` and have no variable. The rules are in
 [UPLOAD-API](../../docs/UPLOAD-API.md#what-the-server-does-on-its-own).
 
 Cost: each step reads the run list with one call. `queueNotices` makes one call for the whole batch
-however many runs there are. `closeRuns` makes one call per run due to close. `recordFinalCommits` asks
-GitHub about at most 50 runs (taking turns when more are due), each with 2 to 4 fetches (repository,
-activity, and the commit list and `commits/HEAD` only as a fallback; up to 8 for a run with more than
-100 activities), and makes 50 writes. That is a few hundred subrequests in a busy tick, so the cron
-needs the paid Workers plan (the free plan allows 50 per invocation). A failed step is logged
-(`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick retries; a notice
-is stored once per run, kind and key, so a retry is safe.
+however many runs there are. `closeRuns` makes one call per run due to close.
+
+`recordFinalCommits` asks GitHub about at most 100 runs a tick (taking turns when more are due). A run
+takes 2 calls (repository, one activity page) for fewer than 100 activities, up to 6 for more, and 8 at
+worst with the fallback (the commit list and `commits/HEAD`), then one write.
+
+So 100 runs take up to 900 subrequests, plus one per run `closeRuns` closes in the same invocation;
+1,200 runs an hour at 6 calls pass GitHub's 5,000 an hour. A call past a budget fails and is logged,
+and its run is asked again on a later tick.
+
+Each GitHub call may take 8 seconds, and a Cron Trigger has 15 minutes of wall time. So the step asks
+about no further run once 4 minutes have passed in it. Each tick starts 7 runs further on, so the runs
+not reached are asked on a later tick.
+
+The `ended` email carries the fallback commit for the runs the tick at the end of the grace hour reaches, at
+most 100 a tick. A run past that, or a run whose tick at the end of the grace hour runs at or after
+65 minutes past the end, gets the email without the fallback commit.
+
+The cron needs the paid Workers plan (the free plan allows 50 subrequests per invocation). A failed
+step is logged (`tick <step> <run_id>: <message>` or `tick <step>: <message>`) and the next tick
+retries; a notice is stored once per run, kind and key, so a retry is safe.
 
 Locally, `wrangler dev --test-scheduled` and `curl localhost:8787/__scheduled` run one tick. The outbox
 rows are the objects under `state/notices/`. The tests call `worker.scheduled` on a moved clock

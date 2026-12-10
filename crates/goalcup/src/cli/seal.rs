@@ -11,7 +11,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use super::{
-    alive, broke, fail, find, home, read_json, say, status_json, text, time_left, watchdog_pid,
+    alive, broke, fail, find, home, read_json, say, status_json, text, time_left, watchdog_alive,
+    watchdog_pid,
 };
 use crate::pipeline::status::{Mode, Status};
 use crate::pipeline::{Closed, close_dead_entry};
@@ -35,10 +36,14 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
     };
     let dir = found.entry_dir();
     let path = status_json(&dir);
-    let Some(st) = read_json::<Status>(&path) else {
+    // A power loss can leave `status.json` empty: a part with no watchdog and a free `rec/lock` is
+    // closed without it, as a dead one.
+    let st = read_json::<Status>(&path);
+    let stopped = || !watchdog_alive(&dir) && !crate::upload::manual::recording(&dir);
+    if st.is_none() && !(dir.is_dir() && stopped()) {
         return broke(&text::status_unreadable(&path));
-    };
-    if st.mode == Mode::Sealed {
+    }
+    if st.as_ref().is_some_and(|s| s.mode == Mode::Sealed) {
         // It may have ended in the participant's absence: show what it recorded.
         if let Ok(screen) = super::finish::end_screen(&dir) {
             print!("{screen}");
@@ -48,32 +53,39 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
     // The watchdog takes SIGUSR1; with none, the recorder takes SIGTERM and seals as `signal`.
     let target = match watchdog_pid(&dir).filter(|&(p, s)| alive(p, s)) {
         Some((p, s)) => Some((p, s, libc::SIGUSR1)),
-        None if alive(st.pid, st.start_id) => Some((st.pid, st.start_id, libc::SIGTERM)),
-        None => None,
+        None => st
+            .as_ref()
+            .filter(|s| alive(s.pid, s.start_id))
+            .map(|s| (s.pid, s.start_id, libc::SIGTERM)),
     };
     let name = found
         .server
         .as_ref()
         .map_or("your agent", |s| s.connector.name.as_str());
+    let harness_alive = || {
+        st.as_ref()
+            .and_then(|s| s.harness.as_ref())
+            .is_some_and(|h| h.exit.is_none() && alive(h.pid, h.start_id))
+    };
     if !yes {
         if !std::io::stdin().is_terminal() {
             return fail(text::SEAL_NEEDS_TERMINAL);
         }
-        eprint!("{}", text::seal_question(name));
+        // Only a watchdog ends its harness, and not one `goalcup recover` started: the part has
+        // one watchdog at a time and every later one is recover's, which logs that it started.
+        let stops = matches!(target, Some((.., libc::SIGUSR1)))
+            && harness_alive()
+            && !super::log::has(&dir, "watchdog_recovered");
+        eprint!("{}", text::seal_question(stops.then_some(name)));
         let mut answer = String::new();
         let _ = std::io::stdin().lock().read_line(&mut answer);
         if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-            return fail(text::SEAL_NOT_CONFIRMED);
+            return fail(&text::seal_not_confirmed(target.is_some()));
         }
     }
-    let harness_alive = || {
-        st.harness
-            .as_ref()
-            .is_some_and(|h| h.exit.is_none() && alive(h.pid, h.start_id))
-    };
     let harness_ran = harness_alive();
     let Some((pid, start_id, signal)) = target else {
-        return seal_dead(&found, name, harness_ran);
+        return seal_dead(&found, name, harness_ran, st.is_none());
     };
     if let Ok(p) = libc::pid_t::try_from(pid) {
         // SAFETY: `alive` just saw this pid with this start id; it is above 0.
@@ -118,7 +130,7 @@ pub fn run(part: Option<String>, yes: bool) -> ExitCode {
 /// then send it (as `goalcup upload` does). The screen comes first: a server that is down makes the
 /// upload wait with no cap of its own, and the participant has had their counts by then. A harness
 /// still running is not signalled.
-fn seal_dead(found: &super::Found, name: &str, harness_ran: bool) -> ExitCode {
+fn seal_dead(found: &super::Found, name: &str, harness_ran: bool, torn: bool) -> ExitCode {
     let (dir, run) = (found.entry_dir(), found.run.as_str());
     match close_dead_entry(&dir) {
         Err(_) => return fail(&text::seal_still_recording(run)),
@@ -131,17 +143,12 @@ fn seal_dead(found: &super::Found, name: &str, harness_ran: bool) -> ExitCode {
     };
     if harness_ran {
         println!("{}", text::seal_dead_harness_left(name));
+    } else if torn {
+        // No `status.json`: the harness's pid is unknown.
+        println!("{}", text::seal_dead_harness_unknown(name));
     }
     print!("{screen}");
     // What the server does not hold stays on disk and `goalcup upload` sends it later.
-    if found.server.as_ref().is_some_and(|s| s.server.is_some()) {
-        say(text::SEAL_SENDING);
-    }
-    let keep = super::var("GOALCUP_KEEP_PARTS").is_some_and(|v| v == "1");
-    let out = crate::upload::manual::run(&dir, &found.run_dir, (run, &found.entry), keep);
-    println!(
-        "{}",
-        super::upload::outcome_line(&dir, &out, &found.entry, run)
-    );
+    super::upload::send_part(found, &found.entry);
     ExitCode::SUCCESS
 }

@@ -72,7 +72,7 @@ fn sealed(home: &TempHome, fake: &FakeWorker) -> (PathBuf, Vec<u8>) {
     .unwrap();
     File::create(rec.join("lock")).unwrap();
     let server = json!({"v": 1, "server": fake.url(), "run": RUN_ID, "mode": "practice",
-        "deadline": "2026-11-07T10:00:00Z", "repo": null, "hosts_file": null,
+        "deadline": "2099-11-07T10:00:00Z", "repo": null, "hosts_file": null,
         "entries": [{"id": ENTRY, "harness_version": null, "resumed": false}],
         "connector": {"id": "c", "name": "c", "source": "builtin"}});
     fs::write(cli::server_json(&run), server.to_string()).unwrap();
@@ -103,6 +103,45 @@ fn a_sealed_part_with_bytes_left_is_sent_and_exits_0() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(fake.stream(ENTRY), all);
     assert_eq!(state::read(&entry).unwrap().final_, Final::Sealed);
+    // It says first that it starts, naming the part by its number in the run, then how the
+    // upload goes, then the outcome. A server that answers is never said to be out of reach.
+    let said = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines[0], cli::text::upload_starts(1), "{said}");
+    assert!(lines.last().unwrap().starts_with("Upload: done."), "{said}");
+    let between = &lines[1..lines.len() - 1];
+    let holds = |l: &&str| l.starts_with("Upload: the server holds everything up to ");
+    assert!(!between.is_empty() && between.iter().all(holds), "{said}");
+}
+
+/// A server that is down when `goalcup upload` starts is said at once, not after the wait, and
+/// after the line that says Ctrl-C is safe.
+#[test]
+fn a_server_that_is_down_is_said_before_the_part_is_sent() {
+    let (home, fake) = (TempHome::new(), FakeWorker::start());
+    sealed(&home, &fake);
+    let down = Inject {
+        answer: Some((503, json!({"error": "down"}))),
+        retry_after: Some(1),
+        ..Inject::default()
+    };
+    fake.inject(Route::Position, down);
+    let out = upload(&home, Some(&fake.url()));
+    assert_eq!(out.status.code(), Some(0));
+    let said = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines[0], cli::text::upload_starts(1), "{said}");
+    assert!(
+        lines[1].starts_with("Upload: not reaching the server"),
+        "{said}"
+    );
+    let trying = "This command keeps trying until you stop it. Nothing is lost.";
+    assert!(
+        lines[1].ends_with(trying) && !said.contains("by itself"),
+        "{said}"
+    );
+    assert_eq!(said.matches("not reaching the server").count(), 1, "{said}");
+    assert!(lines.last().unwrap().starts_with("Upload: done."), "{said}");
 }
 
 #[test]
@@ -142,11 +181,27 @@ fn the_runs_own_server_file_decides_not_the_environment() {
     assert_eq!(fake.stream(ENTRY), all);
 }
 
+/// In the hour after a part ends its recorder still sends it and holds `rec/lock`: `goalcup
+/// upload` says that, not that the part is still recording, and sends nothing itself.
+#[test]
+fn a_part_in_its_wrap_up_is_said_to_send_itself() {
+    let (home, fake) = (TempHome::new(), FakeWorker::start());
+    let (entry, _) = sealed(&home, &fake);
+    let lock = File::open(entry.join("rec").join("lock")).unwrap();
+    lock.lock().unwrap();
+    let out = upload(&home, Some(&fake.url()));
+    assert_eq!(out.status.code(), Some(0));
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(said.trim_end(), cli::text::upload_wraps_up(1), "{said}");
+    assert!(fake.stream(ENTRY).is_empty());
+}
+
 #[test]
 fn the_outcome_words_point_to_recover_and_support_not_to_continue() {
     use goalcup::upload::manual::Outcome;
-    let still = cli::text::upload_outcome(&Outcome::StillRecording, ENTRY, RUN_ID);
+    let still = cli::text::upload_outcome(&Outcome::StillRecording, 2, RUN_ID);
     assert!(still.contains("goalcup recover") && !still.contains("sends itself"));
-    let shut = cli::text::upload_outcome(&Outcome::NotClosed, ENTRY, RUN_ID);
+    assert!(still.starts_with("Part 2 is still recording"), "{still}");
+    let shut = cli::text::upload_outcome(&Outcome::NotClosed, 2, RUN_ID);
     assert!(shut.contains(cli::text::SUPPORT_ADDRESS) && !shut.contains("goalcup continue"));
 }

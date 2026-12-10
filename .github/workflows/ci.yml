@@ -98,7 +98,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix server/worker
+      # PG_BIN set: check-sql.sh fails when initdb is missing there, so the SQL scenarios never skip.
       - run: sh scripts/gate.sh fast --part rest
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
 
   check:
     name: check

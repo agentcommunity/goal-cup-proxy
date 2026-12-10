@@ -964,6 +964,24 @@ fn a_one_line_escaped_pem_key_gives_its_body_lines() -> Res {
     Ok(())
 }
 
+/// MK-4: an armored PGP private key block in a key file gives its twelve body lines, as a PEM
+/// key does.
+#[test]
+fn a_pgp_private_key_block_in_a_key_file_gives_its_body_lines() -> Res {
+    let block = common::pgp_block("PRIVATE");
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join(".env.local"),
+        format!("GPG_ARMOR=\"{block}\"\n"),
+    )?;
+    let m = Masker::new(&[], launch_values(dir.path(), &BTreeMap::new()))?;
+    assert_eq!(m.value_counts().workspace, 12);
+    for line in block.lines().skip(3).take(12) {
+        assert!(masks(&m, line));
+    }
+    Ok(())
+}
+
 /// PEM body lines rank last: under the guard of 32 they never push out a named value, even
 /// from `.env.local`, which is read first.
 #[test]

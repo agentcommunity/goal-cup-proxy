@@ -77,15 +77,15 @@ DEVICE_TOKEN_PER_MINUTE = "1200"
 #   SUPABASE_KEY         this environment's own Supabase secret API key (sb_secret_...; any other kind is
 #                        refused at start). Sent on `apikey` only. It acts as service_role: the Worker
 #                        itself is what limits it to public.goal_cup_upload_*
-#   GITHUB_TOKEN         read-only; required in production and staging (the cron's judged-commit reads; it warns without it)
+#   GITHUB_TOKEN         read-only; required in production and staging (every checked start and the cron's judged-commit reads; the cron warns without it)
 #   RATE_LIMIT_KEY       random, at least 32 characters: HMAC key of the rate-limit keys (src/ratelimit.ts)
 #   TEST_APPROVAL_KEY    never in production. Staging only (with STAGING = "on"): switches on
 #                        POST /v1/device/approve, which approves a device request as any member.
 # The owner deletes the old RECEIPT_SIGNING_KEY secret only after the 1.0 Worker is live in production
 # (README "Deploying 1.0"; the 0.7 Worker refuses every call without it).
 
-# The 5-minute cron (src/notices.ts): closes runs that are over, records the GitHub commit at each
-# deadline, queues the run emails and hands them to the website's email queue. Staging repeats it below.
+# The 5-minute cron (src/notices.ts): closes runs that are over, queues the run emails and hands
+# them to the website's email queue, then records the GitHub commit at each deadline. Staging repeats it below.
 [triggers]
 crons = ["*/5 * * * *"]
 

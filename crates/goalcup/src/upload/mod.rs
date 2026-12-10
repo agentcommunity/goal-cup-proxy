@@ -19,7 +19,7 @@
 //! entry: it closes a dead one with the `recovered` seal (`pipeline::close_dead_entry`, PRD-02
 //! 9.4), then sends it sealed.
 //!
-//! Still open: the half of the full-tier `upload_worker.rs` case 2 that waits on PRD-02's
+//! Still open: the half of `upload_worker.rs` case 2 that waits on PRD-02's
 //! null-mode watchdog.
 
 pub mod beat;

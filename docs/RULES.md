@@ -107,17 +107,17 @@ The latest possible run ends 192 hours after the window opens.
 - Answering a permission prompt is typing too, so set your harness up in setup to run without them.
   `goalcup setup` offers to set this for you, in the harness's own home under goalcup or, where the
   harness has only a launch flag for it, by adding that flag when goalcup starts it. It never
-  changes your own settings (D86; [guide](PARTICIPANT-GUIDE.md#3-set-up)).
+  changes your own settings ([guide](PARTICIPANT-GUIDE.md#3-set-up)).
 - The review works out who said each message from what the model saw and how the harness structures its
   messages. That is a detection, not a proof. An organizer reviews a message it cannot explain.
 - Goal Cup Proxy never sends anything to the agent, and never relays, edits or blocks your input: no
   reminders, no automatic "keep going", no automatic restart. `goalcup continue` is yours to run.
 - For your harness's goal mode, ask for it in your prompt in plain words; never type `/goal`.
-- The agent may run `goalcup time-left` to ask how much time the run has left (D66). It is an answer
+- The agent may run `goalcup time-left` to ask how much time the run has left. It is an answer
   the agent asks for; Goal Cup Proxy never sends it anything.
 - `goalcup seal` refuses to run inside the agent's session, so the agent does not stop itself by accident. You may
-  run `goalcup seal` yourself from another terminal. It asks first, then stops the agent and ends the
-  current part.
+  run `goalcup seal` yourself from another terminal. It asks first, then ends the current part and stops the
+  agent. After `goalcup recover`, or when `goalcup` itself had stopped, it leaves the agent running and says so.
   It does not end the run: the run stays open until its deadline, and `goalcup continue` goes on
   with it. When the agent's work is done, you need no extra step.
 - **Harness setup before the first prompt is yours.** This holds for every harness. Anything the
@@ -176,8 +176,7 @@ The 4,000-character limit applies to the direct prompt. It is not a limit on the
 - **You will see that it is working.** `goalcup status` shows the recording's state and health, and a
   `PROBLEM:` line for anything wrong. The server emails you when your run starts, when it has heard
   nothing from Goal Cup Proxy for 20 minutes, when your agent has made no model calls for 3 hours and
-  again at 6 hours, when the recording has a problem, and when the run has ended and its commit is
-  recorded. There is no token
+  again at 6 hours, when the recording has a problem, and when the run has ended. There is no token
   limit.
 - Ordinary public internet pages and normal third-party service responses do not need to be
   republished in full. Their source should be traceable when the harness exposes it.
@@ -395,7 +394,7 @@ The connectors in the harness table ship with the participant build, and a compe
 only those connectors:
 `goalcup start` refuses `--connector` and `--hosts` in a competition run. The one harness table,
 with the connector id and status of each harness (sign-in and what goalcup cannot record or stop are in each sheet), is
-[docs/harnesses/README.md](harnesses/README.md); it is not copied here. Only claude-code-cli, codex-cli and hermes-cli are verified by pad rows; the others are recorded on the same path but unproven. The test pad's tiers are in
+[docs/harnesses/README.md](harnesses/README.md); it is not copied here. Only claude-code-cli, codex-cli and hermes-cli are verified by pad rows, on macOS (Apple silicon); the others are recorded on the same path but unproven. The test pad's tiers are in
 [the pad results](../scripts/pad/rows/PAD-RESULTS.md). A tier does not decide whether you may take part.
 
 **Your own agent loop.** A loop you wrote yourself competes as the harness `homemade`, on your

@@ -12,8 +12,8 @@ the database must change, the SQL (the website's migration, mirrored in
 (applied) for `stored_bytes` and `chunk_count`. The purge of expired device requests needs
 `20261127173807` (applied 27 Nov 2026). The staging Worker's `x-goalcup-deployment` header needs
 `20261130224007` (applied 30 Nov 2026). Then run `npm test` in
-`server/worker` and the full-tier `upload_worker.rs`, which runs the real client against the Worker
-under `wrangler dev` (`sh scripts/gate.sh full` runs both).
+`server/worker` and `upload_worker.rs`, which runs the real client against the Worker under
+`wrangler dev` (`sh scripts/gate.sh fast --part rest` runs both).
 
 Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/receipt`, `/abandon`, `/seal`), signing and the signed `ack` in chunk answers, `last_ack`, `manifest_sha256` and `connector_dir_sha256`, the `tracer_version` alias, heartbeat `vitals`, and the per-run size limit as `413 quota_exceeded` (only a practice run has a limit now, answered `410`; see the chunk call).
 
@@ -221,8 +221,8 @@ only raises the rate limit). First `GET /repos/<owner>/<repo>`: the repository m
 public (`400` if not). Then `GET /repos/<owner>/<repo>/commits?per_page=1`: `409` is an empty
 repository and the open goes on; `200` means the repository already has a commit, and the open is
 `400 malformed` ("The repository must be empty when the run opens. Create a new one with no README,
-.gitignore or license, and start again."). Any other answer, or no answer, is `502 upstream_error`,
-which goalcup retries, so a GitHub outage never refuses a player; nothing is created in any of these
+.gitignore or license, and start again."). Any other answer (a `401` or `403` included), or no answer, is `502 upstream_error` with a
+`Retry-After` of 30 to 60 seconds. goalcup waits and retries for up to 15 minutes, then `goalcup start` stops and the participant runs it again; nothing is created in any of these
 cases. The check applies to competition runs and to test runs that name a repository, and to the first open only: a retried open
 of a run that exists is answered before GitHub is asked, and `continue` never asks. A practice run
 skips both GitHub checks, because it judges nothing.
@@ -304,6 +304,10 @@ answer is `400 malformed`, so a chunked transfer is refused. `Content-Type: appl
 
 The path `offset` is the raw GCR1 stream offset of the chunk's first byte; an entry's first chunk is
 at offset 0 with `Goalcup-First-Seq` 0.
+
+After a PUT that broke, unless the server says it stored the chunk or stands elsewhere, the client
+cuts the next chunk at half the smaller of the failed chunk and the current cut, never below 256 KiB,
+always at an index line. A chunk over half the cut, stored in under a minute, doubles it, up to 32 MiB.
 
 Before the body is read the server refuses a bad credential, an entry that is not this run's
 (`404`), a run that is closed, an entry that is sealed, a `Content-Length` over the cap and a missing
@@ -511,9 +515,9 @@ may still upload its wrap-up.
 
 A cron runs every 5 minutes. It does five things, in this order, and a step that fails is logged
 and does not stop the next: it closes runs that are over (so a run's status is final without any
-call naming it), it records the GitHub commit at each deadline, it queues the run emails in an
-outbox, it hands the due ones to the website's email queue, and it deletes device requests that
-expired more than a day ago. A client sees none of this. The hand-off is one database call a tick
+call naming it), it queues the run emails in an outbox, it hands the due ones to the website's
+email queue, it deletes device requests that expired more than a day ago, and it records the
+GitHub commit at each deadline. A client sees none of this. The hand-off is one database call a tick
 (`server/worker/src/notices.ts`) for up to 200 outbox rows, oldest first, and each row is handed
 off once: the database writes the email, picks the member's address and puts it in the website's
 email queue, which applies the site's delivery rules and sends it. A staging Worker's emails all go
@@ -524,9 +528,10 @@ marker, since no client can send a heartbeat.)
 practice), the judged version is the last push to the repository's default branch that GitHub
 itself timestamped at or before the run's `ends_at` (owner, 21 Oct 2026). Pushes after that do not
 count; commit dates are ignored. From the first tick at or after `ends_at` + 5 minutes (so a push
-GitHub received just before the deadline has reached its activity list), at most 50 runs per tick
+GitHub received just before the deadline has reached its activity list), at most 100 runs per tick
 (oldest first; when more are due, each tick starts where the tick before stopped, so runs GitHub
-keeps failing on cannot hold up the others), 8 seconds per call, the server reads:
+keeps failing on cannot hold up the others), 8 seconds per call, and no further run once the step
+has run 4 minutes, the server reads:
 
 1. `GET /repos/{owner}/{repo}`: `default_branch`.
 2. `GET /repos/{owner}/{repo}/activity?ref=refs/heads/<branch>&per_page=100`, newest first, following
@@ -554,16 +559,22 @@ So every row with `final_head_fallback` set needs manual review by an organizer 
 
 A `404` for the repository is retried each tick for an hour after `ends_at` (a repository briefly
 private must not lose the submission), then kept as "no commit" (`none`), as is an empty repository
-(`commits/HEAD` `409`). A `403` or `429` is GitHub's rate limit on the server's token, never an answer
-about the repository: it is asked again each tick for as long as the cron looks at the run, and a run
-still unanswered then has no judged commit, for an organizer to check. After the hour, an activity-API `403` or `429` sends the run to the
-flagged commit-list fallback; a `200` there is kept, flagged. Any other error status (`451`,
-a `5xx` that does not go away) is retried for the same hour, then kept as `none` with
-`final_head_fallback` set, so it too goes to an organizer. Every GitHub answer that is not a `200` is a Worker log line `github-status <status>
-<path> ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`;
-an unreachable GitHub keeps nothing and the next tick asks again. Runs that ended more than 48 hours
-ago and are closed are not asked. The final heartbeat's `repo_head` is goalcup's own account of the
-clone.
+(`commits/HEAD` `409`). Any other error status, by status:
+
+| GitHub answers | Within the hour after `ends_at` | After it |
+|---|---|---|
+| `401` (the server's token is expired or revoked), `429`, a `403` with `x-ratelimit-remaining: 0`, or a `403` with a `retry-after` header (a secondary rate limit) | asked again each tick | asked again each tick for as long as the cron looks at the run; a run still unanswered then has no judged commit, for an organizer to check |
+| `403` with calls left and no `retry-after`, `451`, a `5xx`, any other | asked again each tick | from the repository or `commits/HEAD`: kept as `none` with `final_head_fallback` set, for an organizer |
+
+After the hour, any error status from the activity API sends the run to the flagged commit-list
+fallback; a `200` there is kept, flagged.
+
+Every GitHub answer that is not a `200` is a Worker log line `github-status <status> <path>
+ratelimit-remaining=<n>`, and a GitHub that cannot be reached at all is `github-unreachable`; an
+unreachable GitHub keeps nothing and the next tick asks again.
+
+Runs that ended more than 48 hours ago and are closed are not asked. The final heartbeat's
+`repo_head` is goalcup's own account of the clone.
 
 **The emails.** Each is queued at most once per run, kind and key. None is queued for a practice
 run, and none after the run's end except `ended`. A test run mails its operator, with `[TEST]` in
@@ -576,7 +587,7 @@ the subject.
 | `idle_3h` | the run is beating (last heartbeat within 20 minutes), has reported `model_requests` at least once, and its last model request is more than 3 hours old | last model request |
 | `idle_6h` | the same, 6 hours | last model request |
 | `recording` | a heartbeat has flagged the run (`gaps` or `failed`) | run |
-| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour has passed without it. Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
+| `ended` | the run reached its deadline (a replaced run is not the main run and has none) and the judged commit was recorded, or an hour and 5 minutes have passed without it (the grace hour and one tick, so a fallback commit stored when the grace hour ends is in it for the runs that tick reaches, at most 100 a tick; a run past that, or a run whose tick at the end of the grace hour runs at or after 65 minutes past the end, gets the email without the fallback commit). Its payload says whether the run is sealed on the server (`uploaded`) and when it closes (`closes_at`, the end + 24 hours); if it is not sealed, the email says to run `goalcup upload` before then | run |
 | `disk_full` | never: the cron no longer queues it. The kind and its text stay, so an old queued row is still sent | none |
 
 The last model request is unset until a heartbeat first reports `model_requests`, so a client that

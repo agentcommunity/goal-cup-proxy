@@ -23,8 +23,8 @@ export function githubHeaders(env: Env): Record<string, string> {
  * private, or a transient 404), any other error status, and a failing or incomplete activity API are
  * retried each tick. After it a 404 is kept as `none`, a failing or incomplete activity API falls
  * back to the flagged commit list, and an error status that still comes is kept as `none`, flagged.
- * A GitHub that cannot be reached at all, or that rate-limits us (429, or 403 with no calls left), is asked again for as
- * long as the cron looks at the run.
+ * A GitHub that cannot be reached at all, that rejects our token (401), or that rate-limits us (429, a 403
+ * with no calls left, or a 403 with `retry-after`), is asked again for as long as the cron looks at the run.
  */
 export const GITHUB_GRACE = 3600;
 /** GitHub is first asked this long after `ends_at`, so a push it received just before has reached its activity list. */
@@ -55,7 +55,8 @@ async function githubGet(ctx: Ctx, url: string): Promise<GithubAnswer> {
   if (res.status !== 200) {
     console.warn(`github-status ${res.status} ${where} ratelimit-remaining=${res.headers.get("x-ratelimit-remaining") ?? "-"}`);
     await res.body?.cancel().catch(() => {});
-    const limited = res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0");
+    const throttled = (res.status === 403 || res.status === 429) && res.headers.has("retry-after"); // a secondary rate limit
+    const limited = res.status === 401 || res.status === 429 || throttled || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0");
     return { status: res.status, body: null, next, limited };
   }
   let body: unknown = null;
@@ -151,8 +152,8 @@ async function fallbackCommit(ctx: Ctx, path: string, branch: string | null, end
 type Judged = { commit: string; detail: FinalCommitDetail };
 
 /**
- * GitHub answered with an error status. A 429, or a 403 with `x-ratelimit-remaining: 0`, is GitHub's
- * rate limit on our token, never an answer about the repository: asked again next tick, like a
+ * GitHub answered with an error status. A 401 (our token is expired or revoked), a 429, or a 403 with
+ * `x-ratelimit-remaining: 0` or a `retry-after` header, is a problem with our token, never an answer about the repository: asked again next tick, like a
  * GitHub that cannot be reached. After the grace hour any other status is not going away (another
  * 403 for a blocked repository, 451, a lasting 5xx): `none` is kept, flagged for an organizer. Before it, null: ask again next tick.
  */

@@ -228,7 +228,10 @@ fn placeholder(span: &[u8], kind: &str) -> bool {
         h.windows(n.len()).position(|w| w == n)
     });
     if kind == "private_key" {
-        s = find(s, b"KEY-----").map_or(s, |i| &s[i + 8..]);
+        s = s
+            .get(5..)
+            .and_then(|t| find(t, b"-----"))
+            .map_or(s, |i| &s[i + 10..]);
         s = find(s, b"-----END").map_or(s, |i| &s[..i]);
     }
     let toks = "[REDACTED] [HIDDEN] <redacted> \\n * ... \u{2026} \\u2026".split(' ');

@@ -20,7 +20,9 @@
 // is one counter per key, so the limit is the limit.
 //
 // The device-flow limits are wrangler.toml vars (DEVICE_START_PER_MINUTE, DEVICE_POLL_PER_MINUTE,
-// DEVICE_TOKEN_PER_MINUTE); `open` and `beat` are the constants below. No limiter bound: a local or test run has no limit; a deployment on the
+// DEVICE_TOKEN_PER_MINUTE); `open` and `beat` are the constants below. A limiter that fails (the
+// object throws or answers non-ok) lets the call through and logs: every limit is for abuse, none is
+// worth a sign-in nobody can start. No limiter bound: a local or test run has no limit; a deployment on the
 // Supabase backend refuses the call with 500 misconfigured instead of running unlimited, and so
 // does a bound limiter without RATE_LIMIT_KEY (DB_BACKEND=local falls back to a fixed local key).
 
@@ -50,21 +52,26 @@ const MISCONFIGURED = "The rate limiter is not configured; the Worker's log says
 
 /** The per-address limits: `start` for POST /v1/device, `token` (the abuse cap) for POST /v1/device/token. */
 export async function limitAddress(env: Env, request: Request, scope: "start" | "token"): Promise<void> {
-  await limit(env, scope, clientAddress(request.headers.get("cf-connecting-ip")));
+  await limitOrLetThrough(env, scope, clientAddress(request.headers.get("cf-connecting-ip")));
 }
 
 /** The per-code limit on POST /v1/device/token, once the body has named the device code. */
 export async function limitDeviceCode(env: Env, deviceCode: string): Promise<void> {
-  await limit(env, "poll", deviceCode);
+  await limitOrLetThrough(env, "poll", deviceCode);
 }
 
 /** The per-member limits: `open` for a POST /v1/runs that asks GitHub, `beat` for a heartbeat. */
 export async function limitMember(env: Env, scope: "open" | "beat", member: string): Promise<void> {
+  await limitOrLetThrough(env, scope, member);
+}
+
+/** A limit, except that a limiter which fails lets the call through: the 429 and the misconfigured 500 stand. */
+async function limitOrLetThrough(env: Env, scope: LimitScope, value: string): Promise<void> {
   try {
-    await limit(env, scope, member);
+    await limit(env, scope, value);
   } catch (e) {
-    if (e instanceof ApiError) throw e; // the 429 and the misconfigured 500 stand
-    // The limiter is ours and an authenticated call is the harness's: never block it for our fault.
+    if (e instanceof ApiError) throw e;
+    // The limiter is ours: never block a sign-in or the harness's calls for our fault.
     console.error(`the rate limiter failed for ${scope}; letting the call through: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
@@ -83,7 +90,10 @@ async function limit(env: Env, scope: LimitScope, value: string): Promise<void> 
   const res = await limiter.get(limiter.idFromName(key)).fetch("https://limiter/hit", { method: "POST", body: JSON.stringify({ limit: perMinute }) });
   if (!res.ok) throw new Error(`device limiter answered ${res.status}`);
   const { allowed, retry_after } = (await res.json()) as { allowed: boolean; retry_after: number };
-  if (!allowed) throw new ApiError(429, "rate_limited", REFUSED[scope], { "retry-after": String(retry_after) });
+  if (!allowed) {
+    console.warn(`rate-limited ${scope}`);
+    throw new ApiError(429, "rate_limited", REFUSED[scope], { "retry-after": String(retry_after) });
+  }
 }
 
 function limitOf(env: Env, scope: LimitScope): number {

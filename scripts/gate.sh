@@ -113,7 +113,7 @@ if want rest; then
 fi
 if want rest; then
     [ -n "$py311" ] || missing="$missing python3.11(install it, for example: sudo dnf install python3.11)"
-    # fast skips the SQL scenarios without initdb (CI has no postgres); full never does.
+    # fast skips the SQL scenarios without initdb on a build box; CI sets PG_BIN, so it never skips there; full never does.
     if [ "$tier" = full ] && ! have_initdb; then
         missing="$missing initdb(install PostgreSQL, for example: brew install postgresql@17, or set PG_BIN=<its bin folder>)"
     fi
@@ -160,7 +160,10 @@ fi
 if want rest; then
 step cargo test --locked --workspace --doc # nextest does not run doctests
 step npm --prefix server/worker test
-# fast skips the SQL scenarios only when PostgreSQL is absent and PG_BIN is not set; full never skips.
+# The real client against the real Worker under `wrangler dev`: the only tests where the two meet.
+step cargo test --locked -p goalcup --test upload_worker -- --ignored
+# fast skips the SQL scenarios only when PostgreSQL is absent and PG_BIN is not set; CI sets PG_BIN, so a
+# missing initdb there fails check-sql.sh; full never skips.
 if [ "$tier" = full ] || [ -n "${PG_BIN:-}" ] || have_initdb; then step sh server/worker/scripts/check-sql.sh; else [ -n "$list" ] || echo "gate.sh: SQL scenarios skipped (no initdb)"; fi
 # A named list, not `discover -s scripts`: old script tests name the old crates. A new script test
 # joins only if it guards one of the seven points, the format, masking or the never-stop rules (B10).

@@ -1,6 +1,6 @@
-//! PRD-06 "Automated tests", `upload_worker.rs` (full tier: every test is `#[ignore]`; a build box
-//! runs them after `npm ci` in `server/worker` with
-//! `cargo nextest run -p goalcup --run-ignored only -E 'binary(upload_worker)'`). The real client
+//! PRD-06 "Automated tests", `upload_worker.rs` (every test is `#[ignore]`; `scripts/gate.sh fast
+//! --part rest` runs them after `npm ci` in `server/worker` with
+//! `cargo test --locked -p goalcup --test upload_worker -- --ignored`). The real client
 //! against the real Worker under `wrangler dev` with its local database, read back through
 //! `scripts/fetch-run.sh --local`. Loopback only; nothing from staging or production.
 
@@ -195,7 +195,7 @@ fn open_run(url: &str, home: &Path) -> (PathBuf, String, String) {
 }
 
 #[test]
-#[ignore = "full tier: needs `npm ci` in server/worker; a build box runs it"]
+#[ignore = "needs `npm ci` in server/worker; `gate.sh fast --part rest` runs it"]
 fn a_sealed_entry_of_two_parts_is_held_whole_and_sealed() {
     let w = Wrangler::start();
     let home = tempfile::tempdir().unwrap();
@@ -205,7 +205,7 @@ fn a_sealed_entry_of_two_parts_is_held_whole_and_sealed() {
     let ids = (run_id.clone(), entry.clone());
     let (e, r) = (entry_dir.clone(), run_dir.clone());
     let sent = common::within(Duration::from_secs(120), move || {
-        run(&e, &r, (&ids.0, &ids.1), false)
+        run(&e, &r, (&ids.0, &ids.1), false, &mut |_| ())
     });
     assert_eq!(sent, Outcome::Done);
     assert_eq!(state::read(&entry_dir).unwrap().final_, Final::Sealed);
@@ -229,7 +229,7 @@ fn a_sealed_entry_of_two_parts_is_held_whole_and_sealed() {
 /// is stored as `failed` with `counts.mode` null. The other half, `gaps` after the next good boot,
 /// needs PRD-02's `watchdog_null.rs` setup with the `test-hooks` binary and is added with it.
 #[test]
-#[ignore = "full tier: needs `npm ci` in server/worker; a build box runs it"]
+#[ignore = "needs `npm ci` in server/worker; `gate.sh fast --part rest` runs it"]
 fn null_mode_is_stored_as_failed_with_mode_null() {
     let w = Wrangler::start();
     let home = tempfile::tempdir().unwrap();

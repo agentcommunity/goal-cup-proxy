@@ -557,6 +557,12 @@ impl Entry {
     }
 
     pub fn count_with(&mut self, f: impl FnOnce(&mut Value)) {
+        self.count_only(f);
+        self.link();
+    }
+
+    /// A COUNT event with no LINK after it.
+    fn count_only(&mut self, f: impl FnOnce(&mut Value)) {
         let t = self.clock.tick();
         let mut v = self.tally.count(t);
         f(&mut v);
@@ -564,6 +570,14 @@ impl Entry {
             t,
             json: v.to_string().into_bytes(),
         });
+    }
+
+    /// The recorder's order after a wake: `gap_ms` passes, then a COUNT, a `suspend` of
+    /// `slept_ms` and a LINK.
+    pub fn wake(&mut self, gap_ms: u64, slept_ms: u64) {
+        self.idle(gap_ms);
+        self.count_only(|_| {});
+        self.event(json!({"ev": "suspend", "ns": slept_ms * MS}));
         self.link();
     }
 

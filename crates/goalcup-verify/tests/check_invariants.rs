@@ -436,6 +436,26 @@ fn counts_apart_by_a_suspend_pass() {
 }
 
 #[test]
+fn a_suspend_written_after_its_late_count_passes() {
+    // The recorder's order after a wake: COUNT, suspend, LINK.
+    let mut e = standard("suspend-after-count");
+    e.wake(1_800_000, 1_800_000);
+    e.count();
+    let (code, v) = check(&e.seal(), &[]);
+    assert_eq!(result(&v, "recorder_alive"), "pass");
+    assert_eq!(code, 0, "{:?}", ids_with(&v, "fail"));
+}
+
+#[test]
+fn a_late_count_its_suspend_does_not_cover_fails() {
+    let mut e = standard("suspend-too-short");
+    e.wake(1_800_000, 60_000);
+    e.count();
+    let (_, v) = check(&e.seal(), &[]);
+    assert_eq!(result(&v, "recorder_alive"), "fail");
+}
+
+#[test]
 fn unknown_record_kind_warns_and_keeps_the_exit() {
     let mut e = standard("unknown-kind");
     e.put(Record::Unknown {
@@ -462,6 +482,13 @@ fn gap_reason_8_warns_and_does_not_crash() {
 fn a_warn_is_printed_in_the_text_form() {
     let t = text(&m_gap_reason_8("gap-reason-8-text"));
     assert!(t.contains("gap_reason_unknown warn"), "{t}");
+}
+
+/// The verifier's own sentences print as written: an apostrophe is not escaped.
+#[test]
+fn the_text_form_prints_an_apostrophe_as_is() {
+    let t = text(&m_seal_totals_wrong("apostrophe-text"));
+    assert!(t.contains("the seal's totals differ"), "{t}");
 }
 
 #[test]

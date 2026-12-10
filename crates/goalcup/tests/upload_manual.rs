@@ -17,8 +17,8 @@ use common::worker::{CREDENTIAL, FakeWorker, Inject, RUN_ID, Route};
 use goalcup::cli;
 use goalcup::pipeline::status::{HarnessStatus, Mode, SealStatus};
 use goalcup::pipeline::{EndReason, OpenFlags, Status, StreamKind};
-use goalcup::upload::manual::Outcome;
-use goalcup::upload::state::{self, Final};
+use goalcup::upload::manual::{Outcome, Said};
+use goalcup::upload::state::{self, Final, State};
 use goalcup::watchdog::SealReason;
 use goalcup_format::read::{Item, open_dir, part_files};
 use goalcup_format::{PartOptions, PartWriter, Record, hex};
@@ -130,7 +130,7 @@ fn upload(run: &Path, entry: &Path, keep: bool) -> Outcome {
 fn upload_as(run: &Path, entry: &Path, id: &str, keep: bool) -> Outcome {
     let (run_dir, entry, id) = (run.to_path_buf(), entry.to_path_buf(), id.to_owned());
     common::within(common::HANG, move || {
-        goalcup::upload::manual::run(&entry, &run_dir, (RUN_ID, &id), keep)
+        goalcup::upload::manual::run(&entry, &run_dir, (RUN_ID, &id), keep, &mut |_| ())
     })
 }
 
@@ -232,6 +232,75 @@ fn it_refuses_while_a_recorder_holds_rec_lock() {
     assert_eq!(upload(dir.path(), &entry, false), Outcome::StillRecording);
     drop(uploading);
     assert!(fake.chunks().is_empty() && fake.heartbeats().is_empty());
+}
+
+/// Another uploader holds `upload.lock` and no recorder runs: the wait is said once, and the
+/// upload goes on when the lock is let go.
+#[test]
+fn it_says_once_that_it_waits_for_another_uploader() {
+    let fake = FakeWorker::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (entry, _) = sealed(dir.path(), &fake, DEADLINE);
+    let other = state::lock_upload(&entry).unwrap();
+    let (said, heard) = std::sync::mpsc::channel();
+    let (run_dir, e) = (dir.path().to_path_buf(), entry.clone());
+    let sending = std::thread::spawn(move || {
+        let mut says = |s: Said<'_>| {
+            if matches!(s, Said::Waits) {
+                said.send(()).unwrap();
+            }
+        };
+        goalcup::upload::manual::run(&e, &run_dir, (RUN_ID, ENTRY), false, &mut says)
+    });
+    assert!(heard.recv_timeout(common::HANG).is_ok(), "the wait is said");
+    assert!(fake.chunks().is_empty(), "nothing is sent while it waits");
+    drop(other);
+    assert_eq!(sending.join().unwrap(), Outcome::Done);
+    assert!(heard.try_recv().is_err(), "said once");
+}
+
+/// The caller hears that the server is asked, then a server that does not answer as `waiting`
+/// with its error, then the state after a chunk. `upload.json` never holds the failed read of
+/// the position.
+#[test]
+fn it_says_that_it_starts_then_a_failed_position_then_the_state() {
+    let fake = FakeWorker::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (entry, _) = sealed(dir.path(), &fake, DEADLINE);
+    let down = Inject {
+        answer: Some((503, json!({"error": "down"}))),
+        retry_after: Some(1),
+        ..Inject::default()
+    };
+    fake.inject(Route::Position, down);
+    let (run_dir, e) = (dir.path().to_path_buf(), entry.clone());
+    let (out, mut heard) = common::within(common::HANG, move || {
+        let mut heard = Vec::new();
+        let mut says = |s: Said<'_>| {
+            heard.push(match s {
+                Said::Waits => "waits",
+                Said::Starts => "starts",
+                Said::Down(u) if u.state == State::Waiting && u.last_error.is_some() => "down",
+                Said::Down(_) => "other",
+                Said::Now(u) if u.state == State::Sending => "sending",
+                // Before the first answer is taken: `waiting` with no error.
+                Said::Now(u) if u.state == State::Waiting => "idle",
+                Said::Now(_) => "other",
+            });
+        };
+        let out = goalcup::upload::manual::run(&e, &run_dir, (RUN_ID, ENTRY), false, &mut says);
+        (out, heard)
+    });
+    assert_eq!(out, Outcome::Done);
+    heard.dedup();
+    assert_eq!(heard[..2], ["starts", "down"], "{heard:?}");
+    let after: Vec<_> = heard[2..].iter().filter(|h| **h != "idle").collect();
+    assert_eq!(after.first(), Some(&&"sending"), "{heard:?}");
+    assert!(
+        !heard[2..].contains(&"down") && !heard.contains(&"waits"),
+        "{heard:?}"
+    );
+    assert!(state::read(&entry).unwrap().last_error.is_none());
 }
 
 fn parts(entry: &Path) -> Vec<Vec<u8>> {

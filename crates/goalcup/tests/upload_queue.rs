@@ -148,7 +148,7 @@ fn goalcup_upload_answers_at_once_for_an_older_entry_the_queue_holds_refused() {
     // The recorder still runs: `goalcup upload` answers anyway.
     let ids = ("r00000000000000b2", OLD);
     let out = common::within(common::HANG, move || {
-        manual::run(&old, &earlier, ids, false)
+        manual::run(&old, &earlier, ids, false, &mut |_| ())
     });
     assert_eq!(out, manual::Outcome::Refused(404));
 }

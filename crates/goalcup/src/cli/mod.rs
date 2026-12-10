@@ -298,17 +298,25 @@ pub fn saved_harness(home: &Path) -> Option<String> {
 
 /// Appends `plan.effective.no_prompts_args`, templates filled, to `plan.argv` when `setup.json`
 /// names `plan.connector.id` and holds `prompts_off: true` (D86). Records whether the flag was added
-/// and returns the corresponding start screen line.
+/// (only for a connector that has args) and returns the corresponding start screen line. A
+/// connector with settings rows only gets the "leaves as they are" line only when `setup.json`
+/// names this harness without that yes: it holds the last setup only, so one for another harness
+/// says nothing about this harness's rows. The line never says the harness asks: a no keeps rows
+/// an earlier yes wrote.
 fn add_no_prompts_args(home: &Path, workspace: &Path, plan: &mut LaunchPlan) -> Option<String> {
     let args = &plan.effective.no_prompts_args;
-    if args.is_empty() {
+    if args.is_empty() && plan.effective.no_prompts.is_empty() {
         return None;
     }
     let v = read_json::<serde_json::Value>(&setup_json(home));
-    let yes = v.is_some_and(|v| {
+    let this = v.as_ref().is_some_and(|v| {
         v.get("harness").and_then(|h| h.as_str()) == Some(plan.connector.id.as_str())
-            && v.get("prompts_off") == Some(&serde_json::Value::Bool(true))
     });
+    let yes =
+        this && v.is_some_and(|v| v.get("prompts_off") == Some(&serde_json::Value::Bool(true)));
+    if args.is_empty() {
+        return (this && !yes).then(|| text::no_prompts_left(&plan.effective.name));
+    }
     plan.notes.push(serde_json::json!({
         "ev": "note", "what": "no_prompts_args", "added": yes,
     }));
@@ -342,6 +350,11 @@ pub struct Found {
 impl Found {
     pub fn entry_dir(&self) -> PathBuf {
         self.run_dir.join(&self.entry)
+    }
+
+    /// The number `goalcup status` gives part `entry` of this run: 1 is the oldest.
+    pub fn part_no(&self, entry: &str) -> usize {
+        self.entries.iter().position(|e| e == entry).unwrap_or(0) + 1
     }
 }
 

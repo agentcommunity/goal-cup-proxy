@@ -237,7 +237,7 @@ pub fn block(
     // upload` would seal the part and close that path.
     let recover = matches!(state, State::Recover { .. });
     let end = !cx.recorder && !recover && (st.mode == Mode::Sealed || !cx.watchdog);
-    lines.extend(upload.map(|u| text::upload_line(u, cx.now, end)));
+    lines.extend(upload.map(|u| text::upload_line(u, cx.now, text::Sends::left(end))));
     lines.push(text::parts_line(parts));
     lines.extend(text::expected_lines(&st.notes));
     let problems = problems(st, state, cx);
@@ -286,7 +286,13 @@ pub fn run(part: Option<String>, json: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let Some(st) = read_json::<Status>(&path) else {
-        say(&text::status_unreadable(&path));
+        // A power loss can leave it empty; nothing of a stopped part can say otherwise.
+        let stopped = !super::watchdog_alive(&dir) && !crate::upload::manual::recording(&dir);
+        say(&if stopped {
+            text::status_torn_stopped(&found.run)
+        } else {
+            text::status_unreadable(&path)
+        });
         return ExitCode::from(3);
     };
     print!("{}", show(&found, &st, super::now()));

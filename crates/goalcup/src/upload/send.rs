@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+/// A stored chunk over half the cut whose PUT took less than this doubles the next cut, up
+/// to `MAX_CHUNK`.
+const QUICK_PUT: Duration = Duration::from_secs(60);
+
 /// What the caller does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -51,6 +55,9 @@ pub struct Sender {
     measured_at: Option<(u64, u64)>,
     /// The last measure's `(raw end, waiting bytes)`.
     measured: (u64, u64),
+    /// The largest chunk to cut, in memory only: half the chunk whose PUT broke in transit, double
+    /// after a quick stored one over half its size.
+    max_chunk: u64,
 }
 
 impl Sender {
@@ -74,6 +81,7 @@ impl Sender {
             awaiting_final: false,
             measured_at: None,
             measured: (0, 0),
+            max_chunk: chunk::MAX_CHUNK,
         }
     }
 
@@ -136,7 +144,7 @@ impl Sender {
             lock(j).state = State::Sending;
         }
         let confirmed = lock(j).confirmed.clone();
-        match chunk::cut(&self.rec, &pos, bound, confirmed.as_ref()) {
+        match chunk::cut(&self.rec, &pos, bound, confirmed.as_ref(), self.max_chunk) {
             Ok(Cut::Chunk(c)) => self.put(&c, clock, j),
             Ok(Cut::Nothing) => {
                 self.caught_up(j);
@@ -180,6 +188,7 @@ impl Sender {
         // Read before the PUT leaves: a final committed while it is in flight is the race that
         // `awaiting_final` waits on.
         let final_before = lock(j).final_;
+        let start = clock();
         let answer = self.client.put_chunk(&self.run, &h, body, len);
         let now = clock();
         match answer {
@@ -203,6 +212,11 @@ impl Sender {
                     stop: false,
                     committed: None,
                 };
+                // Only a chunk the cut limited says the link takes more.
+                let quick = Duration::from_nanos(now.0.saturating_sub(start.0)) < QUICK_PUT;
+                if ours && quick && len * 2 > self.max_chunk {
+                    self.max_chunk = (self.max_chunk * 2).min(chunk::MAX_CHUNK);
+                }
                 // An answer that is not ours is confirmed only by a local line.
                 let confirm = ours || self.holds(&p, j);
                 self.took(p, confirm, j);
@@ -231,7 +245,12 @@ impl Sender {
                 self.say(j, "chunk", State::Waiting, why, None);
                 Step::Idle
             }
-            Err(e) => self.fail(now, "chunk", words(&e), e.retry_after(), j),
+            Err(e) => {
+                if let ServerError::Transport(_) = e {
+                    self.max_chunk = (len.min(self.max_chunk) / 2).max(self.p.min_chunk);
+                }
+                self.fail(now, "chunk", words(&e), e.retry_after(), j)
+            }
         }
     }
 
@@ -287,9 +306,11 @@ impl Sender {
             if let Some((_, bytes)) = stored {
                 (j.sent.chunks, j.sent.bytes) = (j.sent.chunks + 1, j.sent.bytes + bytes);
             }
-            (j.last_ok, j.failures) = (Some(at), self.backoff.failures);
-            // A re-read that did not move keeps `stuck`, `refused` or `waiting` as it was.
+            j.failures = self.backoff.failures;
+            // A re-read that did not move keeps `stuck`, `refused` or `waiting` as it was, and
+            // `last_ok` stays the last time the server took bytes.
             if moved {
+                j.last_ok = Some(at);
                 (j.last_error, j.next_try) = (None, None);
                 if open {
                     j.state = State::Sending;
@@ -299,16 +320,22 @@ impl Sender {
         self.pos = Some(p);
     }
 
-    /// The round is over, or nothing waits: progress for the backoff.
+    /// The round is over, or nothing waits: progress for the backoff, and nothing is left for the
+    /// server to take, which is as good as the server taking bytes for `last_ok`. `last_ok` moves
+    /// only when the state does, so an idle tick leaves `upload.json` as it was.
     fn caught_up(&mut self, j: &Mutex<UploadJson>) {
         (self.target, self.refusals) = (None, 0);
         self.backoff.progress();
         let mut j = lock(j);
-        j.state = if j.final_ == Final::Sealed {
+        let state = if j.final_ == Final::Sealed {
             State::Done
         } else {
             State::CaughtUp
         };
+        if j.state != state {
+            j.last_ok = Some(rfc3339(SystemTime::now()));
+            j.state = state;
+        }
         (j.failures, j.next_try, j.last_error) = (0, None, None);
     }
 

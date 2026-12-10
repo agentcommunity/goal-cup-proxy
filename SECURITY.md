@@ -27,9 +27,10 @@ report of one of those is known, not new, unless it shows that the stated bound 
 ## What runs on your machine
 
 - **One recorder process and its watchdog.** `goalcup start` is the watchdog. It starts the
-  recorder and the harness, restarts a recorder that dies, and ends the harness at the deadline
-  and at the seal. There is no daemon and no service, nothing starts at login, and nothing is left
-  running once the entry is sealed.
+  recorder and the harness, restarts a recorder that dies, and ends the harness it started at the
+  deadline and at the seal. A harness kept recording by `goalcup recover` is left running. There is
+  no daemon and no service, and nothing starts at login. After the seal goalcup only finishes the
+  upload, for at most 60 minutes, and exits.
 - **A loopback proxy.** The recorder listens on `127.0.0.1` only, on a port chosen for the entry.
   The harness reaches it through its proxy variables. Goal Cup never sets a model base URL.
 - **A run CA, trusted only by the harness.** Each entry gets its own certificate authority. It is
@@ -86,7 +87,9 @@ that the participant followed the rules. Anything that behaves worse than stated
 
 - **Masking has gaps.** It works from the shapes of known secrets and from values the recorder
   knows. A secret in a form nobody listed can survive. Masking keeps length, so the length of
-  every masked value is visible.
+  every masked value is visible. A private key block is masked for the first 15.5 KiB after its
+  `BEGIN` line; the part of a longer block past that bound, its end, is not masked (a PGP secret
+  key with many signatures or a photo, or an export of several keys, can be that long).
 - **Tunnels are unread.** A connection to a host not on the list, or a sign-in host, is passed
   through. The seal lists each with host, port, times and bytes. A model gateway behind such a
   host shows only as a named tunnel.
@@ -99,9 +102,9 @@ that the participant followed the rules. Anything that behaves worse than stated
 - **A self-built goalcup looks like the release.** The `start` event names only the version, and the
   server checks only the version number the client sends when it opens a run, so a patched goalcup
   can write a record that passes. [RULES](docs/RULES.md#goal-cup-proxy-auth-and-privacy) require the official build.
-- **Local files can change before upload.** The record is synced at most every 5 seconds and
-  uploaded as it grows. A same-user process can rewrite the local files in that window. After
-  upload, the server's copy is what counts.
+- **Local files can change before upload.** The record is uploaded as it grows. A same-user
+  process can rewrite a local part file until that file's bytes are uploaded. With the upload blocked,
+  that is the whole run. After upload, the server's copy is what counts.
 
 ## Out of scope
 

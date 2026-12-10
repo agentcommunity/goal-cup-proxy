@@ -10,6 +10,7 @@ import type { Env } from "../src/env.ts";
 import { ApiError } from "../src/errors.ts";
 import worker from "../src/index.ts";
 import { DeviceLimiter, clientAddress, limitAddress, limitDeviceCode } from "../src/ratelimit.ts";
+import { deviceBody } from "./helpers/client.ts";
 import { WINDOW, lifecycle } from "./helpers/rig.ts";
 
 const RATE_LIMIT_KEY = "test-rate-limit-key-".padEnd(48, "x");
@@ -242,6 +243,27 @@ lifecycle("a limiter that fails lets an authenticated heartbeat through and logs
   });
   assert.equal(res!.status, 200);
   assert.ok(logged.some((l) => /limiter/.test(l)), logged.join("\n"));
+});
+
+lifecycle("a limiter that throws lets a device start through", async (r) => {
+  const down = { idFromName: (n: string) => n, get: () => ({ fetch: async () => { throw new Error("limiter down"); } }) };
+  Object.assign(r.env, { DEVICE_LIMITER: down as unknown as DurableObjectNamespace });
+  let res: Awaited<ReturnType<typeof r.api.call>> | undefined;
+  const logged = await quietly(async () => {
+    res = await r.api.call("POST", "/v1/device", { json: deviceBody() });
+  });
+  assert.equal(res!.status, 200, JSON.stringify(res!.body));
+  assert.ok(logged.some((l) => /limiter/.test(l)), logged.join("\n"));
+});
+
+lifecycle("a limiter that answers 500 lets a device poll through to the database", async (r) => {
+  const down = { idFromName: (n: string) => n, get: () => ({ fetch: async () => new Response("boom", { status: 500 }) }) };
+  Object.assign(r.env, { DEVICE_LIMITER: down as unknown as DurableObjectNamespace });
+  let res: Awaited<ReturnType<typeof r.api.call>> | undefined;
+  await quietly(async () => {
+    res = await r.api.call("POST", "/v1/device/token", { json: { device_code: code(1) } });
+  });
+  assert.equal(res!.status, 410, JSON.stringify(res!.body)); // a code never issued: the database answered
 });
 
 lifecycle("an honest member's worst minute (3 practice runs and a competition run, final heartbeats backing off) is never refused", async (r) => {

@@ -355,6 +355,28 @@ fn status_of_a_run_that_never_launched_says_so() {
     assert!(!all.contains(text::SUPPORT_ADDRESS), "{all}");
 }
 
+/// LC-3: a stopped part (no watchdog, `rec/lock` free) whose `status.json` a power loss left
+/// empty names the next step, not support.
+#[test]
+fn status_names_the_next_step_when_status_is_torn() {
+    let home = TempHome::new();
+    let part = part(&home.goalcup_home());
+    put(part.parent().unwrap(), "server.json", &server_json());
+    std::fs::create_dir_all(part.join("rec")).unwrap();
+    std::fs::write(part.join("status.json"), b"").unwrap();
+    let out = goalcup(&home, &["status"]);
+    assert_eq!(out.status.code(), Some(3));
+    let all =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    let line = text::status_torn_stopped(RUN);
+    assert!(all.contains(&line), "{all}");
+    assert!(
+        line.contains("goalcup continue") && line.contains("goalcup seal"),
+        "{all}"
+    );
+    assert!(!all.contains(text::SUPPORT_ADDRESS), "{all}");
+}
+
 /// A sealed part shows its end screen after the block (point 6), so a recovered part's counts are
 /// reachable; `--json` is unchanged.
 #[test]
