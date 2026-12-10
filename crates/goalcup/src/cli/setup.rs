@@ -3,7 +3,7 @@
 //!
 //! - `--record-host HOST` adds one host to `record-hosts.txt` and does nothing else.
 //! - Without `--yes` and without a terminal setup asks nothing, opens nothing and writes nothing:
-//!   steps 1 and 4, then `Ready.` or the step to fix. With a terminal it picks the harness, opens
+//!   it says how to run it and exits 1. With a terminal it picks the harness, opens
 //!   it in the isolated home to sign in, writes `update_off`, asks the one `no_prompts` question
 //!   when the connector has something to switch off.
 //! - With `--yes` it also writes the connector's `update_off` and `no_prompts` rows into the

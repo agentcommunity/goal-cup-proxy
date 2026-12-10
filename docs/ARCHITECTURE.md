@@ -189,7 +189,7 @@ masks, and works out usage from the raw bytes.
 | Term | Means |
 |---|---|
 | run | One participant's attempt, identified by a run ID. It can span many boots and entries |
-| entry | One `goalcup start` or `goalcup continue`. A participant sees it as a "part" |
+| entry | One `goalcup start` or `goalcup continue`. A participant sees it as a "part", named by its number in the run (1 is the oldest) |
 | boot | One life of the recorder process inside an entry. A restart is a new boot |
 | part file | One `rec-*.gcr.zst` file. A participant sees these as "record files" |
 | stream | One recorded flow with an ID: an HTTP request, a WebSocket direction, a tunnel, a file |

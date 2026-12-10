@@ -95,7 +95,7 @@ export default {
     }
   },
 
-  /** The cron (wrangler.toml `[triggers]`): close runs, record the deadline commit, queue the run emails. */
+  /** The cron (wrangler.toml `[triggers]`): close runs, queue the run emails, record the deadline commit. */
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     await runTick(env); // awaited, not `waitUntil`: the runtime waits for this promise up to the cron's 15 minutes
   },

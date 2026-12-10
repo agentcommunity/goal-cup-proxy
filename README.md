@@ -30,7 +30,7 @@ Only the core three (`claude-code-cli`, `codex-cli`, `hermes-cli`) are verified 
    `goalcup` and `goalcup-verify` into `~/.local/bin`, with no sudo. Run it again to upgrade.
    For one particular release, add `-s -- --version <x.y.z>` after `sh`.
 2. **Set up**: `goalcup setup`. It asks which harness you use, opens it once in its own isolated
-   home so you can sign in and set it never to stop for approval, and checks this machine. Run it
+   home so you can sign in, asks whether to switch its approval prompts off, and checks this machine. Run it
    until it says `Ready.` ([the guide, step 3](docs/PARTICIPANT-GUIDE.md#3-set-up)).
 3. **Practice** (optional): in an empty folder, `goalcup start --practice`. About ten minutes, no
    GitHub, never counts. Do as many as you like
@@ -79,7 +79,7 @@ command could not do its job.
 
 | Command | What it does |
 |---|---|
-| `goalcup setup [--harness <ID>] [--yes] [--record-host <HOST>]` | Pick your harness, sign in to it once, check this machine. `--harness` takes an id, the program's name, or a connector file (a path with `/` or ending in `.toml`, loaded with every check). `--yes` asks nothing and opens nothing. `--record-host` adds a model host goalcup records. |
+| `goalcup setup [--harness <ID>] [--yes] [--record-host <HOST>]` | Pick your harness, sign in to it once, check this machine. `--harness` takes an id, the program's name, or a connector file (a path with `/` or ending in `.toml`, loaded with every check). `--yes` asks nothing, opens nothing and answers yes to switching approval prompts off. `--record-host` adds a model host goalcup records. |
 | `goalcup start [--harness <ID>] [--practice \| --test] [--repo <OWNER/NAME>] [--prompt <FILE>] [--connector <FILE>] [--hosts <FILE>]` | Start a run: open your harness in the current folder and record it. A real run needs `--repo`. `--test` is for organizers. `--connector` and `--hosts` load a file, for practice and test runs; `continue` uses the same files again. All three are hidden from `--help`. |
 | `goalcup continue [<RUN>]` | Start your agent again in the same run, on the machine that started it, after it stopped early. |
 | `goalcup recover [<RUN>]` | Restart recording in place when `status` says recording stopped and your agent still runs; the agent is not restarted. |
@@ -92,7 +92,7 @@ command could not do its job.
 
 | Command | What it does |
 |---|---|
-| `goalcup-verify check <PATH> [--json] [--live] [--server] [--local <ENTRY_DIR>] [--known <FILE>] [--harness-files <MANIFEST>]` | Prove an entry, a run or a fetched folder whole, and name every loss. `--json` prints the report ([RECORD-FORMAT](docs/RECORD-FORMAT.md)). `--harness-files` takes the pad's list of harness files on disk, `[{"path": "<source>:<path>", "size": n}]`. `check` checks for secrets only with `--known`; `goalcup-verify secrets` also scans for secret shapes. |
+| `goalcup-verify check <PATH> [--json] [--live] [--server] [--local <ENTRY_DIR>] [--known <FILE>] [--harness-files <MANIFEST>]` | Prove an entry, a run or a fetched folder whole, and name every loss. `--json` prints the report ([RECORD-FORMAT](docs/RECORD-FORMAT.md)). `--harness-files` takes the pad's list of harness files on disk, `[{"path": "<source>:<path>", "size": n}]`. `check` always scans for secret shapes; `--known` adds known secret values to look for. |
 | `goalcup-verify dump <PATH> [--sid <ID>] [--kind <KIND>] [--text]` | One JSON line per record. Payload only with `--text`. |
 | `goalcup-verify secrets [--known <FILE>] <PATHS>...` | Scan records and raw files for known secret values and secret shapes. |
 | `goalcup-verify usage <PATH> [--json] [--out <OUT>]` | Read tokens, models and subagents from a record. |

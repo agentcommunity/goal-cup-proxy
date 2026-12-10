@@ -46,10 +46,22 @@ The build uses each default below until the owner answers.
 - F-07: a guarded key prefix right after a `-` inside a base64url run masks the rest of the run,
   failing closed past 16 KiB, until the first unit no live candidate reaches
   ([PRD-05](https://github.com/agentcommunity/goal-cup-proxy/blob/archive/docs/plans/2026-10-30-v1.0/PRD-05-masking.md#risks-and-blind-spots), question 10).
+- A private key block is masked for 15.5 KiB after its `BEGIN` line. The rest of a longer block (a
+  PGP secret key with many signatures or a photo) is written raw
+  ([SECURITY](SECURITY.md#what-a-check-does-not-prove)).
+- The silence email says to do what the "Next line" of `goalcup status` says. Status has no line of
+  that name: its `PROBLEM:` line names the command. The email text is in the database, so changing
+  it is a migration ([NOTIFICATIONS](docs/NOTIFICATIONS.md)).
 
 ## Owner, before 23 Jan
 
-- Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)).
+- Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)). The Worker fixes merged after
+  v1.2.0 (the cron, a GitHub `401`, the new log lines) are live only after it.
+- A client release from `main` ([OPERATING](docs/OPERATING.md#releasing)): the client fixes merged
+  after v1.2.0 reach participants only through it. Its notes say that `no` typed at 1.2.0's approval
+  question switched approval prompts off, and that a later no does not switch them back on for a
+  harness with a settings file. It is the first release with an attestation: check it
+  ([packaging](packaging/README.md)).
 - Canary on.
 - Little Snitch back on, with one rule for `goalcup` to any server.
 - In `server/worker/wrangler.toml` `[vars]`: raise `DEVICE_TOKEN_PER_MINUTE` and
@@ -65,7 +77,7 @@ The build uses each default below until the owner answers.
 - Full proxy drain before the recorder exits.
 - `run` and `ctl` leaf modules (arch-4).
 - One include point for connector data (5 `include_str!` sites: both `model-hosts.toml`, both `shapes.tsv`, `tiers.toml`).
-- Signed releases.
+- Signed and notarized binaries (the release workflow attests build provenance).
 - Windows (WSL2) tested.
 - Multi-version matrix for Claude Code and Codex.
 - A newcomer reads the docs through.
@@ -93,3 +105,6 @@ The build uses each default below until the owner answers.
 - A seam S1-S18 table in [ARCHITECTURE](docs/ARCHITECTURE.md).
 - Cut `scripts/check-links.py` to about 80 lines.
 - Pad `version` and `release_versions` checked against the connector `checked` and `[[versions]]`.
+- `goalcup setup`: a no undoes an earlier yes for a harness with a settings file.
+- A part whose final heartbeat never landed in the wrap-up hour: its last line names `goalcup upload`.
+- A chunk PUT that never connected leaves the cut as it is (it halves it today).

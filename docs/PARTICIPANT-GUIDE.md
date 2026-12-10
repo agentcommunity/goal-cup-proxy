@@ -82,11 +82,12 @@ It starts no run and needs no GitHub. Run it again whenever it names something t
    A line then says what setup set in that home, and where. With `--yes` the question is skipped
    and the answer is yes, and setup asks and opens nothing else. Answer `y` or `n`: Enter is yes, and
    any other answer gets "Please answer y or n." and the question again. If you say no, run
-   `goalcup setup` again and answer Y before your run. A no does not undo an earlier yes.
+   `goalcup setup` again and answer Y before your run. A no does not undo what an earlier yes wrote
+   in the harness's home. A launch flag follows your latest answer.
 4. **This computer.** One warning line each, none of which stops setup: the computer may sleep
    (keep it on mains power, lid open; under WSL2 set Windows sleep to Never), the server cannot be
-   reached, `git` is missing, or the WSL problem above. Then the paragraph of
-   [section 9](#9-what-is-recorded-and-what-is-not).
+   reached, `git` is missing, or the WSL problem above. Then a paragraph on what is hidden and
+   what can still be recorded ([section 9](#9-what-is-recorded-and-what-is-not) has the full list).
 
 A model service `goalcup` does not know (your own gateway, or a provider not on the list):
 
@@ -282,7 +283,8 @@ is still less than 7 days away, sign in with an API key instead: it has no such 
    already have a competition run open, approving replaces it. Your 168 hours start when the server
    opens the run. Ctrl-C while waiting creates nothing.
 
-The start screen lists the kind of run, a sign-in note if your harness needs one, the first message
+The start screen lists the kind of run, a sign-in note if your harness needs one, a line when
+`goalcup` adds the harness's approval flag or leaves its approval settings as they are, the first message
 (below), **Ends** (as in `status`), where the **Upload** goes, the harness's tier
 ([section 4](#4-your-harness-the-list-and-the-tiers)) and home folder, a note when the connector or
 host list comes from a file (not verified), and a sleep warning if needed. The last line,
@@ -376,7 +378,9 @@ judges them.
 | `PROBLEM: Recording is off since ...: it stopped right after each restart, so goalcup lets your agent's traffic pass unrecorded for now.` | The recorder keeps failing, most often because the disk is full. Free space on the disk, outside the project folder. Your agent keeps working and `goalcup` tries again, at most 5 minutes apart; each try can cut a model request in flight, and your agent usually sends it again. If your agent stopped with a connection error, type "keep going". The server is told. |
 
 `goalcup recover` prints that recording is on again, for how long it was off, and that the agent was
-not restarted. If recording is already on, it says there is nothing to recover. It refuses with one
+not restarted. After a recover, `goalcup` no longer stops the agent: at the deadline, or at
+`goalcup seal`, the part ends and the agent keeps running. End it yourself then (Ctrl-C in its
+terminal). If recording is already on, it says there is nothing to recover. It refuses with one
 line, and changes nothing, if the part is sealed, the run is over, `goalcup` still runs for the
 part (it restarts recording itself), the agent is no longer running (it points you to
 `goalcup continue`), or the port or the run's certificate key is gone. If it cannot restart
@@ -547,7 +551,7 @@ Also not recorded, or recorded less:
 ## 10. Help
 
 Write to goalcup@agentcommunity.org. Say which command you ran, and paste the `goalcup status`
-output with the run id it shows. The end screen names the `goalcup.log` of the part; it holds only
+output and your run id (its folder's name in `runs/` in goalcup's folder). The end screen names the `goalcup.log` of the part; it holds only
 fixed words, numbers and host names, never a header, body, token or key. Never paste your GitHub token.
 
 ## Appendix A: start refusals
@@ -575,7 +579,7 @@ and your token), and a folder is on NFS or SMB, where file locks may not hold. A
 found by name (Dropbox, OneDrive, Google Drive, iCloud), so keep out of Desktop and Documents anyway.
 
 The server checks, when it opens the run, that the repository is public and empty and that the run
-is inside the start window. Its refusal text is shown after "goalcup: ". An approval can fail
+is inside the start window. Its refusal text is shown after "goalcup: The server did not open the run: ". An approval can fail
 (denied, expired or interrupted); run the command again.
 
 ## Appendix B: gap reasons in plain words

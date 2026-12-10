@@ -1325,8 +1325,8 @@ pub fn no_prompts_flag(name: &str) -> String {
 /// have switched its approvals off already.
 pub fn no_prompts_left(name: &str) -> String {
     format!(
-        "goalcup leaves {name}'s approval settings as they are: what an earlier goalcup setup \
-         switched off stays off. If {name} stops to ask for approval during a run, it waits and \
+        "goalcup leaves {name}'s approval settings as they are: settings an earlier goalcup \
+         setup wrote stay in place. If {name} stops to ask for approval during a run, it waits and \
          you are not allowed to answer. To turn approvals off, run goalcup setup again and answer \
          Y."
     )
