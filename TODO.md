@@ -57,10 +57,11 @@ The build uses each default below until the owner answers.
 
 - Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)). The Worker fixes merged after
   v1.2.0 (the cron, a GitHub `401`, the new log lines) are live only after it.
-- A client release from `main` ([OPERATING](docs/OPERATING.md#releasing)): the client fixes merged
-  after v1.2.0 reach participants only through it. Its notes say that `no` typed at 1.2.0's approval
-  question switched approval prompts off, and that a later no does not switch them back on for a
-  harness with a settings file. It is the first release with an attestation: check it
+- The 1.2.1 release: the client fixes merged after v1.2.0 reach participants only through it. `main`
+  holds the version and `sh scripts/gate.sh full` passes on it. Left: the release rows on the Mac
+  ([OPERATING](docs/OPERATING.md#release-rows-on-the-mac)), their pull request, then
+  `sh scripts/release.sh tag 1.2.1` ([OPERATING](docs/OPERATING.md#releasing)). The tag is refused
+  until those rows are on `main`. It is the first release with an attestation: check it
   ([packaging](packaging/README.md)).
 - Canary on.
 - Little Snitch back on, with one rule for `goalcup` to any server.
