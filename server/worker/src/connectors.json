@@ -1,0 +1,66 @@
+[
+  {
+    "id": "amp-cli",
+    "name": "Amp"
+  },
+  {
+    "id": "claude-code-cli",
+    "name": "Claude Code"
+  },
+  {
+    "id": "cline-cli",
+    "name": "Cline CLI"
+  },
+  {
+    "id": "codex-cli",
+    "name": "Codex"
+  },
+  {
+    "id": "copilot-cli",
+    "name": "GitHub Copilot CLI"
+  },
+  {
+    "id": "crush-cli",
+    "name": "Crush"
+  },
+  {
+    "id": "droid-cli",
+    "name": "Factory Droid"
+  },
+  {
+    "id": "gemini-cli",
+    "name": "Gemini CLI"
+  },
+  {
+    "id": "goose-cli",
+    "name": "Goose"
+  },
+  {
+    "id": "hermes-cli",
+    "name": "Hermes"
+  },
+  {
+    "id": "homemade-cli",
+    "name": "homemade-agent"
+  },
+  {
+    "id": "kilo-cli",
+    "name": "Kilo CLI"
+  },
+  {
+    "id": "kimi-code-cli",
+    "name": "Kimi Code"
+  },
+  {
+    "id": "openclaw-cli",
+    "name": "OpenClaw"
+  },
+  {
+    "id": "opencode-cli",
+    "name": "OpenCode"
+  },
+  {
+    "id": "qwen-cli",
+    "name": "Qwen Code"
+  }
+]
