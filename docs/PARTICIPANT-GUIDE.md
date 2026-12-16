@@ -190,6 +190,13 @@ no model request was written, fix the setup now.
 
 ## 6. Your run
 
+**A dry run (optional).** Until 22 January 2027, 00:00 UTC, the start command below starts a dry
+run: the full 168-hour run with its own new repository, token and folder. It does not count.
+
+Use it to rehearse the repository and token steps, which a practice run skips. Your competition
+run replaces a dry run that is still open. Stop the dry run first: exit its harness or run
+`goalcup seal`, and wait for the upload to finish.
+
 Start inside the start window (date and length: [RULES](RULES.md#timeline)).
 Steps 1 to 4 can be done before it opens. A competition run needs its own new repository and token.
 Do the steps in this order: a token for one repository needs the repository to exist first.
