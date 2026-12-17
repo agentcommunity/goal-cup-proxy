@@ -821,6 +821,26 @@ fn a_competition_start_puts_the_name_on_the_approval_address_only() {
     assert_eq!(named, plain);
 }
 
+/// The same through `prepare`, the entry `goalcup start` uses: `--name`, trimmed, ends the
+/// approval address it prints.
+#[test]
+fn prepare_with_a_name_prints_the_approval_address_with_the_name() {
+    let fix = Fix::new("{home}/skills", "");
+    let w = FakeWorker::start();
+    let (api, _) = github(200, r#"{"private":false}"#);
+    let mut ctx = fix.ctx(Server::Url(w.url()));
+    ctx.github_api = api;
+    let a = Args {
+        name: Some(" Night Owl "),
+        ..competition(&fix)
+    };
+    let mut out = Vec::new();
+    prepare(&a, &ctx, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+    let shown = String::from_utf8(out).unwrap();
+    let address = "http://127.0.0.1/approve?code=BCDF-GHJK&name=Night%20Owl";
+    assert!(shown.lines().any(|l| l.ends_with(address)), "{shown}");
+}
+
 /// GitHub's fake for the token check: every request gets `status` and `body`. Returns its address
 /// and the head of each request it got.
 fn github(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
