@@ -276,8 +276,9 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         values,
     } = check(a, c)?;
     // Before the approval, so a token GitHub refuses never spends one. `folder::check` has
-    // already found exactly one plain `GH_TOKEN=` line for a run with a repository.
-    if let (RunMode::Competition, Some(repo)) = (mode, a.repo) {
+    // already found exactly one plain `GH_TOKEN=` line for a run with a repository. A local-only
+    // run (`off`) checks neither the repository nor the token.
+    if let (RunMode::Competition, Some(repo), Server::Url(_)) = (mode, a.repo, &c.server) {
         let env = std::fs::read_to_string(c.project.join(".env.local")).unwrap_or_default();
         let token = env.lines().find_map(|l| l.strip_prefix("GH_TOKEN="));
         approve::check_token(&c.github_api, repo, token.unwrap_or_default())?;
