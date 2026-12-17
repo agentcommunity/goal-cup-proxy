@@ -1338,6 +1338,9 @@ GitHub repository. To try goalcup first with no GitHub, run: goalcup start --pra
 
 pub const NAME_RULE: &str = "--name must be 1 to 80 characters with no control characters.";
 
+pub const TOKEN_REFUSED: &str =
+    "GitHub does not accept the token in .env.local. Make a new one and try again.";
+
 pub const NO_HARNESS_SAVED: &str = "No harness is set up yet. Run: goalcup setup";
 
 /// The end screen's first line when the harness never started; `kind` is the logged io error.

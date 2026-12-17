@@ -217,6 +217,8 @@ Do the steps in this order: a token for one repository needs the repository to e
    repository only. The agent still runs as you and can read what your programs can read, so keep no
    other secrets in the project folder.
 
+   `goalcup start` checks the token with GitHub before the run starts.
+
    **Your git and SSH login are not covered.** goalcup removes nothing of them. It only stops git
    asking for a password in the terminal; an askpass program (VS Code's terminal sets one) and `ssh`
    can still ask. The push lines (step 5, below) make the agent's https pushes to github.com use this

@@ -281,18 +281,7 @@ pub(super) fn random_id(first: char) -> String {
 /// the server is told. A GitHub that cannot answer does not stop the start: the server asks again
 /// when it opens the run.
 pub fn check_repo(api: &str, repo: &str) -> Result<String, Stop> {
-    let ok = |s: &str, extra: &str| {
-        !s.is_empty()
-            && s != "."
-            && s != ".."
-            && s.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || b"-".contains(&b) || extra.as_bytes().contains(&b)
-            })
-    };
-    let named = repo
-        .split_once('/')
-        .is_some_and(|(o, n)| ok(o, "") && ok(n, "_."));
-    if !named {
+    if !named(repo) {
         return Err(refuse(text::repo_name(repo)));
     }
     let github = ServerClient::new(api, None);
@@ -308,6 +297,36 @@ pub fn check_repo(api: &str, repo: &str) -> Result<String, Stop> {
         return Err(refuse(text::repo_not_empty(repo)));
     }
     Ok(format!("https://github.com/{repo}"))
+}
+
+/// `<owner>/<name>` in the characters GitHub allows, so it is safe in a request path.
+fn named(repo: &str) -> bool {
+    let ok = |s: &str, extra: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || b"-".contains(&b) || extra.as_bytes().contains(&b)
+            })
+    };
+    repo.split_once('/')
+        .is_some_and(|(o, n)| ok(o, "") && ok(n, "_."))
+}
+
+/// The push token, asked of GitHub with one `GET /repos/{repo}`: only a `401` (a token GitHub
+/// does not accept: wrong, expired or revoked) stops the start. Any other answer, or none, lets
+/// it go on. Whether the token may push or lasts the run is not checked: GitHub documents no
+/// answer that says so. The token goes in the request header only, and no error text holds it.
+pub fn check_token(api: &str, repo: &str, token: &str) -> Result<(), Stop> {
+    // A bad name is `check_repo`'s refusal; the token is never sent to a path it did not check.
+    if !named(repo) || token.is_empty() {
+        return Ok(());
+    }
+    let github = ServerClient::new(api, Some(Token::new(token)));
+    match github.json::<Value, ()>("GET", &format!("/repos/{repo}"), None) {
+        Err(ServerError::Status { status: 401, .. }) => Err(refuse(text::TOKEN_REFUSED.to_owned())),
+        _ => Ok(()),
+    }
 }
 
 /// Step 4: ask for the code, show it, and wait for the answer. Returns the run credential.
