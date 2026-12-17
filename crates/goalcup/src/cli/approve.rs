@@ -77,6 +77,8 @@ pub struct Ask<'a> {
     pub hosts: &'a crate::connector::HostList,
     /// A flat object of machine facts (`os`, `cpus`).
     pub machine: Value,
+    /// The agent name for the approval page's sign-up form: put on the link, never sent.
+    pub name: Option<&'a str>,
 }
 
 /// An opened run. `deadline` is the server's `seconds_left` added to the boot clock at the moment
@@ -322,6 +324,7 @@ fn approve(base: &str, ask: &Ask, out: &mut dyn Write) -> Result<String, Stop> {
     if !good_code(&made) || parse_server(address.split('?').next()).is_err() {
         return Err(broke(text::bad_answer()));
     }
+    let address = &with_name(address, ask.name);
     let mut say = |line: String| {
         let _ = writeln!(out, "{line}");
     };
@@ -425,6 +428,24 @@ fn server_stop(e: &ServerError, refused: fn(&str) -> String) -> Stop {
     }
 }
 
+/// `address` with `name=<name>` added, every byte outside `A-Z a-z 0-9 - . _ ~` percent-encoded;
+/// unchanged without a name.
+pub fn with_name(address: &str, name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return address.to_owned();
+    };
+    let sep = if address.contains('?') { '&' } else { '?' };
+    let encoded: String = (name.bytes())
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("{address}{sep}name={encoded}")
+}
+
 /// Opens `url` in the browser unless `GOALCUP_NO_BROWSER=1` or it is not an https link (the real
 /// approval page always is; a test server's `http://127.0.0.1/...` never opens a tab); whether a
 /// program started.
@@ -489,7 +510,26 @@ impl Drop for Ctrl {
 
 #[cfg(test)]
 mod tests {
-    use super::openable;
+    use super::{openable, with_name};
+
+    #[test]
+    fn the_agent_name_rides_on_the_approval_link_percent_encoded() {
+        let link = "https://x/goalcup/approve?code=ABCD-EFGH";
+        assert_eq!(
+            with_name(link, Some("Night Owl")),
+            "https://x/goalcup/approve?code=ABCD-EFGH&name=Night%20Owl"
+        );
+        assert_eq!(with_name(link, None), link);
+        assert_eq!(
+            with_name(link, Some("a&b=c#d é")),
+            format!("{link}&name=a%26b%3Dc%23d%20%C3%A9")
+        );
+        assert_eq!(
+            with_name(link, Some("A-z0.9_~")),
+            format!("{link}&name=A-z0.9_~")
+        );
+        assert_eq!(with_name("https://x/a", Some("n")), "https://x/a?name=n");
+    }
 
     #[test]
     fn only_https_approval_links_open_a_browser() {

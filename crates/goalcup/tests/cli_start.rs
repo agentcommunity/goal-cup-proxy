@@ -724,3 +724,96 @@ fn the_unreachable_line_has_one_prefix() {
     assert!(err.contains("could not reach its server"), "{err}");
     assert!(!err.contains("goalcup: goalcup"), "{err}");
 }
+
+/// `--name` is for a competition run's sign-up: the parser refuses it beside `--practice` or
+/// `--test`.
+#[test]
+fn the_name_flag_is_refused_beside_practice_and_test() {
+    let fix = Fix::new("{home}/skills", "");
+    for kind in ["--practice", "--test"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_goalcup"))
+            .args(["start", kind, "--name", "x"])
+            .current_dir(&fix.project)
+            .env("GOALCUP_SERVER", "off")
+            .env("GOALCUP_HOME", fix.gc())
+            .env("HOME", fix.t.home())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert!(
+            err.contains("--name") && err.contains("cannot be used"),
+            "{err}"
+        );
+        assert!(!fix.gc().exists(), "{err}");
+    }
+}
+
+/// An empty name, one of 81 characters and one with a control character stop the start with the
+/// rule, before any server call and before anything is created.
+#[test]
+fn a_bad_name_is_refused_before_any_server_call() {
+    let fix = Fix::new("{home}/skills", "");
+    let w = FakeWorker::start();
+    let long = "é".repeat(81);
+    for bad in ["", "  ", long.as_str(), "Night\u{7}Owl"] {
+        let a = Args {
+            repo: Some("o/r"),
+            name: Some(bad),
+            connector: Some(&fix.connector),
+            ..Args::default()
+        };
+        let stop = prepare(&a, &fix.ctx(Server::Url(w.url())), &mut Vec::new())
+            .err()
+            .unwrap();
+        assert_eq!(
+            (stop.code, stop.text.as_str()),
+            (1, text::NAME_RULE),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(w.calls(), 0);
+    assert!(!fix.gc().exists());
+}
+
+/// A competition start with `--name` prints the approval address with the name as its last
+/// parameter; the body sent to `/v1/device` is the one sent without a name.
+#[test]
+fn a_competition_start_puts_the_name_on_the_approval_address_only() {
+    use goalcup::cli::approve::{Ask, begin};
+    use goalcup::cli::{ConnectorSource, RunMode};
+    // GitHub refuses the connection, so the repository check lets the start go on.
+    let (_held, closed) = common::ports::refusing();
+    let api = format!("http://{closed}");
+    let c = ConnectorSource {
+        id: "tester".into(),
+        name: "Tester".into(),
+        source: "builtin".into(),
+    };
+    let start = |name: Option<&str>| {
+        let (w, home, mut out) = (FakeWorker::start(), TempHome::new(), Vec::new());
+        let ask = Ask {
+            mode: RunMode::Competition,
+            connector: &c,
+            connector_sha256: &"0".repeat(64),
+            workspace: Path::new("/work"),
+            session_id: "s",
+            harness_version: Some("1.2.3"),
+            repo: Some("o/r"),
+            github_api: &api,
+            hosts_file: None,
+            hosts: &Default::default(),
+            machine: json!({"os": "linux"}),
+            name,
+        };
+        begin(home.home(), &Server::Url(w.url()), &ask, &mut out)
+            .unwrap_or_else(|s| panic!("{}", s.text));
+        (String::from_utf8(out).unwrap(), w.device_bodies())
+    };
+    let (shown, named) = start(Some("Night Owl"));
+    let address = "http://127.0.0.1/approve?code=BCDF-GHJK&name=Night%20Owl";
+    assert!(shown.lines().any(|l| l.ends_with(address)), "{shown}");
+    let (_, plain) = start(None);
+    assert_eq!(named.len(), 1);
+    assert_eq!(named, plain);
+}

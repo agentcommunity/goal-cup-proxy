@@ -53,6 +53,7 @@ fn ask_in<'a>(
         hosts_file: None,
         hosts: Box::leak(Box::default()),
         machine: json!({"os": "Linux"}),
+        name: None,
     }
 }
 
