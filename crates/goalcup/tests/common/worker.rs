@@ -75,6 +75,8 @@ struct State {
     stop: bool,
     /// Every request received, answered or not.
     calls: usize,
+    /// The body of every `POST /v1/device`, in order.
+    devices: Vec<Value>,
     /// A handle on every accepted connection, shut down when the fake is dropped.
     conns: Vec<TcpStream>,
     /// A chunk PUT with a longer body is read, then its connection closed unanswered.
@@ -163,6 +165,10 @@ impl FakeWorker {
     pub fn entries(&self) -> Vec<Value> {
         let s = lock(&self.state);
         s.entries.iter().map(|e| e["entry_id"].clone()).collect()
+    }
+    /// The body of every `POST /v1/device` received, in order.
+    pub fn device_bodies(&self) -> Vec<Value> {
+        lock(&self.state).devices.clone()
     }
     /// How many requests of any kind the fake has received.
     pub fn calls(&self) -> usize {
@@ -275,6 +281,10 @@ fn answer(req: &Request, state: &Mutex<State>) -> Option<(u16, Option<u64>, Stri
         _ => return Some((404, None, own_error(404).to_string())),
     };
     let mut s = lock(state);
+    if route == Route::Device {
+        s.devices
+            .push(serde_json::from_slice(&req.body).unwrap_or_default());
+    }
     if route == Route::Chunk && s.break_above.is_some_and(|n| req.body.len() > n) {
         return None;
     }

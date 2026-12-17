@@ -24,13 +24,15 @@ use crate::pipeline::Mono;
 use crate::watchdog::{self, CaPem, StartFacts};
 
 /// The start arguments. `repo` is `<owner>/<name>`. `test` makes an organizer test run, `practice`
-/// a practice run, neither a competition run (which needs `repo`).
+/// a practice run, neither a competition run (which needs `repo`). `name` only goes on the
+/// approval link, for the sign-up form there.
 #[derive(Default)]
 pub struct Args<'a> {
     pub harness: Option<&'a str>,
     pub practice: bool,
     pub test: bool,
     pub repo: Option<&'a str>,
+    pub name: Option<&'a str>,
     pub prompt: Option<&'a Path>,
     pub connector: Option<&'a Path>,
     pub hosts: Option<&'a Path>,
@@ -42,6 +44,8 @@ pub struct Ctx {
     pub project: PathBuf,
     pub vars: BTreeMap<String, String>,
     pub server: Server,
+    /// GitHub's API address, for the repository and token checks.
+    pub github_api: String,
 }
 
 /// Everything the hand-over needs. `_lock` keeps the machine awake while this lives.
@@ -74,6 +78,7 @@ pub fn run(a: &Args) -> ExitCode {
         project,
         vars: super::env_vars(),
         server,
+        github_api: approve::GITHUB_API.to_owned(),
     };
     if let Some(t) = crate::proxy::proxy_network(&ctx.vars) {
         return fail(&t);
@@ -262,6 +267,7 @@ fn check(a: &Args, c: &Ctx) -> Result<Checked, Stop> {
 
 /// Everything from the checks to the launch block; `watchdog::run` takes what it returns.
 pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready, Stop> {
+    let agent = agent_name(a.name)?;
     let Checked {
         mode,
         prompt,
@@ -269,6 +275,14 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         mut plan,
         values,
     } = check(a, c)?;
+    // Before the approval, so a token GitHub refuses never spends one. `folder::check` has
+    // already found exactly one plain `GH_TOKEN=` line for a run with a repository. A local-only
+    // run (`off`) checks neither the repository nor the token.
+    if let (RunMode::Competition, Some(repo), Server::Url(_)) = (mode, a.repo, &c.server) {
+        let env = std::fs::read_to_string(c.project.join(".env.local")).unwrap_or_default();
+        let token = env.lines().find_map(|l| l.strip_prefix("GH_TOKEN="));
+        approve::check_token(&c.github_api, repo, token.unwrap_or_default())?;
+    }
     let name = connector.name.clone();
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let (connector_file, hosts_file) = (a.connector.map(absolute), a.hosts.map(absolute));
@@ -288,13 +302,14 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         session_id: &session_id(),
         harness_version: plan.harness_version.as_deref(),
         repo: a.repo,
-        github_api: approve::GITHUB_API,
+        github_api: &c.github_api,
         hosts_file: hosts_file.as_deref(),
         hosts: &plan.hosts,
         machine: serde_json::json!({
             "os": std::env::consts::OS,
             "cpus": std::thread::available_parallelism().map_or(0, |n| n.get()),
         }),
+        name: agent,
     };
     let opened = approve::begin(&c.home, &c.server, &ask, out)?;
     let entry_dir = super::entry_dir(&c.home, &opened.run, &opened.entry);
@@ -351,6 +366,18 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         facts,
         _lock: lock,
     })
+}
+
+/// `--name`, trimmed: 1 to 80 characters and no control character, the rule the approval page
+/// holds it to.
+fn agent_name(raw: Option<&str>) -> Result<Option<&str>, Stop> {
+    let Some(name) = raw.map(str::trim) else {
+        return Ok(None);
+    };
+    let fits =
+        (1..=80).contains(&name.chars().count()) && !name.contains(|c: char| c.is_ascii_control());
+    fits.then_some(Some(name))
+        .ok_or_else(|| stop(text::NAME_RULE.to_owned()))
 }
 
 /// The deadline is the server's seconds left on the boot clock, put on the wall clock at the same
@@ -552,6 +579,20 @@ pub(super) fn session_id() -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The name is trimmed first, then counted in characters, not bytes, as the approval page
+    /// counts it; a control character inside it is refused.
+    #[test]
+    fn the_agent_name_is_trimmed_and_counted_in_characters() {
+        let name = |s: &str| super::agent_name(Some(s)).ok().flatten().map(str::to_owned);
+        assert_eq!(name("  Night Owl\t"), Some("Night Owl".to_owned()));
+        let eighty = "é".repeat(80);
+        assert_eq!(name(&format!(" {eighty} ")), Some(eighty.clone()));
+        for bad in ["", "   ", &format!("{eighty}é"), "a\u{7f}b", "a\nb", "a\0"] {
+            assert!(super::agent_name(Some(bad)).is_err(), "{bad:?}");
+        }
+        assert!(super::agent_name(None).is_ok_and(|n| n.is_none()));
+    }
+
     /// The part's tmux folder is made private and kept when a recover asks again, and is never a
     /// link, a file, a folder others can open or one that cannot be made.
     #[test]

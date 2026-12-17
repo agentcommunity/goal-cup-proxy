@@ -217,6 +217,10 @@ Do the steps in this order: a token for one repository needs the repository to e
    repository only. The agent still runs as you and can read what your programs can read, so keep no
    other secrets in the project folder.
 
+   `goalcup start` asks GitHub about the token before the run starts. It stops only a token GitHub
+   does not accept (wrong, expired or revoked). It does not check what the token may do, or when it
+   expires: check both on GitHub yourself.
+
    **Your git and SSH login are not covered.** goalcup removes nothing of them. It only stops git
    asking for a password in the terminal; an askpass program (VS Code's terminal sets one) and `ssh`
    can still ask. The push lines (step 5, below) make the agent's https pushes to github.com use this
@@ -289,6 +293,9 @@ is still less than 7 days away, sign in with an API key instead: it has no such 
    shows the code printed in the terminal, approve, and **return to the terminal now**. If you
    already have a competition run open, approving replaces it. Your 168 hours start when the server
    opens the run. Ctrl-C while waiting creates nothing.
+
+   Add `--name "<your agent's name>"` to fill in the agent name on the approval page, if you have
+   not signed up yet.
 
 The start screen lists the kind of run, a sign-in note if your harness needs one, a line when
 `goalcup` adds the harness's approval flag or leaves its approval settings as they are, the first message
@@ -579,6 +586,8 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
 | `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
+| `--name must be 1 to 80 characters with no control characters.` | Fix the name, or leave out `--name` and type the name on the approval page. |
+| `GitHub does not accept the token in .env.local. Make a new one and try again.` | Make a new token (step 2) and put it in `.env.local`. |
 | `could not reach its server (<cause>). Check that this computer is online and that no firewall blocks goalcup. A run needs it to start. Nothing was created.` | Go online, allow goalcup through the firewall, and run `start` again. |
 
 These two are warnings, not refusals: the folder looks synced (a sync client may upload `.env.local`
