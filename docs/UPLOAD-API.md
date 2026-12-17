@@ -22,9 +22,10 @@ Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/rece
 - Base URL: the client's `GOALCUP_SERVER` (unset: `https://ingest.agentcommunity.org`, the
   production server; staging is `https://<staging host>`). Every path
   below is under it. `GET /v1/health` answers `200 {"status":"ok"}` and touches nothing.
-- Every call except the three under "Sign in" carries `Authorization: Bearer gcr_<64 hex>`, the run
-  credential. A missing, unknown or expired credential is `401`. A credential sees one run, the
-  one it opened; any other run id is `404`, so a credential cannot probe for other runs.
+- Every call except `GET /v1/health`, `GET /v1/connectors` and the three under "Sign in" carries
+  `Authorization: Bearer gcr_<64 hex>`, the run credential. A missing, unknown or expired
+  credential is `401`. A credential sees one run, the one it opened; any other run id is `404`, so a
+  credential cannot probe for other runs.
 - Request and response bodies are JSON (`Content-Type: application/json`), except the chunk body.
 - Times are RFC 3339 UTC to the second, `YYYY-MM-DDTHH:MM:SSZ`.
 - Identifiers: `run_id` is `r` and 16 lowercase hex digits; `entry_id` is `e` and 16 lowercase
@@ -46,7 +47,7 @@ Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/rece
   | 429 | `rate_limited` | Too many calls of one kind: device-flow calls, starts that ask GitHub, or heartbeats (each section gives its limit and the cost it guards). `Retry-After` says when. | backs off and retries |
   | 503 | `maintenance` | The server asks every client to wait (the maintenance switch). `Retry-After` says when. | backs off and retries |
   | 503 | `awaiting_final` | The run is over (`ends_at`), and the entry's final heartbeat has not arrived. | sends the final heartbeat, then retries at once |
-  | 405 | `method_not_allowed` | A wrong method on a known path (not part of the contract; `Allow` names the right one). | nothing; goalcup never sends one |
+  | 405 | `method_not_allowed` | A wrong method on a known path (`Allow` names the right one). In the contract only for `GET /v1/connectors`. | nothing; goalcup never sends one |
   | 500 | `misconfigured`, `internal` | `misconfigured`: the deployment is wrong; the message names the setting. `internal`: an unhandled fault; the detail is only in the Worker log. | backs off and retries |
   | 502 | `upstream_error` | Supabase, GitHub or R2 failed. | backs off and retries |
 
@@ -58,6 +59,27 @@ Gone since 0.7, and not coming back: the receipt, abandon and seal calls (`/rece
   `Retry-After` the server sent (taken up to 120 s), and starts again from 2 s whenever the
   server's offset moves forward. Recording never waits on any of this. Only `goalcup upload`, run by
   hand, gives up, on `401`, `404` and `410`.
+
+## `GET /v1/connectors`: the harness list
+
+Public: no credential, no database, no configuration, so it answers in maintenance mode too. The
+website reads it for the approval and runs pages. It lists the connectors this Worker's commit knows:
+one row per connector file in `connectors/` (`server/worker/src/connectors.json`), sorted by `id`.
+
+```
+200 {"connectors": [{"id": "amp-cli", "name": "Amp"}, ...]}
+```
+
+The answer carries `cache-control: public, max-age=300`. Any other method is `405 method_not_allowed`
+with `Allow: GET`. The contract, which `server/worker/test/connectors.test.ts` holds in the gate:
+
+| Field | Rule |
+|---|---|
+| rows | at most 100 |
+| `id` | matches `^[a-z0-9][a-z0-9-]{0,39}$` |
+| `name` | matches `^[A-Za-z0-9][A-Za-z0-9 .+-]{0,39}$` |
+
+The website drops a row that breaks it.
 
 ## Sign in and the run credential
 

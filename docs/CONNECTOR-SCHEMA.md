@@ -20,7 +20,7 @@ is the participant's project folder.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `id` | string `[a-z0-9-]{1,32}` | | The connector id: `goalcup start --harness <id>` |
-| `name` | string | | Shown to the participant |
+| `name` | string `^[A-Za-z0-9][A-Za-z0-9 .+-]{0,39}$` | | Shown to the participant, and on the website through [`GET /v1/connectors`](UPLOAD-API.md#get-v1connectors-the-harness-list) (`server/worker/test/connectors.test.ts` holds the pattern) |
 | `program` | string | | The executable, found on the participant's `PATH` |
 | `old_ids` | string list | `[]` | Built-in ids this connector had before. `--harness`, `goalcup continue` and the usage reader take a run that names one as this connector |
 | `checked` | string | none | The build these values were checked on, as `version` parsing reads it (`2.2.2`, no `v`). Named in the line printed when the version cannot be read on a connector with `[[versions]]` rows (no row may match it) |

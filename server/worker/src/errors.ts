@@ -6,7 +6,7 @@ export type ErrorCode =
   | "unauthorized" // 401
   | "forbidden" // 403
   | "not_found" // 404
-  | "method_not_allowed" // 405 (not in the contract; only for a wrong verb on a known path)
+  | "method_not_allowed" // 405: a wrong verb on a known path (in the contract only for GET /v1/connectors)
   | "conflict" // 409
   | "closed" // 410
   | "too_large" // 413
