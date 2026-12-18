@@ -44,6 +44,10 @@ preview_bucket_name = "goalcup-traces-staging"
 EVENT_ID = "goalcup-dryrun-2026"
 NEXT_EVENT_ID = "goalcup-cup-2026"
 NEXT_EVENT_FROM = "2027-01-22T00:00:00Z"
+# The first note goalcup prints for a competition run in EVENT_ID (not NEXT_EVENT_ID), at its open
+# and each continue, so the terminal says a dry run does not count. Empty it if EVENT_ID ever
+# becomes the cup event.
+EVENT_NOTE = "Dry run: this run does not count. Run the same command in the cup's start window for the run that counts."
 PRACTICE_EVENT_ID = "goalcup-practice"
 # Organizer test runs (mode "test"; allowlisted accounts only, enforced by the database). R2 prefix
 # traces/test/, never locked; delete them all with scripts/delete-test-runs.sh.
@@ -144,6 +148,8 @@ preview_bucket_name = "goalcup-traces-staging"
 STAGING = "on"
 # Rows of goal_cup_tracer.events (website migration 20261015120100_goal_cup_tracer_staging_events.sql).
 EVENT_ID = "goalcup-dryrun-staging"
+# As in [vars]: staging's EVENT_ID is a dry run too.
+EVENT_NOTE = "Dry run: this run does not count. Run the same command in the cup's start window for the run that counts."
 # Staging never switches events.
 NEXT_EVENT_ID = ""
 NEXT_EVENT_FROM = ""

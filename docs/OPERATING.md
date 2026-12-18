@@ -17,6 +17,7 @@ pattern such as `~/.pad-keys/<key name>` names no key. This page names secrets o
 | Trace bucket | `goalcup-traces` (lock on `traces/goalcup-cup-2026/` only) | `goalcup-traces-staging` (no lock) | simulated on disk |
 | Usage bucket | `goalcup-usage` (the owner creates it with the production deploy) | `goalcup-usage-staging` | none |
 | Competition event | `EVENT_ID` in `wrangler.toml`: `goalcup-dryrun-2026`, and from `NEXT_EVENT_FROM` on `NEXT_EVENT_ID`: `goalcup-cup-2026` | `goalcup-dryrun-staging` | any |
+| Dry-run note | `EVENT_NOTE`, sent to every competition run in `EVENT_ID` | the same | none |
 | Practice event | `goalcup-practice` (always open, 10-minute runs) | `goalcup-practice-staging` | any |
 | Test event | `test` | `test-staging` | any |
 | Database | the website's Supabase project, schema `goal_cup_tracer` | the same project | JSON state in the simulated bucket |
