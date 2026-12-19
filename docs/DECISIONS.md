@@ -8,7 +8,7 @@ superseded or retired is retained to explain history and references; follow the 
 Entries are short on purpose. The code and its tests are the detail. D1 to D26 are older decisions
 retained for references; some have been superseded or retired.
 
-From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D90
+From goalcup 1.0, read [Owner decisions in force](#owner-decisions-in-force) and D75 to D91
 first; they replace the clauses the status table names.
 
 ## Owner decisions in force
@@ -59,6 +59,10 @@ The owner's decisions for goalcup 1.0. Each points to the entry that carries it.
 
 - The switch to the cup event is scheduled, not done by hand (D89).
 - The start window does not move (D90).
+
+**19 Dec 2026**, owner:
+
+- The dry run ends when the start window opens (D91).
 
 The open list is in [TODO](../TODO.md).
 
@@ -126,7 +130,10 @@ Update this table in the same PR as any entry it lists.
 | D72 | partly superseded | D73 (`goalcup continue` resumes Hermes once model calls are recorded; setup removes the stale CA file) |
 | D73 | partly superseded | D75, D84 (the sentence on the daemon and the control API) |
 | D74 | partly superseded | D81 (the host rule and the tunnel list), D79 (the tunnel list's row cap) |
-| D75 to D90 | current | |
+| D75 to D88 | current | |
+| D89 | partly superseded | D91 (the switch time) |
+| D90 | partly superseded | D91 (the dry-run row's close) |
+| D91 | current | |
 
 ## D1. No API proxy. The harness's own transcript is the evidence.
 
@@ -1500,6 +1507,8 @@ A step that must happen at a set time during the event is a value the deployed W
 holds, never a task for a person or an agent on the day. The start window does not move (D90),
 so `NEXT_EVENT_FROM` stays ([Worker README](../server/worker/README.md#event_id-switch)).
 
+*Superseded in part by D91: the switch happens the moment the start window opens, not the day before.*
+
 ## D90. The start window does not move.
 
 *10 Dec 2026, owner ("we wont move the start window ... lock it").*
@@ -1509,4 +1518,26 @@ it as final. Three things hold it and agree: the `goalcup-cup-2026` row of the w
 table (read on 10 Dec 2026: opens 23 January 2027 00:00 UTC, closes 24 January 2027 00:00 UTC, 168-hour
 runs), the dry-run row's close at 22 January 2027 00:00 UTC, and the Worker's `NEXT_EVENT_FROM` (D89).
 A change to any of them is a change to this entry first.
+
+*Superseded in part by D91: the dry-run row closes, and `NEXT_EVENT_FROM` falls, at 23 January 2027
+00:00 UTC, the moment the start window opens.*
+
+## D91. The dry run ends when the start window opens.
+
+*19 Dec 2026, owner ("why dead day? nope should alawyas work but only in the set deadline it's a real
+run. ... let's not over complicate").*
+
+The dry-run period ends at the moment the start window opens, 23 January 2027, 00:00 UTC. Before it,
+a competition start is a dry run; inside the window it is the real run. So a competition start
+always works before the window closes. With the switch the day before, every start on 22 January
+was refused ("not open yet"). After the window closes nothing changes: new competition starts are
+refused, practice runs always work.
+
+This changes the time in D89 and the dry-run row's close named in D90. The start window itself does
+not move. Three values must agree again: the Worker's `NEXT_EVENT_FROM`, the dry-run row's close in
+the website's database, and the website's own constant.
+
+Either change alone is harmless: 22 January stays a dead day until both the Worker and the database
+hold the new time. At the moment of the switch, a clock difference between the Worker and the
+database can refuse a start for a moment; running the command again works.
 

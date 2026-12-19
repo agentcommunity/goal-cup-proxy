@@ -37,13 +37,13 @@ preview_bucket_name = "goalcup-traces-staging"
 # Which event new competition runs belong to, and which one practice runs belong to (rows of
 # goal_cup_tracer.events). One deployment serves one of each: the dry run now. From NEXT_EVENT_FROM
 # on, new competition runs belong to NEXT_EVENT_ID instead: the Worker switches to the cup event by
-# itself, with no deploy on the day (README "EVENT_ID switch"). The time is 00:00 UTC on the day
-# before the start window opens (docs/RULES.md). Not before: the dry-run window closes at that
-# moment, and the cup window opens at the start window's opening time. If the start window moves,
-# move NEXT_EVENT_FROM with it (test/config.test.ts pins both values).
+# itself, with no deploy on the day (README "EVENT_ID switch"). The time is the moment the start
+# window opens (docs/RULES.md): the dry-run window closes and the cup window opens at that same
+# moment, so a competition start works at every time before the window closes. If the start window
+# moves, move NEXT_EVENT_FROM with it (test/config.test.ts pins both values).
 EVENT_ID = "goalcup-dryrun-2026"
 NEXT_EVENT_ID = "goalcup-cup-2026"
-NEXT_EVENT_FROM = "2027-01-22T00:00:00Z"
+NEXT_EVENT_FROM = "2027-01-23T00:00:00Z"
 # The first note goalcup prints for a competition run in EVENT_ID (not NEXT_EVENT_ID), at its open
 # and each continue, so the terminal says a dry run does not count. Empty it if EVENT_ID ever
 # becomes the cup event.

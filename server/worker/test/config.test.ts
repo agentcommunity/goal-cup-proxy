@@ -415,13 +415,13 @@ test("without EVENT_NOTE a dry run's answers carry no notes of their own", async
   }
 });
 
-test("production switches to the cup event by itself, the day before the start window opens; staging never switches", () => {
+test("production switches to the cup event by itself, the moment the start window opens; staging never switches", () => {
   const tables = wranglerTables();
   const env = { ...baseEnv, ...tables.vars } as unknown as Env;
   assert.equal(tables.vars!.EVENT_ID, "goalcup-dryrun-2026");
-  // RULES' timeline: the start window opens 23 January 2027, 00:00 UTC. The dry-run window closes
-  // at 00:00 UTC the day before, so the switch at that moment leaves no hour in which the old event answers.
-  assert.deepEqual(readConfig(env).nextEvent, { id: "goalcup-cup-2026", from: Date.parse("2027-01-22T00:00:00Z") });
+  // RULES' timeline: the start window opens 23 January 2027, 00:00 UTC. The dry-run window closes at
+  // that same moment, so a competition start works at every time before the start window closes.
+  assert.deepEqual(readConfig(env).nextEvent, { id: "goalcup-cup-2026", from: Date.parse("2027-01-23T00:00:00Z") });
   assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_ID, "");
   assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_FROM, "");
 });
