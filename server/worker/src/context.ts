@@ -16,6 +16,8 @@ export interface Config {
   nextEvent: { id: string; from: number } | undefined;
   /** EVENT_NOTE: the first note of a competition run in `eventId`; undefined: none. */
   eventNote: string | undefined;
+  /** NEXT_EVENT_NOTE: the same for a competition run in `nextEvent.id`; undefined: none. */
+  nextEventNote: string | undefined;
   practiceEventId: string;
   /** The event of organizer test runs (TEST_EVENT_ID); undefined: no test runs here. */
   testEventId: string | undefined;
@@ -125,12 +127,12 @@ function nextEvent(env: Env): Config["nextEvent"] {
   return { id, from: Date.parse(from) };
 }
 
-/** EVENT_NOTE: empty or unset is none; one goalcup could not print as a note stops every call. */
-function eventNote(env: Env): string | undefined {
-  const raw = env.EVENT_NOTE ?? "";
+/** EVENT_NOTE or NEXT_EVENT_NOTE: empty or unset is none; one goalcup could not print as a note stops every call. */
+function eventNote(env: Env, name: "EVENT_NOTE" | "NEXT_EVENT_NOTE"): string | undefined {
+  const raw = env[name] ?? "";
   if (raw === "") return undefined;
   const problem = noteProblem(raw);
-  if (problem !== null) throw misconfigured(`EVENT_NOTE: ${problem}.`);
+  if (problem !== null) throw misconfigured(`${name}: ${problem}.`);
   return raw;
 }
 
@@ -156,7 +158,8 @@ export function readConfig(env: Env): Config {
   return {
     eventId: env.EVENT_ID,
     nextEvent: nextEvent(env),
-    eventNote: eventNote(env),
+    eventNote: eventNote(env, "EVENT_NOTE"),
+    nextEventNote: eventNote(env, "NEXT_EVENT_NOTE"),
     practiceEventId: env.PRACTICE_EVENT_ID,
     testEventId: env.TEST_EVENT_ID === "" ? undefined : env.TEST_EVENT_ID,
     runSeconds: testOnlySeconds(env, "RUN_SECONDS") ?? positiveNumber("RUN_HOURS", env.RUN_HOURS, 168, "hours", 24 * 365) * 3600,

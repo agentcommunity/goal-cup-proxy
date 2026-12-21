@@ -1537,7 +1537,14 @@ This changes the time in D89 and the dry-run row's close named in D90. The start
 not move. Three values must agree again: the Worker's `NEXT_EVENT_FROM`, the dry-run row's close in
 the website's database, and the website's own constant.
 
-Either change alone is harmless: 22 January stays a dead day until both the Worker and the database
-hold the new time. At the moment of the switch, a clock difference between the Worker and the
-database can refuse a start for a moment; running the command again works.
+Before 22 January 2027, 00:00 UTC, either change alone changes nothing. Both must be live by then:
+with only one, every competition start on 22 January is refused (with only the new switch time, in
+the words "after the start window you can only `goalcup continue` your run", which are wrong for
+that day). No combination puts a run in the wrong event.
+
+One clock decides: the Worker picks the event and sends the start time, and the database checks
+that time against the row. A start at 22 January 23:59:59 is a dry run, one at 23 January 00:00:00
+is the competition run. The approval page reads its own clock when it loads, so a page opened just
+before the switch can say "dry run" for a start that becomes the competition run. `EVENT_NOTE` and
+`NEXT_EVENT_NOTE` make the terminal say which it became.
 

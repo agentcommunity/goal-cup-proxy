@@ -17,6 +17,7 @@ export interface Env {
    * whose event is EVENT_ID; never for NEXT_EVENT_ID, practice or test. Empty or unset: none.
    */
   EVENT_NOTE?: string;
+  NEXT_EVENT_NOTE?: string;
   /** Event that practice runs belong to, e.g. "practice". */
   PRACTICE_EVENT_ID: string;
   /** Event that organizer test runs belong to (mode `test`); unset: this server opens no test run. */

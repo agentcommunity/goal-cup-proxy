@@ -242,13 +242,15 @@ const runView = (ctx: Ctx, run: RunRow, { entry_id }: EntryRow, notes: string[])
 });
 
 /**
- * The server's notes for this run: EVENT_NOTE first when it is a competition run in EVENT_ID (by its
- * stored event, so a dry run continued after the switch still says so), then the advisories for this
+ * The server's notes for this run: EVENT_NOTE first when it is a competition run in EVENT_ID, or
+ * NEXT_EVENT_NOTE when it is one in NEXT_EVENT_ID (by its stored event, so a dry run continued after
+ * the switch still says so), then the advisories for this
  * connector, harness version and OS (src/notes.ts). An OS that is not a string is none.
  */
 function notesFor(ctx: Ctx, run: RunRow, fields: { connector_id: string; harness_version: string }, os: unknown): string[] {
-  const { eventNote, eventId, advisories } = ctx.cfg;
-  const first = eventNote !== undefined && run.mode === "competition" && run.event_id === eventId ? [eventNote] : [];
+  const { eventNote, nextEventNote, eventId, nextEvent, advisories } = ctx.cfg;
+  const own = run.mode !== "competition" ? undefined : run.event_id === eventId ? eventNote : run.event_id === nextEvent?.id ? nextEventNote : undefined;
+  const first = own === undefined ? [] : [own];
   const rest = pickNotes(advisories, { connector: fields.connector_id, harnessVersion: fields.harness_version, os: typeof os === "string" ? os : "" });
   return [...first, ...rest].slice(0, NOTES_MAX);
 }

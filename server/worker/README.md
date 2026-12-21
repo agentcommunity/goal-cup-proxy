@@ -169,6 +169,7 @@ Variables (in `wrangler.toml` `[vars]`, or `--var` / `.dev.vars` locally):
 | `EVENT_ID` | none (required) | Event that new competition runs belong to. Lowercase letters, digits, dashes. It becomes part of every R2 key. |
 | `NEXT_EVENT_ID`, `NEXT_EVENT_FROM` | empty (no switch) | From `NEXT_EVENT_FROM` (RFC 3339, `2027-01-23T00:00:00Z`) on, new competition runs belong to `NEXT_EVENT_ID` in place of `EVENT_ID` ([EVENT_ID switch](#event_id-switch)). Runs already open keep their event. Set both or neither: one without the other, or a malformed one, makes every call answer `500 misconfigured`. |
 | `EVENT_NOTE` | empty (none) | A server note sent first in the open and continue answers of every competition run whose stored event is `EVENT_ID`; never for `NEXT_EVENT_ID`, practice or test runs. 1 to 200 characters, no control, zero-width or bidi character; anything else makes every call answer `500 misconfigured`. `wrangler.toml` sets the dry-run note in both blocks. |
+| `NEXT_EVENT_NOTE` | empty (none) | The same for every competition run whose stored event is `NEXT_EVENT_ID`, under the same rules. `wrangler.toml` sets the cup note in `[vars]`; it is empty in staging, which never switches. |
 | `PRACTICE_EVENT_ID` | none (required) | Event that practice runs belong to. |
 | `TEST_EVENT_ID` | none | Event that organizer test runs (mode `test`) belong to. Unset: the server opens no test run (`403`). |
 | `RUN_HOURS` | `168` | A competition run's `deadline_at` = `official_start` + this many hours. |
@@ -462,7 +463,8 @@ The Worker switches from the dry-run event to the cup event by itself. Nobody de
 and `NEXT_EVENT_FROM`: from that time on, every new competition run belongs to the cup event
 (`competitionEvent` in `src/context.ts`). Practice and test runs keep their own events, and a run
 that is already open keeps the event it started in. `EVENT_NOTE` tells every competition run in
-`EVENT_ID` that it is a dry run, at its open and each continue; a run in the cup event never gets it.
+`EVENT_ID` that it is a dry run, at its open and each continue; `NEXT_EVENT_NOTE` tells every one in
+`NEXT_EVENT_ID` that it is the competition run. The Worker's clock decides which a start became.
 
 `NEXT_EVENT_FROM` is the moment the start window opens (the start is stated once, in
 [RULES](../../docs/RULES.md#timeline)). The start windows are database rows (website migration
@@ -491,7 +493,7 @@ On the switch day, to see it happened (nothing here is needed for it to happen):
    opens, from RULES.md; fill it in when you run the query.)
 
 By hand, if the switch must happen at another time: set `EVENT_ID = "goalcup-cup-2026"` in
-`wrangler.toml` `[vars]` (not `[env.staging.vars]`), empty the two `NEXT_EVENT` values and `EVENT_NOTE`, merge the PR
+`wrangler.toml` `[vars]` (not `[env.staging.vars]`), empty the two `NEXT_EVENT` values, set `EVENT_NOTE` to the text of `NEXT_EVENT_NOTE` and empty that one, merge the PR
 to main and deploy production with every [deploy check](#deploy-checks). If competition runs open in
 the wrong event after the switch time, every cup start is refused ("after the start window ..."):
 they read the dry-run row, which has closed.

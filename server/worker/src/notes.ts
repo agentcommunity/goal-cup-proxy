@@ -1,6 +1,6 @@
 // Server notes: the rows of advisories.json that match a run's connector, harness version and OS,
 // sent as `notes` in the open and continue answers (docs/UPLOAD-API.md), after EVENT_NOTE on a run in
-// EVENT_ID (src/runs.ts). goalcup prints each one.
+// EVENT_ID or NEXT_EVENT_NOTE on one in NEXT_EVENT_ID (src/runs.ts). goalcup prints each one.
 
 export interface Advisory {
   /** Each is the exact value, or "*" for any. `version` also matches as a numeric prefix ("0.22" holds 0.22.6). */
@@ -56,7 +56,7 @@ export function validAdvisories(rows: unknown): string | null {
   return null;
 }
 
-/** Null when `note` is a note goalcup may print (an advisory's, or EVENT_NOTE), else the problem. */
+/** Null when `note` is a note goalcup may print (an advisory's, EVENT_NOTE or NEXT_EVENT_NOTE), else the problem. */
 export function noteProblem(note: string): string | null {
   const chars = [...note].length; // characters, as goalcup counts them
   if (chars < 1 || chars > NOTE_MAX_CHARS) return `note must be 1-${NOTE_MAX_CHARS} characters`;
