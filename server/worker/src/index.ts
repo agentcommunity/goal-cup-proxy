@@ -1,8 +1,9 @@
 // Goal Cup upload Worker: routing, maintenance switch, authentication, error mapping, and the
-// 5-minute cron (notices.ts). Contract: docs/UPLOAD-API.md. No framework; eight routes and a health check.
+// 5-minute cron (notices.ts). Contract: docs/UPLOAD-API.md. No framework; eight routes, the connector list and a health check.
 
 import { type Auth, authenticate } from "./auth.ts";
 import { putChunk } from "./chunks.ts";
+import connectors from "./connectors.json" with { type: "json" };
 import { type Ctx, makeCtx } from "./context.ts";
 import { approveDevice, createDevice, pollDevice } from "./device.ts";
 import type { Env } from "./env.ts";
@@ -57,6 +58,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;
   // Liveness only: no database, no configuration, nothing about runs.
   if (path === "/v1/health" && request.method === "GET") return json(200, { status: "ok" });
+  // The harness names the website shows: no database, no configuration, so maintenance does not stop it.
+  if (path === "/v1/connectors") {
+    if (request.method !== "GET") throw new ApiError(405, "method_not_allowed", "That method is not allowed here.", { allow: "GET" });
+    return json(200, { connectors }, { "cache-control": "public, max-age=300" });
+  }
   const matched = route(path);
   if (matched === null) throw new ApiError(404, "not_found", "No such endpoint.");
   if (request.method !== matched.method) {
