@@ -55,8 +55,15 @@ The build uses each default below until the owner answers.
 
 ## Owner, before 23 Jan
 
-- Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)). The Worker fixes merged after
-  v1.2.0 (the cron, a GitHub `401`, the new log lines) are live only after it.
+- Production Worker deploy ([OPERATING](docs/OPERATING.md#deploy)), **before 22 January 2027, 00:00 UTC**.
+  The Worker fixes merged after v1.2.0 (the cron, a GitHub `401`, the new log lines) are live only
+  after it, and so are the switch to the cup event by itself, the switch time of D91, the dry-run
+  and cup notes, and `GET /v1/connectors`. The website shows harness names from that route, and its
+  dry-run row must move in the same days (D91): with only one of the two live, every competition
+  start on 22 January is refused.
+- `goalcup start --name` (pull request 452) is not merged. Merge it after the 1.2.1 tag: it changes
+  `crates/`, so it would invalidate the release rows. Release it only after the website's approval
+  page accepts a link with `&name=`; today's page answers "This link is not valid." to it.
 - The 1.2.1 release: the client fixes merged after v1.2.0 reach participants only through it. `main`
   holds the version and `sh scripts/gate.sh full` passes on it. Left: the release rows on the Mac
   ([OPERATING](docs/OPERATING.md#release-rows-on-the-mac)), their pull request, then
