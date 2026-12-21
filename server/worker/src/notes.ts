@@ -1,5 +1,6 @@
 // Server notes: the rows of advisories.json that match a run's connector, harness version and OS,
-// sent as `notes` in the open and continue answers (docs/UPLOAD-API.md). goalcup prints each one.
+// sent as `notes` in the open and continue answers (docs/UPLOAD-API.md), after EVENT_NOTE on a run in
+// EVENT_ID or NEXT_EVENT_NOTE on one in NEXT_EVENT_ID (src/runs.ts). goalcup prints each one.
 
 export interface Advisory {
   /** Each is the exact value, or "*" for any. `version` also matches as a numeric prefix ("0.22" holds 0.22.6). */
@@ -49,9 +50,16 @@ export function validAdvisories(rows: unknown): string | null {
     const { connector, version, os, note } = row as Advisory;
     if (connector === "" || os === "") return `row ${i}: connector and os must not be empty`;
     if (!/^(\*|\d+(\.\d+)*)$/.test(version)) return `row ${i}: version must be "*" or numbers and dots`;
-    const chars = [...note].length; // characters, as goalcup counts them
-    if (chars < 1 || chars > NOTE_MAX_CHARS) return `row ${i}: note must be 1-${NOTE_MAX_CHARS} characters`;
-    if (/[\p{Cc}\u200B-\u200F\u202A-\u202E\u2066-\u2069]/u.test(note)) return `row ${i}: note has a control, zero-width or bidi character`;
+    const problem = noteProblem(note);
+    if (problem !== null) return `row ${i}: ${problem}`;
   }
+  return null;
+}
+
+/** Null when `note` is a note goalcup may print (an advisory's, EVENT_NOTE or NEXT_EVENT_NOTE), else the problem. */
+export function noteProblem(note: string): string | null {
+  const chars = [...note].length; // characters, as goalcup counts them
+  if (chars < 1 || chars > NOTE_MAX_CHARS) return `note must be 1-${NOTE_MAX_CHARS} characters`;
+  if (/[\p{Cc}\u200B-\u200F\u202A-\u202E\u2066-\u2069]/u.test(note)) return "note has a control, zero-width or bidi character";
   return null;
 }

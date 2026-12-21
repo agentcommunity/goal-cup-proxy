@@ -37,13 +37,19 @@ preview_bucket_name = "goalcup-traces-staging"
 # Which event new competition runs belong to, and which one practice runs belong to (rows of
 # goal_cup_tracer.events). One deployment serves one of each: the dry run now. From NEXT_EVENT_FROM
 # on, new competition runs belong to NEXT_EVENT_ID instead: the Worker switches to the cup event by
-# itself, with no deploy on the day (README "EVENT_ID switch"). The time is 00:00 UTC on the day
-# before the start window opens (docs/RULES.md). Not before: the dry-run window closes at that
-# moment, and the cup window opens at the start window's opening time. If the start window moves,
-# move NEXT_EVENT_FROM with it (test/config.test.ts pins both values).
+# itself, with no deploy on the day (README "EVENT_ID switch"). The time is the moment the start
+# window opens (docs/RULES.md): the dry-run window closes and the cup window opens at that same
+# moment, so a competition start works at every time before the window closes. If the start window
+# moves, move NEXT_EVENT_FROM with it (test/config.test.ts pins both values).
 EVENT_ID = "goalcup-dryrun-2026"
 NEXT_EVENT_ID = "goalcup-cup-2026"
-NEXT_EVENT_FROM = "2027-01-22T00:00:00Z"
+NEXT_EVENT_FROM = "2027-01-23T00:00:00Z"
+# The first note goalcup prints for a competition run in EVENT_ID (not NEXT_EVENT_ID), at its open
+# and each continue, so the terminal says a dry run does not count. Empty it if EVENT_ID ever
+# becomes the cup event. NEXT_EVENT_NOTE is the same for a competition run in NEXT_EVENT_ID, so
+# the terminal says which of the two a start became: the Worker's clock decides, not the page's.
+EVENT_NOTE = "Dry run: this run does not count. For the run that counts, start again inside the start window, with a new, empty repository and token."
+NEXT_EVENT_NOTE = "Cup run: this is your competition run. It counts."
 PRACTICE_EVENT_ID = "goalcup-practice"
 # Organizer test runs (mode "test"; allowlisted accounts only, enforced by the database). R2 prefix
 # traces/test/, never locked; delete them all with scripts/delete-test-runs.sh.
@@ -144,9 +150,12 @@ preview_bucket_name = "goalcup-traces-staging"
 STAGING = "on"
 # Rows of goal_cup_tracer.events (website migration 20261015120100_goal_cup_tracer_staging_events.sql).
 EVENT_ID = "goalcup-dryrun-staging"
+# As in [vars]: staging's EVENT_ID is a dry run too.
+EVENT_NOTE = "Dry run: this run does not count. For the run that counts, start again inside the start window, with a new, empty repository and token."
 # Staging never switches events.
 NEXT_EVENT_ID = ""
 NEXT_EVENT_FROM = ""
+NEXT_EVENT_NOTE = ""
 PRACTICE_EVENT_ID = "goalcup-practice-staging"
 TEST_EVENT_ID = "test-staging"
 RUN_HOURS = "168"
