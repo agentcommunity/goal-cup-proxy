@@ -127,7 +127,7 @@ pub fn begin(home: &Path, server: &Server, ask: &Ask, out: &mut dyn Write) -> Re
     // same `session_id`, so the open is idempotent and the approval is not spent for nothing.
     // A Ctrl-C that lands once the server has opened the run does not undo it: the run is written
     // to disk first, then the participant is told plainly that it was opened and saved.
-    let opened = send(&client, "/v1/runs", &body, true);
+    let opened = send(&client, "/v1/runs", &body, true, out);
     if opened.is_err() && interrupted() {
         return Err(stopped(text::WHY_INTERRUPTED));
     }
@@ -159,14 +159,17 @@ pub fn begin(home: &Path, server: &Server, ask: &Ask, out: &mut dyn Write) -> Re
 }
 
 /// `POST path`, again while the server says to wait for the code's life: a `429` always, and with
-/// `outage` a transport failure or a 5xx too. A `Retry-After` is obeyed (1 to 60 s).
+/// `outage` a transport failure or a 5xx too. A `Retry-After` is obeyed (1 to 60 s). The first
+/// repeat says so on `out`, so a long wait is never silent.
 pub(super) fn send<T: serde::de::DeserializeOwned>(
     client: &ServerClient,
     path: &str,
     body: &Value,
     outage: bool,
+    out: &mut dyn Write,
 ) -> Result<T, ServerError> {
     let until = Instant::now() + Duration::from_secs(MAX_WAIT);
+    let mut first = true;
     loop {
         let e = match client.json("POST", path, Some(body)) {
             Err(e) => e,
@@ -181,6 +184,9 @@ pub(super) fn send<T: serde::de::DeserializeOwned>(
         let now = Instant::now();
         if !again || interrupted() || now >= until {
             return Err(e);
+        }
+        if std::mem::take(&mut first) {
+            let _ = writeln!(out, "{}", text::STILL_TRYING);
         }
         let wait = e.retry_after().unwrap_or(5).clamp(INTERVAL.0, INTERVAL.1);
         nap(Duration::from_secs(wait).min(until - now));
@@ -335,7 +341,7 @@ fn approve(base: &str, ask: &Ask, out: &mut dyn Write) -> Result<String, Stop> {
     let wire = serde_json::to_value(ask.mode).unwrap_or_default();
     let body = json!({"purpose": "run", "mode": wire, "connector_id": ask.connector.id,
         "proxy_version": env!("CARGO_PKG_VERSION")});
-    let made: Made = send(&server, "/v1/device", &body, false)
+    let made: Made = send(&server, "/v1/device", &body, false, out)
         .map_err(|e| server_stop(&e, text::approval_refused))?;
     let wait = made.expires_in.unwrap_or(MAX_WAIT).min(MAX_WAIT);
     let until = Instant::now() + Duration::from_secs(wait);

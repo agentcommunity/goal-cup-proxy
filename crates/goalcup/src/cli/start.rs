@@ -267,7 +267,6 @@ fn check(a: &Args, c: &Ctx) -> Result<Checked, Stop> {
 
 /// Everything from the checks to the launch block; `watchdog::run` takes what it returns.
 pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready, Stop> {
-    let agent = agent_name(a.name)?;
     let Checked {
         mode,
         prompt,
@@ -309,7 +308,9 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
             "os": std::env::consts::OS,
             "cpus": std::thread::available_parallelism().map_or(0, |n| n.get()),
         }),
-        name: agent,
+        // The website's form is the only judge of the name: it is trimmed, and an empty one is
+        // no name.
+        name: a.name.map(str::trim).filter(|n| !n.is_empty()),
     };
     let opened = approve::begin(&c.home, &c.server, &ask, out)?;
     let entry_dir = super::entry_dir(&c.home, &opened.run, &opened.entry);
@@ -366,18 +367,6 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         facts,
         _lock: lock,
     })
-}
-
-/// `--name`, trimmed: 1 to 40 characters and no control character, the rule the approval page
-/// holds it to.
-fn agent_name(raw: Option<&str>) -> Result<Option<&str>, Stop> {
-    let Some(name) = raw.map(str::trim) else {
-        return Ok(None);
-    };
-    let fits =
-        (1..=40).contains(&name.chars().count()) && !name.contains(|c: char| c.is_ascii_control());
-    fits.then_some(Some(name))
-        .ok_or_else(|| stop(text::NAME_RULE.to_owned()))
 }
 
 /// The deadline is the server's seconds left on the boot clock, put on the wall clock at the same
@@ -579,20 +568,6 @@ pub(super) fn session_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    /// The name is trimmed first, then counted in characters, not bytes, as the approval page
-    /// counts it; a control character inside it is refused.
-    #[test]
-    fn the_agent_name_is_trimmed_and_counted_in_characters() {
-        let name = |s: &str| super::agent_name(Some(s)).ok().flatten().map(str::to_owned);
-        assert_eq!(name("  Night Owl\t"), Some("Night Owl".to_owned()));
-        let forty = "é".repeat(40);
-        assert_eq!(name(&format!(" {forty} ")), Some(forty.clone()));
-        for bad in ["", "   ", &format!("{forty}é"), "a\u{7f}b", "a\nb", "a\0"] {
-            assert!(super::agent_name(Some(bad)).is_err(), "{bad:?}");
-        }
-        assert!(super::agent_name(None).is_ok_and(|n| n.is_none()));
-    }
-
     /// The part's tmux folder is made private and kept when a recover asks again, and is never a
     /// link, a file, a folder others can open or one that cannot be made.
     #[test]

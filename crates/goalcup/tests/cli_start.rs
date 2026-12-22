@@ -752,33 +752,6 @@ fn the_name_flag_is_refused_beside_practice_and_test() {
     }
 }
 
-/// An empty name, one of 81 characters and one with a control character stop the start with the
-/// rule, before any server call and before anything is created.
-#[test]
-fn a_bad_name_is_refused_before_any_server_call() {
-    let fix = Fix::new("{home}/skills", "");
-    let w = FakeWorker::start();
-    let long = "é".repeat(81);
-    for bad in ["", "  ", long.as_str(), "Night\u{7}Owl"] {
-        let a = Args {
-            repo: Some("o/r"),
-            name: Some(bad),
-            connector: Some(&fix.connector),
-            ..Args::default()
-        };
-        let stop = prepare(&a, &fix.ctx(Server::Url(w.url())), &mut Vec::new())
-            .err()
-            .unwrap();
-        assert_eq!(
-            (stop.code, stop.text.as_str()),
-            (1, text::NAME_RULE),
-            "{bad:?}"
-        );
-    }
-    assert_eq!(w.calls(), 0);
-    assert!(!fix.gc().exists());
-}
-
 /// A competition start with `--name` prints the approval address with the name as its last
 /// parameter; the body sent to `/v1/device` is the one sent without a name.
 #[test]
@@ -839,6 +812,34 @@ fn prepare_with_a_name_prints_the_approval_address_with_the_name() {
     let shown = String::from_utf8(out).unwrap();
     let address = "http://127.0.0.1/approve?code=BCDF-GHJK&name=Night%20Owl";
     assert!(shown.lines().any(|l| l.ends_with(address)), "{shown}");
+}
+
+/// `--name` carries no rule here: the website's form judges it. A blank name is no name; a very
+/// long one and one with a control character go on the link, percent-encoded.
+#[test]
+fn prepare_puts_any_name_on_the_link_and_drops_a_blank_one() {
+    let fix = Fix::new("{home}/skills", "");
+    let (api, _) = github(200, r#"{"private":false}"#);
+    let long = "é".repeat(200);
+    let cases = [
+        ("  ", String::new()),
+        ("Night\u{7}Owl", "&name=Night%07Owl".to_owned()),
+        (long.as_str(), format!("&name={}", "%C3%A9".repeat(200))),
+    ];
+    for (name, tail) in cases {
+        let w = FakeWorker::start();
+        let mut ctx = fix.ctx(Server::Url(w.url()));
+        ctx.github_api = api.clone();
+        let a = Args {
+            name: Some(name),
+            ..competition(&fix)
+        };
+        let mut out = Vec::new();
+        prepare(&a, &ctx, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+        let shown = String::from_utf8(out).unwrap();
+        let address = format!("http://127.0.0.1/approve?code=BCDF-GHJK{tail}");
+        assert!(shown.lines().any(|l| l.ends_with(&address)), "{shown}");
+    }
 }
 
 /// GitHub's fake for the token check: every request gets `status` and `body`. Returns its address

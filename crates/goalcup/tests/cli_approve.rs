@@ -187,8 +187,14 @@ fn an_outage_or_429_after_approval_is_waited_out_and_the_run_opens() {
             },
         );
     }
-    let (home, got, _) = start(&url(&w), None, "");
+    let (home, got, shown) = start(&url(&w), None, "");
     let opened = got.unwrap();
+    // The first repeat says goalcup is still trying; later ones say nothing more.
+    assert_eq!(
+        shown.matches(goalcup::cli::text::STILL_TRYING).count(),
+        1,
+        "{shown}"
+    );
     assert!(
         home.path()
             .join("runs")
