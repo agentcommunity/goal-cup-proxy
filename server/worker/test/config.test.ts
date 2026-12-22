@@ -8,6 +8,7 @@ import { getDb, readConfig } from "../src/context.ts";
 import { SupabaseDb } from "../src/db-supabase.ts";
 import type { Env } from "../src/env.ts";
 import { ApiError } from "../src/errors.ts";
+import { NOTES_MAX, NOTE_MAX_CHARS } from "../src/notes.ts";
 import { REPO_URL, parseSafeUint, versionTriple } from "../src/util.ts";
 import { credentialFor, openBody } from "./helpers/client.ts";
 import { inProcess } from "./helpers/inproc.ts";
@@ -49,6 +50,8 @@ test("config defaults and validation", () => {
   assert.deepEqual(readConfig(baseEnv), {
     eventId: "cup",
     nextEvent: undefined,
+    eventNote: undefined,
+    nextEventNote: undefined,
     practiceEventId: "practice",
     testEventId: undefined,
     runSeconds: 168 * 3600,
@@ -348,13 +351,97 @@ test("from NEXT_EVENT_FROM on, a competition run opens in NEXT_EVENT_ID; practic
   }
 });
 
-test("production switches to the cup event by itself, the day before the start window opens; staging never switches", () => {
+test("EVENT_NOTE: empty or unset is none; a value goalcup could not print as a note stops every call", () => {
+  assert.equal(readConfig(baseEnv).eventNote, undefined);
+  assert.equal(readConfig(baseEnv).nextEventNote, undefined);
+  assert.equal(readConfig({ ...baseEnv, NEXT_EVENT_NOTE: "Cup run." }).nextEventNote, "Cup run.");
+  assert.throws(() => readConfig({ ...baseEnv, NEXT_EVENT_NOTE: "two\nlines" }), (e) => e instanceof ApiError && e.code === "misconfigured");
+  assert.equal(readConfig({ ...baseEnv, EVENT_NOTE: "" }).eventNote, undefined);
+  assert.equal(readConfig({ ...baseEnv, EVENT_NOTE: "Dry run." }).eventNote, "Dry run.");
+  assert.equal(readConfig({ ...baseEnv, EVENT_NOTE: "x".repeat(NOTE_MAX_CHARS) }).eventNote, "x".repeat(NOTE_MAX_CHARS));
+  for (const bad of ["x".repeat(NOTE_MAX_CHARS + 1), "\u001b[31mred", "a\u202Eb", "a\u200Bb", "two\nlines"]) {
+    assert.throws(() => readConfig({ ...baseEnv, EVENT_NOTE: bad }), (e) => e instanceof ApiError && e.code === "misconfigured", JSON.stringify(bad));
+  }
+});
+
+test("EVENT_NOTE comes first in the answers of a competition run in EVENT_ID, NEXT_EVENT_NOTE in those of one in NEXT_EVENT_ID, by the run's own event", async () => {
+  const advisory = "Use the newer build.";
+  const p = inProcess("2027-01-21T23:00:00Z", {
+    EVENT_ID: "dry",
+    NEXT_EVENT_ID: "cup-2",
+    NEXT_EVENT_FROM: "2027-01-22T00:00:00Z",
+    TEST_EVENT_ID: "test",
+    EVENT_NOTE: "Dry run.",
+    NEXT_EVENT_NOTE: "Cup run.",
+    ADVISORIES_JSON: JSON.stringify(Array(NOTES_MAX).fill({ connector: "*", version: "*", os: "*", note: advisory })),
+  });
+  const { repo_url: _r, session_id: _s, ...facts } = openBody();
+  const open = async (member: string, mode: "competition" | "practice" | "test") => {
+    const token = await credentialFor(p.api, member, mode);
+    const res = await p.api.call("POST", "/v1/runs", { token, json: openBody({ session_id: `s-${member}` }) });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return { token, run_id: res.body.run_id as string, entry_id: res.body.entry_id as string, notes: res.body.notes as string[] };
+  };
+  const cont = async (run: { token: string; run_id: string; entry_id: string }, session: string) => {
+    const res = await p.api.call("POST", `/v1/runs/${run.run_id}/continue`, {
+      token: run.token,
+      json: { ...facts, previous_entry_id: run.entry_id, session_id: session },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body.notes as string[];
+  };
+  const withNote = ["Dry run.", ...Array(NOTES_MAX - 1).fill(advisory)];
+  const without = Array(NOTES_MAX).fill(advisory);
+  try {
+    const dry = await open("dry", "competition");
+    assert.deepEqual(dry.notes, withNote); // first, and the total stays at NOTES_MAX
+    assert.deepEqual((await open("practice", "practice")).notes, without);
+    assert.deepEqual((await open("test", "test")).notes, without);
+
+    p.after(3600); // the switch: the dry run keeps its event, and its note
+    assert.deepEqual(await cont(dry, "c-dry"), withNote);
+    const cupNote = ["Cup run.", ...Array(NOTES_MAX - 1).fill(advisory)];
+    const cup = await open("cup", "competition");
+    assert.deepEqual(cup.notes, cupNote);
+    assert.deepEqual(await cont(cup, "c-cup"), cupNote);
+    assert.deepEqual((await open("practice-2", "practice")).notes, without);
+  } finally {
+    p.stop();
+  }
+});
+
+test("without EVENT_NOTE a dry run's answers carry no notes of their own", async () => {
+  const p = inProcess("2026-11-06T09:00:00Z", { EVENT_NOTE: "" });
+  try {
+    const token = await credentialFor(p.api, "m");
+    const res = await p.api.call("POST", "/v1/runs", { token, json: openBody() });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal("notes" in res.body, false);
+  } finally {
+    p.stop();
+  }
+});
+
+test("production switches to the cup event by itself, the moment the start window opens; staging never switches", () => {
   const tables = wranglerTables();
   const env = { ...baseEnv, ...tables.vars } as unknown as Env;
   assert.equal(tables.vars!.EVENT_ID, "goalcup-dryrun-2026");
-  // RULES' timeline: the start window opens 23 January 2027, 00:00 UTC. The dry-run window closes
-  // at 00:00 UTC the day before, so the switch at that moment leaves no hour in which the old event answers.
-  assert.deepEqual(readConfig(env).nextEvent, { id: "goalcup-cup-2026", from: Date.parse("2027-01-22T00:00:00Z") });
+  // RULES' timeline: the start window opens 23 January 2027, 00:00 UTC. The dry-run window closes at
+  // that same moment, so a competition start works at every time before the start window closes.
+  assert.deepEqual(readConfig(env).nextEvent, { id: "goalcup-cup-2026", from: Date.parse("2027-01-23T00:00:00Z") });
   assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_ID, "");
   assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_FROM, "");
+});
+
+test("both blocks tell a dry run's participant so, with a note goalcup can print", () => {
+  const tables = wranglerTables();
+  for (const block of ["vars", "env.staging.vars"]) {
+    const vars = tables[block]!;
+    assert.match(vars.EVENT_ID!, /dryrun/, block); // empty EVENT_NOTE before EVENT_ID ever names the cup event
+    const env = { ...baseEnv, ...vars } as unknown as Env;
+    assert.match(readConfig(env).eventNote ?? "", /^Dry run: this run does not count\./, block);
+  }
+  // The cup event's note only where there is a switch to it: production.
+  assert.match(readConfig({ ...baseEnv, ...tables.vars } as unknown as Env).nextEventNote ?? "", /^Cup run: .* It counts\.$/);
+  assert.equal(tables["env.staging.vars"]!.NEXT_EVENT_NOTE, "");
 });

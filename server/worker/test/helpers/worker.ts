@@ -82,6 +82,7 @@ async function startOnce(vars: Record<string, string>): Promise<StartResult> {
   const allVars: Record<string, string> = {
     DB_BACKEND: "local",
     GITHUB_CHECK: "off",
+    EVENT_NOTE: "", // wrangler.toml's dry-run note; test/config.test.ts covers it
     ...vars,
   };
   const args = [
