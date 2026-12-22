@@ -264,8 +264,8 @@ pub fn approval_intro(mode: RunMode, name: &str) -> String {
     };
     format!(
         "Approve {what} of {name} in your browser. Every run asks for its own approval; that is normal. \
-         The page asks you to sign in to Agent Community, or to join if you have no account, and then \
-         brings you back."
+         If you are signed out, the page first asks you to sign in to Agent Community, or to join if \
+         you have no account, and then brings you back."
     )
 }
 
