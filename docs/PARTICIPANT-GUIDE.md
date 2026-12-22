@@ -586,7 +586,7 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
 | `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
-| `--name must be 1 to 80 characters with no control characters.` | Fix the name, or leave out `--name` and type the name on the approval page. |
+| `--name must be 1 to 40 characters with no control characters.` | Fix the name, or leave out `--name` and type the name on the approval page. |
 | `GitHub does not accept the token in .env.local. Make a new one and try again.` | Make a new token (step 2) and put it in `.env.local`. |
 | `could not reach its server (<cause>). Check that this computer is online and that no firewall blocks goalcup. A run needs it to start. Nothing was created.` | Go online, allow goalcup through the firewall, and run `start` again. |
 

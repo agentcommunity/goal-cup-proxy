@@ -1336,7 +1336,7 @@ pub fn no_prompts_left(name: &str) -> String {
 pub const NEEDS_REPO: &str = "a competition run needs --repo <owner>/<name>, its new, empty, public \
 GitHub repository. To try goalcup first with no GitHub, run: goalcup start --practice";
 
-pub const NAME_RULE: &str = "--name must be 1 to 80 characters with no control characters.";
+pub const NAME_RULE: &str = "--name must be 1 to 40 characters with no control characters.";
 
 pub const TOKEN_REFUSED: &str =
     "GitHub does not accept the token in .env.local. Make a new one and try again.";
