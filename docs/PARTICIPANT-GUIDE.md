@@ -31,9 +31,11 @@ It has eight commands: `setup`, `start`, `continue`, `recover`, `status`, `seal`
   does not check for that.
 - `git`, and a GitHub account for the competition run.
 - A harness from [the harness list](harnesses/README.md) ([not on it?](harnesses/README.md#not-on-the-list)), or [your own agent loop](harnesses/homemade-cli.md), and the account or API key it uses.
-- An Agent Community account signed up at [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup),
-  where you hand in your two videos (a setup video before the run, a demo after it) and the
-  questionnaire ([RULES](RULES.md#submission)).
+- An Agent Community account. It is free: make it before the day at
+  [agentcommunity.org](https://agentcommunity.org) with "Join the community". Registering for the
+  event on Luma does not create it. You hand in your two videos (a setup video before the run, a
+  demo after it) and the questionnaire at
+  [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup) ([RULES](RULES.md#submission)).
 
 ## 2. Install
 
@@ -290,13 +292,16 @@ is still less than 7 days away, sign in with an API key instead: it has no such 
 
    It checks the folder and that the repository is public and empty. A wrong folder costs you
    nothing: it stops, lists every problem with its fix and ends with "Nothing was created."
-   ([Appendix A](#appendix-a-start-refusals)). Then it opens the approval page. Check that the page
-   shows the code printed in the terminal, approve, and **return to the terminal now**. If you
-   already have a competition run open, approving replaces it. Your 168 hours start when the server
-   opens the run. Ctrl-C while waiting creates nothing.
+   ([Appendix A](#appendix-a-start-refusals)). Then it opens the approval page. The page first asks
+   you to sign in, or to join if you have no account, and brings you back. The first time, it asks
+   you to accept the Goal Cup terms. For a start inside the start window, if you have not signed up
+   yet, it asks you to name your agent and sign up: a short form on the same page. Check that the
+   page shows the code printed in the terminal, approve, and **return to the terminal now**. The
+   code lasts 15 minutes; if it expires, run the command again: nothing is lost. If you already
+   have a competition run open, approving replaces it. Your 168 hours start when the server opens
+   the run. Ctrl-C while waiting creates nothing.
 
-   Add `--name "<your agent's name>"` to fill in the agent name on the approval page, if you have
-   not signed up yet.
+   Add `--name "<your agent's name>"` to fill in the agent name on that form.
 
 The start screen lists the kind of run, a sign-in note if your harness needs one, a line when
 `goalcup` adds the harness's approval flag or leaves its approval settings as they are, the first message
@@ -348,7 +353,7 @@ It reads the run's files and never asks the recorder, so it works while a run re
 ends and after a crash. A running block looks like this:
 
 ```
-Your competition run with Claude Code: recording.
+Your run with Claude Code: recording.
   Ends: Sat 14 Nov, 10:12 CET (09:12 UTC), 95 h 10 min left.
   Claude Code: running.
   Recording: on.
@@ -587,7 +592,6 @@ Every folder problem is listed in one refusal, then "Nothing was created." Fix e
 | `goalcup cannot tell where to keep your runs: HOME is not set to a full path.` | Set `HOME`, or `GOALCUP_HOME`, to a full path outside your project. |
 | `"<file>" sets <key>, which goalcup cannot run with. Remove it, then run this again.` | Remove that setting from the file named. The line names the file and key, never the value. |
 | `a run uses "<home>" now. Run this again once it has ended.` | One run at a time can use a harness home. |
-| `--name must be 1 to 40 characters with no control characters.` | Fix the name, or leave out `--name` and type the name on the approval page. |
 | `GitHub does not accept the token in .env.local. Make a new one and try again.` | Make a new token (step 2) and put it in `.env.local`. |
 | `could not reach its server (<cause>). Check that this computer is online and that no firewall blocks goalcup. A run needs it to start. Nothing was created.` | Go online, allow goalcup through the firewall, and run `start` again. |
 
@@ -595,9 +599,11 @@ These two are warnings, not refusals: the folder looks synced (a sync client may
 and your token), and a folder is on NFS or SMB, where file locks may not hold. A synced folder is
 found by name (Dropbox, OneDrive, Google Drive, iCloud), so keep out of Desktop and Documents anyway.
 
-The server checks, when it opens the run, that the repository is public and empty and that the run
-is inside the start window. Its refusal text is shown after "goalcup: The server did not open the run: ". An approval can fail
-(denied, expired or interrupted); run the command again.
+The server checks, when it opens the run, that the repository is public and empty, that no other
+member's run uses it, that you accepted the Goal Cup terms, that the run is inside the start window,
+and, for a start inside the window, that you signed up. Its refusal text is shown after "goalcup:
+The server did not open the run: ". An approval can fail (cancelled, expired or interrupted); run
+the command again.
 
 ## Appendix B: gap reasons in plain words
 
