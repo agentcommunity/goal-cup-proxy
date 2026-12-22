@@ -77,6 +77,8 @@ pub struct Ask<'a> {
     pub hosts: &'a crate::connector::HostList,
     /// A flat object of machine facts (`os`, `cpus`).
     pub machine: Value,
+    /// The agent name for the approval page's sign-up form: put on the link, never sent.
+    pub name: Option<&'a str>,
 }
 
 /// An opened run. `deadline` is the server's `seconds_left` added to the boot clock at the moment
@@ -125,7 +127,7 @@ pub fn begin(home: &Path, server: &Server, ask: &Ask, out: &mut dyn Write) -> Re
     // same `session_id`, so the open is idempotent and the approval is not spent for nothing.
     // A Ctrl-C that lands once the server has opened the run does not undo it: the run is written
     // to disk first, then the participant is told plainly that it was opened and saved.
-    let opened = send(&client, "/v1/runs", &body, true);
+    let opened = send(&client, "/v1/runs", &body, true, out);
     if opened.is_err() && interrupted() {
         return Err(stopped(text::WHY_INTERRUPTED));
     }
@@ -157,14 +159,17 @@ pub fn begin(home: &Path, server: &Server, ask: &Ask, out: &mut dyn Write) -> Re
 }
 
 /// `POST path`, again while the server says to wait for the code's life: a `429` always, and with
-/// `outage` a transport failure or a 5xx too. A `Retry-After` is obeyed (1 to 60 s).
+/// `outage` a transport failure or a 5xx too. A `Retry-After` is obeyed (1 to 60 s). The first
+/// repeat says so on `out`, so a long wait is never silent.
 pub(super) fn send<T: serde::de::DeserializeOwned>(
     client: &ServerClient,
     path: &str,
     body: &Value,
     outage: bool,
+    out: &mut dyn Write,
 ) -> Result<T, ServerError> {
     let until = Instant::now() + Duration::from_secs(MAX_WAIT);
+    let mut first = true;
     loop {
         let e = match client.json("POST", path, Some(body)) {
             Err(e) => e,
@@ -179,6 +184,9 @@ pub(super) fn send<T: serde::de::DeserializeOwned>(
         let now = Instant::now();
         if !again || interrupted() || now >= until {
             return Err(e);
+        }
+        if std::mem::take(&mut first) {
+            let _ = writeln!(out, "{}", text::STILL_TRYING);
         }
         let wait = e.retry_after().unwrap_or(5).clamp(INTERVAL.0, INTERVAL.1);
         nap(Duration::from_secs(wait).min(until - now));
@@ -279,18 +287,7 @@ pub(super) fn random_id(first: char) -> String {
 /// the server is told. A GitHub that cannot answer does not stop the start: the server asks again
 /// when it opens the run.
 pub fn check_repo(api: &str, repo: &str) -> Result<String, Stop> {
-    let ok = |s: &str, extra: &str| {
-        !s.is_empty()
-            && s != "."
-            && s != ".."
-            && s.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || b"-".contains(&b) || extra.as_bytes().contains(&b)
-            })
-    };
-    let named = repo
-        .split_once('/')
-        .is_some_and(|(o, n)| ok(o, "") && ok(n, "_."));
-    if !named {
+    if !named(repo) {
         return Err(refuse(text::repo_name(repo)));
     }
     let github = ServerClient::new(api, None);
@@ -308,13 +305,43 @@ pub fn check_repo(api: &str, repo: &str) -> Result<String, Stop> {
     Ok(format!("https://github.com/{repo}"))
 }
 
+/// `<owner>/<name>` in the characters GitHub allows, so it is safe in a request path.
+fn named(repo: &str) -> bool {
+    let ok = |s: &str, extra: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || b"-".contains(&b) || extra.as_bytes().contains(&b)
+            })
+    };
+    repo.split_once('/')
+        .is_some_and(|(o, n)| ok(o, "") && ok(n, "_."))
+}
+
+/// The push token, asked of GitHub with one `GET /repos/{repo}`: only a `401` (a token GitHub
+/// does not accept: wrong, expired or revoked) stops the start. Any other answer, or none, lets
+/// it go on. Whether the token may push or lasts the run is not checked: GitHub documents no
+/// answer that says so. The token goes in the request header only, and no error text holds it.
+pub fn check_token(api: &str, repo: &str, token: &str) -> Result<(), Stop> {
+    // A bad name is `check_repo`'s refusal; the token is never sent to a path it did not check.
+    if !named(repo) || token.is_empty() {
+        return Ok(());
+    }
+    let github = ServerClient::new(api, Some(Token::new(token)));
+    match github.json::<Value, ()>("GET", &format!("/repos/{repo}"), None) {
+        Err(ServerError::Status { status: 401, .. }) => Err(refuse(text::TOKEN_REFUSED.to_owned())),
+        _ => Ok(()),
+    }
+}
+
 /// Step 4: ask for the code, show it, and wait for the answer. Returns the run credential.
 fn approve(base: &str, ask: &Ask, out: &mut dyn Write) -> Result<String, Stop> {
     let server = ServerClient::new(base, None);
     let wire = serde_json::to_value(ask.mode).unwrap_or_default();
     let body = json!({"purpose": "run", "mode": wire, "connector_id": ask.connector.id,
         "proxy_version": env!("CARGO_PKG_VERSION")});
-    let made: Made = send(&server, "/v1/device", &body, false)
+    let made: Made = send(&server, "/v1/device", &body, false, out)
         .map_err(|e| server_stop(&e, text::approval_refused))?;
     let wait = made.expires_in.unwrap_or(MAX_WAIT).min(MAX_WAIT);
     let until = Instant::now() + Duration::from_secs(wait);
@@ -322,6 +349,7 @@ fn approve(base: &str, ask: &Ask, out: &mut dyn Write) -> Result<String, Stop> {
     if !good_code(&made) || parse_server(address.split('?').next()).is_err() {
         return Err(broke(text::bad_answer()));
     }
+    let address = &with_name(address, ask.name);
     let mut say = |line: String| {
         let _ = writeln!(out, "{line}");
     };
@@ -425,6 +453,24 @@ fn server_stop(e: &ServerError, refused: fn(&str) -> String) -> Stop {
     }
 }
 
+/// `address` with `name=<name>` added, every byte outside `A-Z a-z 0-9 - . _ ~` percent-encoded;
+/// unchanged without a name.
+pub fn with_name(address: &str, name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return address.to_owned();
+    };
+    let sep = if address.contains('?') { '&' } else { '?' };
+    let encoded: String = (name.bytes())
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("{address}{sep}name={encoded}")
+}
+
 /// Opens `url` in the browser unless `GOALCUP_NO_BROWSER=1` or it is not an https link (the real
 /// approval page always is; a test server's `http://127.0.0.1/...` never opens a tab); whether a
 /// program started.
@@ -489,7 +535,26 @@ impl Drop for Ctrl {
 
 #[cfg(test)]
 mod tests {
-    use super::openable;
+    use super::{openable, with_name};
+
+    #[test]
+    fn the_agent_name_rides_on_the_approval_link_percent_encoded() {
+        let link = "https://x/goalcup/approve?code=ABCD-EFGH";
+        assert_eq!(
+            with_name(link, Some("Night Owl")),
+            "https://x/goalcup/approve?code=ABCD-EFGH&name=Night%20Owl"
+        );
+        assert_eq!(with_name(link, None), link);
+        assert_eq!(
+            with_name(link, Some("a&b=c#d é")),
+            format!("{link}&name=a%26b%3Dc%23d%20%C3%A9")
+        );
+        assert_eq!(
+            with_name(link, Some("A-z0.9_~")),
+            format!("{link}&name=A-z0.9_~")
+        );
+        assert_eq!(with_name("https://x/a", Some("n")), "https://x/a?name=n");
+    }
 
     #[test]
     fn only_https_approval_links_open_a_browser() {

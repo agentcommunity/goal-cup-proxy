@@ -4,6 +4,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use common::home::TempHome;
@@ -58,6 +59,8 @@ impl Fix {
             project: self.project.clone(),
             vars: [("PATH".to_owned(), path)].into(),
             server,
+            // Nothing listens there: no test reaches the real GitHub.
+            github_api: "http://127.0.0.1:9".to_owned(),
         }
     }
 
@@ -723,4 +726,249 @@ fn the_unreachable_line_has_one_prefix() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("could not reach its server"), "{err}");
     assert!(!err.contains("goalcup: goalcup"), "{err}");
+}
+
+/// `--name` is for a competition run's sign-up: the parser refuses it beside `--practice` or
+/// `--test`.
+#[test]
+fn the_name_flag_is_refused_beside_practice_and_test() {
+    let fix = Fix::new("{home}/skills", "");
+    for kind in ["--practice", "--test"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_goalcup"))
+            .args(["start", kind, "--name", "x"])
+            .current_dir(&fix.project)
+            .env("GOALCUP_SERVER", "off")
+            .env("GOALCUP_HOME", fix.gc())
+            .env("HOME", fix.t.home())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert!(
+            err.contains("--name") && err.contains("cannot be used"),
+            "{err}"
+        );
+        assert!(!fix.gc().exists(), "{err}");
+    }
+}
+
+/// A competition start with `--name` prints the approval address with the name as its last
+/// parameter; the body sent to `/v1/device` is the one sent without a name.
+#[test]
+fn a_competition_start_puts_the_name_on_the_approval_address_only() {
+    use goalcup::cli::approve::{Ask, begin};
+    use goalcup::cli::{ConnectorSource, RunMode};
+    // GitHub refuses the connection, so the repository check lets the start go on.
+    let (_held, closed) = common::ports::refusing();
+    let api = format!("http://{closed}");
+    let c = ConnectorSource {
+        id: "tester".into(),
+        name: "Tester".into(),
+        source: "builtin".into(),
+    };
+    let start = |name: Option<&str>| {
+        let (w, home, mut out) = (FakeWorker::start(), TempHome::new(), Vec::new());
+        let ask = Ask {
+            mode: RunMode::Competition,
+            connector: &c,
+            connector_sha256: &"0".repeat(64),
+            workspace: Path::new("/work"),
+            session_id: "s",
+            harness_version: Some("1.2.3"),
+            repo: Some("o/r"),
+            github_api: &api,
+            hosts_file: None,
+            hosts: &Default::default(),
+            machine: json!({"os": "linux"}),
+            name,
+        };
+        begin(home.home(), &Server::Url(w.url()), &ask, &mut out)
+            .unwrap_or_else(|s| panic!("{}", s.text));
+        (String::from_utf8(out).unwrap(), w.device_bodies())
+    };
+    let (shown, named) = start(Some("Night Owl"));
+    let address = "http://127.0.0.1/approve?code=BCDF-GHJK&name=Night%20Owl";
+    assert!(shown.lines().any(|l| l.ends_with(address)), "{shown}");
+    let (_, plain) = start(None);
+    assert_eq!(named.len(), 1);
+    assert_eq!(named, plain);
+}
+
+/// The same through `prepare`, the entry `goalcup start` uses: `--name`, trimmed, ends the
+/// approval address it prints.
+#[test]
+fn prepare_with_a_name_prints_the_approval_address_with_the_name() {
+    let fix = Fix::new("{home}/skills", "");
+    let w = FakeWorker::start();
+    let (api, _) = github(200, r#"{"private":false}"#);
+    let mut ctx = fix.ctx(Server::Url(w.url()));
+    ctx.github_api = api;
+    let a = Args {
+        name: Some(" Night Owl "),
+        ..competition(&fix)
+    };
+    let mut out = Vec::new();
+    prepare(&a, &ctx, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+    let shown = String::from_utf8(out).unwrap();
+    let address = "http://127.0.0.1/approve?code=BCDF-GHJK&name=Night%20Owl";
+    assert!(shown.lines().any(|l| l.ends_with(address)), "{shown}");
+}
+
+/// `--name` carries no rule here: the website's form judges it. A blank name is no name; a very
+/// long one and one with a control character go on the link, percent-encoded.
+#[test]
+fn prepare_puts_any_name_on_the_link_and_drops_a_blank_one() {
+    let fix = Fix::new("{home}/skills", "");
+    let (api, _) = github(200, r#"{"private":false}"#);
+    let long = "é".repeat(200);
+    let cases = [
+        ("  ", String::new()),
+        ("Night\u{7}Owl", "&name=Night%07Owl".to_owned()),
+        (long.as_str(), format!("&name={}", "%C3%A9".repeat(200))),
+    ];
+    for (name, tail) in cases {
+        let w = FakeWorker::start();
+        let mut ctx = fix.ctx(Server::Url(w.url()));
+        ctx.github_api = api.clone();
+        let a = Args {
+            name: Some(name),
+            ..competition(&fix)
+        };
+        let mut out = Vec::new();
+        prepare(&a, &ctx, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+        let shown = String::from_utf8(out).unwrap();
+        let address = format!("http://127.0.0.1/approve?code=BCDF-GHJK{tail}");
+        assert!(shown.lines().any(|l| l.ends_with(&address)), "{shown}");
+    }
+}
+
+/// GitHub's fake for the token check: every request gets `status` and `body`. Returns its address
+/// and the head of each request it got.
+fn github(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let (listener, addr) = common::ports::held();
+    let heads = Arc::new(Mutex::new(Vec::new()));
+    let kept = heads.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap_or(0);
+            kept.lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&buf[..n]).into_owned());
+            let _ = write!(
+                s,
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (format!("http://{addr}"), heads)
+}
+
+fn competition(fix: &Fix) -> Args<'_> {
+    Args {
+        repo: Some("o/r"),
+        connector: Some(&fix.connector),
+        ..Args::default()
+    }
+}
+
+/// A token GitHub does not accept (401: bad, expired or revoked) stops a competition start before
+/// the approval is asked, with one line that never holds the token; the token went to GitHub as
+/// the request's bearer, for the run's repository.
+#[test]
+fn a_token_github_does_not_accept_stops_the_start_before_the_approval() {
+    let fix = Fix::new("{home}/skills", "");
+    let w = FakeWorker::start();
+    let (api, heads) = github(401, r#"{"message":"Bad credentials"}"#);
+    let mut ctx = fix.ctx(Server::Url(w.url()));
+    ctx.github_api = api;
+    let mut out = Vec::new();
+    let stop = prepare(&competition(&fix), &ctx, &mut out).err().unwrap();
+    assert_eq!((stop.code, stop.text.as_str()), (1, text::TOKEN_REFUSED));
+    assert_eq!(w.calls(), 0);
+    assert!(!fix.gc().join("runs").exists());
+    let shown = String::from_utf8(out).unwrap() + &stop.text + &logs(fix.t.home());
+    assert!(!shown.contains(TOKEN), "{shown}");
+    let heads = heads.lock().unwrap().clone();
+    assert_eq!(heads.len(), 1, "{heads:?}");
+    let head = heads[0].to_ascii_lowercase();
+    assert!(head.starts_with("get /repos/o/r "), "{head}");
+    let bearer = format!("authorization: bearer {}", TOKEN.to_ascii_lowercase());
+    assert!(head.contains(&bearer), "{head}");
+}
+
+/// Point 3: a check that gets no usable answer never stops a start. Every answer but a 401, and
+/// no answer at all (a refused port; a timeout is the same transport failure), lets it go on.
+#[test]
+fn a_token_check_without_a_refusal_lets_the_start_go_on() {
+    use goalcup::cli::approve::check_token;
+    for (status, body) in [
+        (200, r#"{"permissions":{"push":false}}"#),
+        (200, "not json"),
+        (403, r#"{"message":"API rate limit exceeded"}"#),
+        (404, r#"{"message":"Not Found"}"#),
+        (500, ""),
+        (502, "<html>bad gateway</html>"),
+    ] {
+        let (api, heads) = github(status, body);
+        let got = check_token(&api, "o/r", TOKEN);
+        assert!(got.is_ok(), "{status} {body}: {got:?}");
+        assert_eq!(heads.lock().unwrap().len(), 1, "{status} {body}");
+    }
+    let (_held, closed) = common::ports::refusing();
+    assert!(check_token(&format!("http://{closed}"), "o/r", TOKEN).is_ok());
+}
+
+/// A competition start whose token GitHub accepts, or whose check gets a 500, goes on to the
+/// approval and the open run; the screen and the logs say nothing of the check and never hold
+/// the token.
+#[test]
+fn an_accepted_or_unanswered_token_check_lets_the_competition_start_open_the_run() {
+    for (status, body) in [(200, r#"{"private":false}"#), (500, "")] {
+        let fix = Fix::new("{home}/skills", "");
+        let w = FakeWorker::start();
+        let (api, heads) = github(status, body);
+        let mut ctx = fix.ctx(Server::Url(w.url()));
+        ctx.github_api = api;
+        let mut out = Vec::new();
+        let ready =
+            prepare(&competition(&fix), &ctx, &mut out).unwrap_or_else(|s| panic!("{}", s.text));
+        assert_eq!(ready.facts.run, RUN_ID);
+        let asked = heads.lock().unwrap().clone();
+        assert!(
+            asked[0]
+                .to_ascii_lowercase()
+                .contains("authorization: bearer")
+        );
+        let shown = String::from_utf8(out).unwrap() + &logs(fix.t.home());
+        for said in [text::TOKEN_REFUSED, TOKEN, "HTTP 500", "unreadable"] {
+            assert!(!shown.contains(said), "{status} {said}: {shown}");
+        }
+    }
+}
+
+/// With `GOALCUP_SERVER=off` the repository is not checked, and neither is the token: GitHub
+/// gets no request.
+#[test]
+fn a_local_only_start_never_checks_the_token() {
+    let fix = Fix::new("{home}/skills", "");
+    let (api, heads) = github(401, "");
+    let mut ctx = fix.ctx(Server::Off);
+    ctx.github_api = api;
+    prepare(&competition(&fix), &ctx, &mut Vec::new()).unwrap_or_else(|s| panic!("{}", s.text));
+    assert!(heads.lock().unwrap().is_empty());
+}
+
+/// A practice run has no token of its own: GitHub is never asked.
+#[test]
+fn a_practice_run_never_checks_the_token() {
+    let fix = Fix::new("{home}/skills", "");
+    let w = FakeWorker::start();
+    let (api, heads) = github(401, "");
+    let mut ctx = fix.ctx(Server::Url(w.url()));
+    ctx.github_api = api;
+    prepare(&fix.args(), &ctx, &mut Vec::new()).unwrap_or_else(|s| panic!("{}", s.text));
+    assert!(heads.lock().unwrap().is_empty());
 }

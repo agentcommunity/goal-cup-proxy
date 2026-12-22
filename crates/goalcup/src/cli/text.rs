@@ -263,7 +263,9 @@ pub fn approval_intro(mode: RunMode, name: &str) -> String {
         RunMode::Competition => "your run",
     };
     format!(
-        "Approve {what} of {name} in your browser. Every run asks for its own approval; that is normal."
+        "Approve {what} of {name} in your browser. Every run asks for its own approval; that is normal. \
+         If you are signed out, the page first asks you to sign in to Agent Community, or to join if \
+         you have no account, and then brings you back."
     )
 }
 
@@ -280,8 +282,11 @@ pub fn approval_waiting(minutes: u64) -> String {
     format!("Waiting for your approval (the code expires in {minutes} min; Ctrl-C cancels).")
 }
 
+pub const STILL_TRYING: &str =
+    "The server asked goalcup to wait, or did not answer. Still trying (Ctrl-C cancels).";
+
 pub const APPROVED: &str = "Approved.";
-pub const WHY_DENIED: &str = "it was denied in the browser";
+pub const WHY_DENIED: &str = "you cancelled it in the browser";
 pub const WHY_EXPIRED: &str = "the code expired";
 pub const WHY_INTERRUPTED: &str = "you pressed Ctrl-C";
 
@@ -308,7 +313,7 @@ pub fn opened_then_stopped(run: &str) -> String {
 
 pub fn open_refused(said: &str) -> String {
     format!(
-        "The server did not open the run: {}. {NOTHING_CREATED} Run the command again.",
+        "The server did not open the run: {}. {NOTHING_CREATED}",
         sentence(said)
     )
 }
@@ -600,8 +605,8 @@ pub fn status_head(mode: Option<RunMode>, name: &str, state: &State) -> String {
     let kind = match mode {
         Some(RunMode::Practice) => "practice run",
         Some(RunMode::Test) => "organizer test run",
-        Some(RunMode::Competition) => "competition run",
-        None => "run",
+        // A dry run and the competition run look the same here.
+        Some(RunMode::Competition) | None => "run",
     };
     format!("Your {kind} with {name}: {}.", state.word())
 }
@@ -1335,6 +1340,9 @@ pub fn no_prompts_left(name: &str) -> String {
 // The start screen and its refusals.
 pub const NEEDS_REPO: &str = "a competition run needs --repo <owner>/<name>, its new, empty, public \
 GitHub repository. To try goalcup first with no GitHub, run: goalcup start --practice";
+
+pub const TOKEN_REFUSED: &str =
+    "GitHub does not accept the token in .env.local. Make a new one and try again.";
 
 pub const NO_HARNESS_SAVED: &str = "No harness is set up yet. Run: goalcup setup";
 
