@@ -61,11 +61,11 @@ The build uses each default below until the owner answers.
   and cup notes, and `GET /v1/connectors`. The website shows harness names from that route, and its
   dry-run row must move in the same days (D91): with only one of the two live, every competition
   start on 22 January is refused.
-- `goalcup start --name` (pull request 452) is not merged. Merge it after the 1.2.1 tag: it changes
-  `crates/`, so it would invalidate the release rows. Release it only after the website's approval
-  page accepts a link with `&name=`; today's page answers "This link is not valid." to it.
-- The 1.2.1 release: the client fixes merged after v1.2.0 reach participants only through it. `main`
-  holds the version and `sh scripts/gate.sh full` passes on it. Left: the release rows on the Mac
+- `goalcup start --name` (pull request 452) is part of 1.2.1. Tag 1.2.1 only after the website's
+  approval page accepts a link with `&name=`: open one on the live page with a signed-in account.
+- The 1.2.1 release: the client changes merged after v1.2.0 reach participants only through it. `main`
+  holds the version. Left, after the last merge under `crates/`: `sh scripts/gate.sh full` on that
+  commit (its last pass was before pull request 452), the release rows on the Mac
   ([OPERATING](docs/OPERATING.md#release-rows-on-the-mac)), their pull request, then
   `sh scripts/release.sh tag 1.2.1` ([OPERATING](docs/OPERATING.md#releasing)). The tag is refused
   until those rows are on `main`. It is the first release with an attestation: check it

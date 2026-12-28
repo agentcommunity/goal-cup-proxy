@@ -24,13 +24,15 @@ use crate::pipeline::Mono;
 use crate::watchdog::{self, CaPem, StartFacts};
 
 /// The start arguments. `repo` is `<owner>/<name>`. `test` makes an organizer test run, `practice`
-/// a practice run, neither a competition run (which needs `repo`).
+/// a practice run, neither a competition run (which needs `repo`). `name` only goes on the
+/// approval link, for the sign-up form there.
 #[derive(Default)]
 pub struct Args<'a> {
     pub harness: Option<&'a str>,
     pub practice: bool,
     pub test: bool,
     pub repo: Option<&'a str>,
+    pub name: Option<&'a str>,
     pub prompt: Option<&'a Path>,
     pub connector: Option<&'a Path>,
     pub hosts: Option<&'a Path>,
@@ -42,6 +44,8 @@ pub struct Ctx {
     pub project: PathBuf,
     pub vars: BTreeMap<String, String>,
     pub server: Server,
+    /// GitHub's API address, for the repository and token checks.
+    pub github_api: String,
 }
 
 /// Everything the hand-over needs. `_lock` keeps the machine awake while this lives.
@@ -74,6 +78,7 @@ pub fn run(a: &Args) -> ExitCode {
         project,
         vars: super::env_vars(),
         server,
+        github_api: approve::GITHUB_API.to_owned(),
     };
     if let Some(t) = crate::proxy::proxy_network(&ctx.vars) {
         return fail(&t);
@@ -269,6 +274,14 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         mut plan,
         values,
     } = check(a, c)?;
+    // Before the approval, so a token GitHub refuses never spends one. `folder::check` has
+    // already found exactly one plain `GH_TOKEN=` line for a run with a repository. A local-only
+    // run (`off`) checks neither the repository nor the token.
+    if let (RunMode::Competition, Some(repo), Server::Url(_)) = (mode, a.repo, &c.server) {
+        let env = std::fs::read_to_string(c.project.join(".env.local")).unwrap_or_default();
+        let token = env.lines().find_map(|l| l.strip_prefix("GH_TOKEN="));
+        approve::check_token(&c.github_api, repo, token.unwrap_or_default())?;
+    }
     let name = connector.name.clone();
     let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let (connector_file, hosts_file) = (a.connector.map(absolute), a.hosts.map(absolute));
@@ -288,13 +301,16 @@ pub fn prepare(a: &Args, c: &Ctx, out: &mut dyn std::io::Write) -> Result<Ready,
         session_id: &session_id(),
         harness_version: plan.harness_version.as_deref(),
         repo: a.repo,
-        github_api: approve::GITHUB_API,
+        github_api: &c.github_api,
         hosts_file: hosts_file.as_deref(),
         hosts: &plan.hosts,
         machine: serde_json::json!({
             "os": std::env::consts::OS,
             "cpus": std::thread::available_parallelism().map_or(0, |n| n.get()),
         }),
+        // The website's form is the only judge of the name: it is trimmed, and an empty one is
+        // no name.
+        name: a.name.map(str::trim).filter(|n| !n.is_empty()),
     };
     let opened = approve::begin(&c.home, &c.server, &ask, out)?;
     let entry_dir = super::entry_dir(&c.home, &opened.run, &opened.entry);

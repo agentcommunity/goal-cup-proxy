@@ -233,7 +233,8 @@ pub fn prepare(
             let client = ServerClient::new(base, Some(Token::new(secret)));
             let path = format!("/v1/runs/{}/continue", found.run);
             let _ = writeln!(out, "{}", text::ASKING_SERVER);
-            let got: Next = approve::send(&client, &path, &body, true).map_err(not_continued)?;
+            let got: Next =
+                approve::send(&client, &path, &body, true, out).map_err(not_continued)?;
             if !approve::is_id(&got.entry_id, 'e') {
                 return Err(Stop {
                     text: text::bad_answer(),

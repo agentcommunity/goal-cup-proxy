@@ -262,9 +262,10 @@ disclosure and no-side-channel rules.
 - `goalcup start` is a terminal command. It checks the folder you run it in and your repository,
   opens the run on the server after you approve it, starts the recording proxy, and opens the
   harness in chat mode in that folder. It makes no commit or push there; it only reads git, to seal.
-- **GitHub calls.** `goalcup setup` makes none. `goalcup start` makes a few public, unauthenticated
-  calls to `api.github.com` for the repository check (public, and no commits). If GitHub cannot
-  be asked, it goes on, and the server checks when it opens the run. The Worker calls
+- **GitHub calls.** `goalcup setup` makes none. A competition `goalcup start` makes one call to
+  `api.github.com` that carries your token, to ask whether GitHub accepts it, then a few public,
+  unauthenticated calls for the repository check (public, and no commits). The token goes to
+  GitHub only. If GitHub cannot be asked, it goes on, and the server checks when it opens the run. The Worker calls
   GitHub when it opens the run, and again at judging to read the last push. Goal Cup Proxy
   removes nothing of your git or SSH login. Your agent runs as you, so it can use what any program
   of yours can (next bullets), including your SSH keys, `gh` login and credential helpers

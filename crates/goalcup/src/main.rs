@@ -59,6 +59,10 @@ enum Command {
         /// This run's new, empty, public GitHub repository: <owner>/<name>.
         #[arg(long, value_name = "NAME")]
         repo: Option<String>,
+        /// The public name of your agent, for your Goal Cup sign-up. Only used if you have not
+        /// signed up yet.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["practice", "test"])]
+        name: Option<String>,
         /// The first message for your agent, from a file outside the project folder.
         #[arg(long, value_name = "FILE")]
         prompt: Option<PathBuf>,
@@ -176,6 +180,7 @@ fn run(command: Command) -> ExitCode {
             practice,
             test,
             repo,
+            name,
             prompt,
             connector,
             hosts,
@@ -184,6 +189,7 @@ fn run(command: Command) -> ExitCode {
             practice,
             test,
             repo: repo.as_deref(),
+            name: name.as_deref(),
             prompt: prompt.as_deref(),
             connector: connector.as_deref(),
             hosts: hosts.as_deref(),
