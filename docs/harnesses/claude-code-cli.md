@@ -1,7 +1,7 @@
 # Claude Code harness facts
 
-Connector id: `claude-code-cli` · Written by: Goal Cup team · Last checked: 2026-10-31
-Public disclosure: yes. Facts come from Anthropic's public Claude Code docs, the npm registry, and Goal Cup runs on macOS and Linux in September and October 2026. No keys, tokens, account names or personal paths are included.
+Connector id: `claude-code-cli` · Written by: Goal Cup team · Last checked: 2026-12-27
+Public disclosure: yes. Facts come from Anthropic's public Claude Code docs, the npm registry, and Goal Cup runs on macOS and Linux in September and October 2026, and a participant's signed-in Linux practice run. No keys, tokens, account names or personal paths are included.
 Status: shipped connector ([`connectors/claude-code-cli.toml`](../../connectors/claude-code-cli.toml))
 
 Source words: "docs" is [code.claude.com/docs](https://code.claude.com/docs/en/network-config) (network-config and claude-directory pages) as read on 2026-10-31; "measured" is a Goal Cup run on 2.1.283 to 2.1.312; "unknown" is not measured or read. The newest build in the registry on 29 Oct was 2.1.312, and releases come about one a weekday.
@@ -22,11 +22,14 @@ Source words: "docs" is [code.claude.com/docs](https://code.claude.com/docs/en/n
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Config dir | `$CLAUDE_CONFIG_DIR`, default `~/.claude`; `.claude.json` sits beside it, or at `~/.claude.json` without the variable (docs; measured) | same (docs; a logged-in Linux run was not measured) | `%USERPROFILE%\.claude` (docs) |
+| Config dir | `$CLAUDE_CONFIG_DIR`, default `~/.claude`; `.claude.json` sits beside it, or at `~/.claude.json` without the variable (docs; measured) | same (docs; signed-in Linux practice observed, see below) | `%USERPROFILE%\.claude` (docs) |
 | Session store | `projects/<project>/<session>.jsonl`; `<project>` is the working folder with every character other than a letter or digit replaced by `-` (docs; measured) | same | same |
 | Subagents and spills | `projects/<project>/<session>/subagents/agent-<id>.jsonl` and `.meta.json`; workflow agents one level deeper, under `subagents/workflows/<workflow>/`; large tool output in `tool-results/` (docs; measured) | same | same |
 | Logs / cache | `debug/` while `--debug` is on, `shell-snapshots/` (removed at a clean exit), `session-env/` (docs); the MCP log cache is under `~/Library/Caches/claude-cli-nodejs` (measured) | unknown | unknown |
 | Env vars that move these | `CLAUDE_CONFIG_DIR` moves everything above; the MCP cache follows `HOME` (measured) | same | unknown |
+
+Participant practice observation: on x86_64 Kali Linux 2025.4, Goal Cup 1.2.0 and signed-in Claude Code 2.1.358 recorded 20 model requests to `api.anthropic.com` and one session file, then sealed and uploaded the part. The recorder reported no downtime; it warned about unrecorded MCP connector traffic.
+This is a practice run, not a test-pad result or a verified tier. Linux cache paths and exact file locations were not checked.
 
 The connector sets `CLAUDE_CONFIG_DIR` to the isolated home and leaves `HOME` alone. Transcripts are deleted after `cleanupPeriodDays`, 30 by default (docs); a week-long run is inside that.
 
@@ -68,7 +71,7 @@ The connector sets `CLAUDE_CONFIG_DIR` to the isolated home and leaves `HOME` al
 ## 9. Quirks and open questions
 
 - An `http` hook handler never received `SessionStart` on 2.1.259 (measured); the connector uses no hooks.
-- Open: a logged-in Linux run, the Linux cache paths, the managed-settings paths, whether workflow agents are separate processes, and an exact-version install other than the installer's argument.
+- Open: a signed-in Linux test-pad run, the Linux cache paths, the managed-settings paths, whether workflow agents are separate processes, and an exact-version install other than the installer's argument.
 
 ## Run without permission prompts
 
