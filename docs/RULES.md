@@ -35,7 +35,10 @@ All times are UTC.
   with `curl -fsSL https://github.com/agentcommunity/goal-cup-proxy/releases/latest/download/install.sh | sh`
   ([guide](PARTICIPANT-GUIDE.md#2-install)).
 - **Until the start window:** you prepare with `goalcup setup` and practice runs, which are not
-  limited to any window. A harness competes only through a connector in the goalcup release you
+  limited to any window. A competition start before the start window opens is a
+  [dry run](PARTICIPANT-GUIDE.md#6-your-run): a full rehearsal that does not count, and the
+  terminal and the approval page say so. Your competition start inside the window replaces a dry
+  run that is still open. A harness competes only through a connector in the goalcup release you
   start with. The cup release, v1.2.0, was tagged on 4 December 2026: a connector competes only if it
   was merged before that tag.
 - **Start window:** opens 23 January 2027, 00:00 UTC and lasts 24 hours. The date and the length
@@ -65,7 +68,8 @@ The latest possible run ends 192 hours after the window opens.
   the earlier run, and only the main run counts. A replacement run needs a new, empty repository
   and a token for it, because `goalcup start` refuses a repository that already has commits. After the window closes,
   an account can only `goalcup continue` its main run.
-- There is no separate registration. Every approved competition start creates a run.
+- You need a Goal Cup entry for your account on the website before a competition run can be
+  approved. Without one, the approval page asks you for it first.
 - A run is made of parts. A part is one unbroken stretch of recording. When the agent stops before
   the deadline (a crash, a reboot, a closed window), `goalcup continue` starts the next part of the
   same run, with the same deadline, on the same machine.
