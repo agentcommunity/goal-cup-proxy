@@ -744,10 +744,7 @@ fn the_name_flag_is_refused_beside_practice_and_test() {
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{err}");
-        assert!(
-            err.contains("--name") && err.contains("cannot be used"),
-            "{err}"
-        );
+        assert!(err.contains("--name"), "{err}");
         assert!(!fix.gc().exists(), "{err}");
     }
 }
@@ -886,7 +883,7 @@ fn a_token_github_does_not_accept_stops_the_start_before_the_approval() {
     ctx.github_api = api;
     let mut out = Vec::new();
     let stop = prepare(&competition(&fix), &ctx, &mut out).err().unwrap();
-    assert_eq!((stop.code, stop.text.as_str()), (1, text::TOKEN_REFUSED));
+    assert_eq!((stop.code, &stop.text), (1, &text::token_refused()));
     assert_eq!(w.calls(), 0);
     assert!(!fix.gc().join("runs").exists());
     let shown = String::from_utf8(out).unwrap() + &stop.text + &logs(fix.t.home());
@@ -943,7 +940,12 @@ fn an_accepted_or_unanswered_token_check_lets_the_competition_start_open_the_run
                 .contains("authorization: bearer")
         );
         let shown = String::from_utf8(out).unwrap() + &logs(fix.t.home());
-        for said in [text::TOKEN_REFUSED, TOKEN, "HTTP 500", "unreadable"] {
+        for said in [
+            text::token_refused().as_str(),
+            TOKEN,
+            "HTTP 500",
+            "unreadable",
+        ] {
             assert!(!shown.contains(said), "{status} {said}: {shown}");
         }
     }

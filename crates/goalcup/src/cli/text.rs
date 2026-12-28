@@ -1341,8 +1341,11 @@ pub fn no_prompts_left(name: &str) -> String {
 pub const NEEDS_REPO: &str = "a competition run needs --repo <owner>/<name>, its new, empty, public \
 GitHub repository. To try goalcup first with no GitHub, run: goalcup start --practice";
 
-pub const TOKEN_REFUSED: &str =
-    "GitHub does not accept the token in .env.local. Make a new one and try again.";
+pub fn token_refused() -> String {
+    format!(
+        "GitHub does not accept the token in .env.local. Make a new one and try again. {NOTHING_CREATED}"
+    )
+}
 
 pub const NO_HARNESS_SAVED: &str = "No harness is set up yet. Run: goalcup setup";
 

@@ -330,7 +330,7 @@ pub fn check_token(api: &str, repo: &str, token: &str) -> Result<(), Stop> {
     }
     let github = ServerClient::new(api, Some(Token::new(token)));
     match github.json::<Value, ()>("GET", &format!("/repos/{repo}"), None) {
-        Err(ServerError::Status { status: 401, .. }) => Err(refuse(text::TOKEN_REFUSED.to_owned())),
+        Err(ServerError::Status { status: 401, .. }) => Err(refuse(text::token_refused())),
         _ => Ok(()),
     }
 }
