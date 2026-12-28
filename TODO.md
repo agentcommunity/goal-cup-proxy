@@ -52,6 +52,15 @@ The build uses each default below until the owner answers.
 - The silence email says to do what the "Next line" of `goalcup status` says. Status has no line of
   that name: its `PROBLEM:` line names the command. The email text is in the database, so changing
   it is a migration ([NOTIFICATIONS](docs/NOTIFICATIONS.md)).
+- `goalcup start` prints nothing while it asks GitHub. It makes three calls before the approval
+  text (the token check, then two for the repository), each with 15 seconds to connect. Where
+  GitHub does not answer at all, the terminal is silent for about 45 seconds.
+- `goalcup start --name` has no length limit in the program: the website's form holds the rule.
+  A name of some kilobytes makes an approval link too long to load, and the terminal prints no
+  link without the name.
+- `Fix::ctx` in `crates/goalcup/tests/cli_start.rs` points GitHub at `127.0.0.1:9` and assumes
+  nothing listens there. On a machine with the discard service, every competition start test
+  waits out the 30-second call timeout. `common::ports::refusing()` gives an address that refuses.
 
 ## Owner, before 23 Jan
 
@@ -70,6 +79,9 @@ The build uses each default below until the owner answers.
   `sh scripts/release.sh tag 1.2.1` ([OPERATING](docs/OPERATING.md#releasing)). The tag is refused
   until those rows are on `main`. It is the first release with an attestation: check it
   ([packaging](packaging/README.md)).
+- [RULES](docs/RULES.md#accounts-and-runs) says "After the window closes, an account can only
+  `goalcup continue` its main run." It means competition runs: practice runs work after the
+  window. Reword it or leave it.
 - Canary on.
 - Little Snitch back on, with one rule for `goalcup` to any server.
 - In `server/worker/wrangler.toml` `[vars]`: raise `DEVICE_TOKEN_PER_MINUTE` and
