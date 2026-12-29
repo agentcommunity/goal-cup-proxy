@@ -296,8 +296,8 @@ disclosure and no-side-channel rules.
   and `auth.json`, Amp `secrets.json`, Claude Code's credential store), or your own `~/.codex`,
   `~/.claude` and Keychain. The harness's login header is never stored. A trace in which the
   verifier finds secret-shaped text is not rejected: it is flagged for the organizers. You cannot
-  rewrite an uploaded raw record. Secrets and personal details are cleaned on the server after the
-  event ([CLEANING](CLEANING.md)), but that cannot catch every secret. So use a login or account you can
+  rewrite an uploaded raw record. Secrets and personal details are cleaned on a server of the
+  organizers after the event ([CLEANING](CLEANING.md)), but that cannot catch every secret or detail. So use a login or account you can
   revoke, keep no unrelated secrets in the workspace or your home folder, and log out of the
   harness or rotate its login after the event. Goal Cup Proxy does not clean secrets off your machine
   before the start; a local tool that does is an open [contribution](../TODO.md#after-10).

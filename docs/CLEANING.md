@@ -1,8 +1,8 @@
-# Cleaning: what happens to your recording after the run
+# Cleaning: what happens to your record after the run
 
 For a participant. After the event the organizers run one program, the cleaner, over every uploaded
-recording. It writes a cleaned copy in which secrets and personal details are stars. This page is
-the rule the cleaner is built to. The cleaner's code is not in this repository.
+record. It writes a cleaned copy in which the secrets and personal details it finds are stars. This
+page is the rule the cleaner is built to. The cleaner's code is not in this repository.
 
 ## Two steps
 
@@ -11,8 +11,8 @@ the rule the cleaner is built to. The cleaner's code is not in this repository.
 | Masking | During the run, before anything is saved | Your machine, inside `goalcup` | Known secret shapes, login headers, your project's GitHub token: [the guide, section 9](PARTICIPANT-GUIDE.md#9-what-is-recorded-and-what-is-not) |
 | Cleaning | After the event | A server the organizers run for this job only | Everything in [What it replaces](#what-it-replaces) |
 
-Masking sees one request at a time and cannot wait. Cleaning reads the whole run, so it also finds
-a value that masking saw without its shape.
+Masking sees each piece of a stream as it passes and cannot wait. Cleaning reads the whole run, so
+it also finds a value that masking saw without its shape.
 
 ## How the cleaner works
 
@@ -29,9 +29,9 @@ addresses and company name.
 
 | Fact | Detail |
 |---|---|
-| Rules | Patterns and exact values. No language model reads a recording |
-| The uploaded recording | Never changed |
-| The cleaned copy | A second recording with the same streams, lengths, order and times |
+| Rules | Patterns and exact values. No language model reads a record |
+| The uploaded record | Never changed |
+| The cleaned copy | A second record with the same streams, lengths, order and times |
 
 ## What it replaces
 
@@ -44,9 +44,9 @@ addresses and company name.
 | Git identity | Author and committer names and e-mail addresses | `git` output, git settings, `Co-authored-by` and `Signed-off-by` lines |
 | Author lines | Names in copyright lines and package author fields | Licence files and package manifests |
 | Model account | Account, organization, device and installation numbers, plan, credit balance, usage limits | A field list per harness and model provider |
-| Identifying keys | SSH and GPG public keys and their fingerprints | Their shapes |
+| Identifying keys | SSH and GPG public keys and their fingerprints | The key shapes; fingerprints in `ssh` and `gpg` output and in git settings |
 | Cloud accounts | Cloud account numbers, private network names such as `*.ts.net` | Their shapes |
-| Payment numbers | Card and bank account numbers | The number shape with a valid check digit |
+| Payment numbers | Card numbers and IBANs | The number shape with a valid check digit |
 | Profile links | LinkedIn profile addresses | The address shape |
 | Unreadable content | Images, audio, documents, binary messages, harness database copies, blobs only the model provider can read | Replaced whole: no rule can read them |
 
@@ -61,11 +61,11 @@ Names that are also words follow one rule:
 
 | Kept | Reason |
 |---|---|
-| Your GitHub account name, the repository address (`git@github.com:<account>/<repository>` too) and commit hashes | The run stays linked to its public repository |
+| Your GitHub account name inside a GitHub address (`github.com/<account>`, `git@github.com:<account>/<repository>`), the repository address and commit hashes. Anywhere else the account name is replaced when it equals a value in [What it replaces](#what-it-replaces) | The run stays linked to its public repository |
 | The prompt, replies, commands, code and file contents that match no rule | They are the run |
-| Times, counts and the IDs of calls, sessions and subagents; the model provider's message and request numbers | The run reads in order, call by call |
+| Times, counts and the IDs of model requests, sessions and subagents; the model provider's message and request numbers | The run reads in order, request by request |
 | Time zone and language settings | They show when and how the agent worked |
-| Host names the agent connected to | They show what the agent used |
+| Host names the agent connected to, except private network names | They show what the agent used |
 | Phone numbers | Not searched: digit runs in code look like phone numbers |
 
 ## What it cannot find
@@ -77,22 +77,22 @@ Names that are also words follow one rule:
 - A secret with no known shape and no name beside it.
 - A value the agent rewrote: spelled out, split, translated or summarized.
 - Who you are, from your GitHub account: your profile and public commits show what you put there.
-- Which account made a call, for the model provider: it can match message numbers, text and times
+- Which account made a request, for the model provider: it can match message numbers, text and times
   to its own logs.
 
 So:
 
 1. Prepare your keys and your machine as [RULES](RULES.md#goal-cup-proxy-auth-and-privacy) says.
-2. Connect mail, calendar or chat to the agent only if you accept their content in the recording.
+2. Connect mail, calendar or chat to the agent only if you accept their content in the record.
 3. Set your GitHub profile and your commit e-mail address to what you accept as public.
 
 ## Checks before a cleaned copy is used
 
 | Check | Passes when |
 |---|---|
-| Planted test | A test recording holds a made-up person and made-up keys in every form, and the cleaner leaves none of them. No real recording is cleaned before this passes |
-| Same shape | Every stream has the same length, order and times as in the uploaded recording, and every byte that differs is `*`. The cleaner adds one MASK record per replaced span and computes the links again |
-| Second scan | `goalcup-verify secrets` with the sign-up list as `--known` finds nothing in the cleaned copy. A hit holds the copy for a person |
+| Planted test | A test record holds a made-up person and made-up keys in each form of step 2, and the cleaner leaves none of them. No real record is cleaned before this passes |
+| Same shape | Every stream has the same length, order and times as in the uploaded record. Every byte that differs in a stream, or in a text value of `meta` or an event, is `*`. Nothing else differs but what the format needs: MASK records, the list of rule names and the links |
+| Second scan | `goalcup-verify secrets`, with the values the cleaner always replaces as `--known`, reports no `known_hits` and no `shape_hits` in the cleaned copy. A hit holds the copy for a person |
 | Twice | Cleaning a cleaned copy changes nothing |
-| Report | Each run has one: the count per rule, the names skipped, the cleaner's version and the last link hash of the uploaded recording. A run with far more or far fewer stars than the others is held for a person |
+| Report | Each run has one: the count per rule, the names skipped, the cleaner's version and the last link hash of each entry of the uploaded record. A run with far more or far fewer stars than the others is held for a person |
 | Sample | A person reads a sample of cleaned copies before any is used, and again after each rule change |

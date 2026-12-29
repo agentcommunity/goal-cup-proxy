@@ -547,8 +547,8 @@ password, the end of a very long private key block, past its first 15.5 KiB (a P
 or many signatures, or an export of several keys, can be that long), an AWS secret access key that is not in your environment or your project's `.env` files, most of an AWS session token, and a value with no known shape (for example a line of `cat .env` whose name is not one of
 those). For a harness that keeps a database, the database is read whole and can hold the same. Your
 email address and your plan and credit balance are recorded. Raw records stay private. Secrets and
-personal details are cleaned on the server after the event ([CLEANING](CLEANING.md)), but that
-cannot catch every secret either. Use keys you
+personal details are cleaned on a server of the organizers after the event
+([CLEANING](CLEANING.md)), but that cannot catch every secret or detail either. Use keys you
 can revoke, and rotate every key after the run.
 
 Also not recorded, or recorded less:
