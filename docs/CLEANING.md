@@ -30,9 +30,8 @@ addresses and company name.
 | Fact | Detail |
 |---|---|
 | Rules | Patterns and exact values. No language model reads a recording |
-| The uploaded recording | Never changed. It is deleted after judging and appeals ([RULES](RULES.md#goal-cup-proxy-auth-and-privacy)) |
-| The cleaned copy | A second recording with the same streams, lengths, order and times. It is the one used for research |
-| Who gets a cleaned copy, how long it is kept, how to ask for deletion | The privacy notice on the website |
+| The uploaded recording | Never changed |
+| The cleaned copy | A second recording with the same streams, lengths, order and times |
 
 ## What it replaces
 
