@@ -7,8 +7,9 @@ building anything. When older docs or decisions disagree with it, raise it with 
 
 Goal Cup is a hackathon where the agent builds. Edition 01 is run by
 [Agent Community](https://agentcommunity.org). The event site is
-[agentcommunity.org/goalcup](https://agentcommunity.org/goalcup). Some details there may be slightly
-out of date; the full rules in [docs/RULES.md](docs/RULES.md) win.
+[agentcommunity.org/goalcup](https://agentcommunity.org/goalcup). Its rules page,
+https://agentcommunity.org/goalcup/rules, is the contract and wins over anything in this repository.
+[docs/RULES.md](docs/RULES.md) is the technical detail behind it.
 
 - **One prompt, one agent, up to 168 hours.** A participant prepares harness, model and tools, writes
   one goal, and steps back. After the start, people may only send "keep going".
@@ -20,7 +21,7 @@ out of date; the full rules in [docs/RULES.md](docs/RULES.md) win.
 - **Two short videos:** an intent video in the first 24 hours of the run and a demo at its end
   (RULES).
 - **Free, online, bring your own harness and your own key.** Solo, as a team or as a company.
-- **Judged by humans.** The judges read the prompt and setup, not only the product.
+- **Judged by humans.** The judges read the prompt, not only the product.
 
 Goal Cup Proxy records each run. The record shows the rules held, and the runs are the research.
 

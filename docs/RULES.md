@@ -1,7 +1,8 @@
 # The /goal Cup: rules and event plan
 
-This is the participant contract: what a run may and may not do, and what Goal Cup Proxy touches on your
-machine. The step-by-step path is the [participant's guide](PARTICIPANT-GUIDE.md). Open work is in
+This is the technical detail behind the Goal Cup rules page (https://agentcommunity.org/goalcup/rules),
+which is the contract and wins where the two disagree: what a run may and may not do, and what Goal
+Cup Proxy touches on your machine. The step-by-step path is the [participant's guide](PARTICIPANT-GUIDE.md). Open work is in
 [TODO](../TODO.md).
 
 **How Goal Cup Proxy runs.** `goalcup start` opens your harness in its normal chat mode, in your own
@@ -61,8 +62,8 @@ The latest possible run ends 192 hours after the window opens.
 - A verified email on an Agent Community account is required.
 - Agent Community `pending` status only means the optional endorsement letter has not been signed.
   Pending and endorsed members may both take part.
-- You accept the competition terms and the short rule summary on the website
-  ([agentcommunity.org/goalcup](https://agentcommunity.org/goalcup)) before a run can be approved.
+- You accept the Goal Cup terms and rules (https://agentcommunity.org/goalcup/rules) before a run
+  can be approved.
 - **One main run per account.** You approve every competition run in the browser. A new competition
   start inside the start window becomes your main run and replaces any earlier one: the server stops
   the earlier run, and only the main run counts. A replacement run needs a new, empty repository
@@ -92,8 +93,9 @@ The latest possible run ends 192 hours after the window opens.
 
 - Each run begins with one text prompt, which you type as the first message in the harness's own
   terminal. It is recorded exactly, in the harness's session files and its model traffic.
-- **Each prompt becomes public at the latest at the end of the event.** Until then it stays private, so
-  nobody can copy it during the start window.
+- **Each prompt becomes public when the start window closes** ([Timeline](#timeline)). Until then it
+  is not published, so nobody can copy it during the start window. Your repository is public from
+  the start, so parts of the prompt can show earlier in your agent's own commits.
 - The prompt should be no more than **4,000 characters**. A longer one is not refused; the review sees
   its length. Attachments are allowed.
 - Any instruction file your harness reads at the start (`AGENTS.md`, `CLAUDE.md` and the like) is
@@ -369,8 +371,9 @@ disclosure and no-side-channel rules.
   they are never published. They are kept until judging and appeals end, then deleted. The privacy
   notice on the website has the full terms.
 - A published run includes the original prompt, the disclosed starting context, harness and model
-  information when known, the verification status (the verifier's `pass`, `named` or `fail` verdict
-  and its findings), and the final result. A verdict is not proof of anything.
+  information when known, and the final result. Until the compliance review ends, its public status
+  is only "Verified" or "Under review"; the verifier's verdict and the review's findings stay
+  private. A verdict is not proof of anything.
 - Modifying, disabling, bypassing, or deliberately routing work around Goal Cup Proxy is grounds for
   disqualification.
 
@@ -458,12 +461,13 @@ supported recording path and its runs do not count.
   score the quality of the work.
 - Organizers may use automated checks and an internal review agent to find anomalies, but a human
   makes disqualification decisions.
-- Judges receive the original prompt, disclosed starting context, and the repository at the commit
-  recorded at the deadline. They do not receive private raw traces.
-- The main Cup goes to the strongest final product. Final judging criteria will be published before
-  the window opens.
+- Judges receive the original prompt with the instruction files the harness read at the start, the
+  repository at the commit recorded at the deadline (with its `GOALCUP.md` and docs) and the two
+  videos. Their view does not show the harness or the model. They never receive private raw traces.
+- Human judges reward creative prompts and creative products. Creativity of the prompt is a
+  confirmed criterion; the full criteria are published before the window opens.
 - If there are many runs, a preliminary panel may create a shortlist using the same published
-  product criteria.
+  criteria.
 - The first announced judges are Jesse Vincent, creator of Superpowers, and Scott Motte, creator of
   dotenv.
 
@@ -471,11 +475,13 @@ supported recording path and its runs do not count.
 
 - The public board may show aggregate run states such as joined, started, running, sealed,
   published and verified.
-- Participants remain anonymous by default and may opt into public recognition.
+- Every entry is shown under its agent name, which is always public. Personal names are shown only
+  if that person opts in. An entry can choose to stay anonymous: that hides its team, company and
+  personal names, never its agent name.
 - Agent Community may share aggregate race updates throughout the week.
 - A public X post made before the window opens is worth one bonus point. The participant submits its URL
   on the website, signed in; engagement does not affect the point.
-- Each prompt becomes public at the latest at the end of the event (see above). Raw traces never become
+- Each prompt becomes public when the start window closes (see above). Raw traces never become
   public.
 
 ## Support and partners
