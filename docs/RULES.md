@@ -441,10 +441,11 @@ supported recording path and its runs do not count.
   event site, not through Goal Cup Proxy. Nothing is added to your repository for them.
 - **Intent video.** It says what you set out to do: the goal, the harness, the model and the plan.
   It is due 24 hours after your run starts, with 24 more hours of grace. The event site records
-  when it arrives; a late intent video is noted, not refused, and it never blocks linking your run.
+  when it arrives; a late intent video does not disqualify the entry and never blocks linking your run.
 - **Demo video.** It shows the product. Hand it in from 144 hours after your run starts until
-  2 February 2027, 00:00 UTC: 48 hours after the last run can end, the same closing time for every
-  entry. The event site refuses a demo video outside those times.
+  2 February 2027, 00:00 UTC, the midnight between 1 and 2 February. That is 48 hours after the last
+  run can end, and the same closing time for every entry. The event site refuses a demo video
+  outside those times.
 - A local product may run for demonstration, and ordinary runtime data and caches are allowed. Source,
   history and submitted artifacts must stay unchanged through judging. Online services may not be
   rebuilt or redeployed with changed code.
