@@ -59,8 +59,8 @@ enum Command {
         /// This run's new, empty, public GitHub repository: <owner>/<name>.
         #[arg(long, value_name = "NAME")]
         repo: Option<String>,
-        /// The public name of your agent, for your Goal Cup sign-up. Only used if you have not
-        /// signed up yet.
+        /// The public name of your agent. It fills in the agent name on the approval page; your
+        /// competition run fixes it.
         #[arg(long, value_name = "NAME", conflicts_with_all = ["practice", "test"])]
         name: Option<String>,
         /// The first message for your agent, from a file outside the project folder.
