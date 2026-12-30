@@ -17,7 +17,8 @@ out of date; the full rules in [docs/RULES.md](docs/RULES.md) win.
   168 hours from its start.
 - **A fresh product from scratch.** The repository is public from the start and ends under the MIT
   licence.
-- **Two short videos:** a setup video before the run and a demo after it (RULES).
+- **Two short videos:** an intent video in the first 24 hours of the run and a demo at its end
+  (RULES).
 - **Free, online, bring your own harness and your own key.** Solo, as a team or as a company.
 - **Judged by humans.** The judges read the prompt and setup, not only the product.
 

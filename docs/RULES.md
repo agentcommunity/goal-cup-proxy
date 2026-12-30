@@ -437,13 +437,14 @@ supported recording path and its runs do not count.
   it up to date as it works; judges read the version in the judged push, and it can be your written
   material. Ask for it in your prompt: the goal-cup skill tells Codex and Claude Code, but not every
   harness gets that skill.
-- **Two videos and a questionnaire.** Both the setup video and the demo video are required. The
-  setup video comes before the run: the goal, the harness, the model and the plan. Hand it in during
-  the start window, the same 24 hours. The event site records when it arrives; a late setup video is
-  noted, not refused, and it never blocks linking your run. The demo comes after the run and shows the product; it and the
-  questionnaire are due 24 hours after your own 168 hours end. You hand in both videos and the
-  questionnaire on the event site, not through
-  Goal Cup Proxy. Nothing is added to your repository for them.
+- **Two videos.** Both the intent video and the demo video are required. You hand in both on the
+  event site, not through Goal Cup Proxy. Nothing is added to your repository for them.
+- **Intent video.** It says what you set out to do: the goal, the harness, the model and the plan.
+  It is due 24 hours after your run starts, with 24 more hours of grace. The event site records
+  when it arrives; a late intent video is noted, not refused, and it never blocks linking your run.
+- **Demo video.** It shows the product. Hand it in from 144 hours after your run starts until
+  2 February 2027, 00:00 UTC: 48 hours after the last run can end, the same closing time for every
+  entry. The event site refuses a demo video outside those times.
 - A local product may run for demonstration, and ordinary runtime data and caches are allowed. Source,
   history and submitted artifacts must stay unchanged through judging. Online services may not be
   rebuilt or redeployed with changed code.

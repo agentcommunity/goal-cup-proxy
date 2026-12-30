@@ -8,7 +8,7 @@ Everything runs on your machine, and anyone can check a record later with `goalc
 
 Its first use is the /goal Cup: one prompt, one agent, 168 hours. The organizer is
 [Agent Community](https://agentcommunity.org). Sign-up, the rules summary, and where you hand in the
-videos and the questionnaire are on the event site,
+videos are on the event site,
 [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup).
 
 Agents working in this repository: read [AGENTS.md](AGENTS.md) first.
@@ -67,8 +67,8 @@ Only the core three (`claude-code-cli`, `codex-cli`, `hermes-cli`) are verified 
 **The end.** At the deadline goalcup stops the agent, finishes the record and uploads the rest. The
 end screen says what was written and what was lost. What is judged is the last push to your
 repository's default branch that GitHub received before the deadline. Your agent must push its own
-work; goalcup never pushes. Then hand in the demo and the questionnaire on the event site.
-The setup video comes before the run ([rules](docs/RULES.md#submission),
+work; goalcup never pushes. Then hand in the demo video on the event site.
+The intent video is due in the first 24 hours of the run ([rules](docs/RULES.md#submission),
 [the end](docs/PARTICIPANT-GUIDE.md#8-the-end)).
 
 ## Commands

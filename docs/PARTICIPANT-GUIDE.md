@@ -33,8 +33,8 @@ It has eight commands: `setup`, `start`, `continue`, `recover`, `status`, `seal`
 - A harness from [the harness list](harnesses/README.md) ([not on it?](harnesses/README.md#not-on-the-list)), or [your own agent loop](harnesses/homemade-cli.md), and the account or API key it uses.
 - An Agent Community account. It is free: make it before the day at
   [agentcommunity.org](https://agentcommunity.org) with "Join the community". Registering for the
-  event on Luma does not create it. You hand in your two videos (a setup video before the run, a
-  demo after it) and the questionnaire at
+  event on Luma does not create it. You hand in your two videos (an intent video in the first 24
+  hours of the run, a demo video at its end) at
   [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup) ([RULES](RULES.md#submission)).
 
 ## 2. Install
@@ -532,9 +532,9 @@ Then:
 
 - **Delete the token** on GitHub (Settings, Developer settings, Fine-grained personal access tokens,
   Delete), and delete `.env.local`. Log the harness out, or rotate its key.
-- Hand in the demo and the questionnaire on
-  [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup); the setup video comes before the
-  run ([RULES](RULES.md#submission)).
+- Hand in the demo video on [agentcommunity.org/goalcup](https://agentcommunity.org/goalcup)
+  before it closes; the intent video is due in the first 24 hours of the run
+  ([RULES](RULES.md#submission)).
 
 ## 9. What is recorded, and what is not
 
