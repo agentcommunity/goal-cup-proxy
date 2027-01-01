@@ -18,15 +18,9 @@
 -- It must print only 20261017110000_email_delivery_rules.sql and 20261115060444_baseline.sql (the
 -- squash of the migrations before it, the same bodies). A new name there means a mirrored function
 -- may have a newer body outside this file: widen the glob or stop.
--- Applied to the shared database: everything up to 20261021100000 (the last on 2026-10-22),
--- 20261021120000 to 20261021120200 (2026-10-23), and 20261027100000 (2026-10-27, owner approved,
--- pnpm db:check passed). NOT applied as of 2026-10-27:
--- 20261021120400_goal_cup_terms_2026_10_23.sql (website GOAL-CUP-SIGNUP-RUNBOOK, step 4).
--- Applied 2026-11-27 (owner approved; pnpm db:sitting applied it, then db:check and db:certify
--- passed): 20261127173807_goal_cup_purge_device_requests.sql, the website's copy of the former
--- sql/pending/20261105100000 file (search_path pg_catalog, pg_temp; schema-qualified names).
--- Regenerated from website main 4e72e7e0. Applied 30 Nov 2026: 20261130173143_goal_cup_tracer_event_windows_jan_23.sql
--- (cup window 23 Jan 2027) and 20261130224007_goal_cup_tracer_deployment_header.sql.
+-- Regenerated from website main b650a5291. Use the website migration ledger for deployment state.
+-- This reference includes the held 20261217113441_goal_cup_open_signups.sql. Run this file only in
+-- the disposable test database. Never use it to open registration or apply a production change.
 -- REGEN-END
 
 -- ======================== 20261015120000_goal_cup_tracer_upload.sql ========================
@@ -4643,6 +4637,2406 @@ BEGIN
   END IF;
   IF position('x-goalcup-deployment' in pg_get_functiondef('goal_cup_tracer.caller_is_staging()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'caller_is_staging() does not read the header';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261216132049_goal_cup_my_runs.sql ========================
+-- what: public.goal_cup_my_runs(p_actor_id uuid), a new read-only function only (no table change, no index): one member's Goal Cup runs on the production deployment as they are now, newest first, at most 50, as a JSON array. The website's server will call it for the signed-in member; nothing calls it yet.
+-- undo: supabase/rollbacks/20261216132049_goal_cup_my_runs.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_my_runs_rollback.sql)
+-- goes with: supabase/rollbacks/20261216132049_goal_cup_my_runs.sql; supabase/tests/goal_cup_my_runs.behavioral.sql (the behaviour check); docs/SUPABASE.md ("Goal Cup sign-up tables") and features/goal-cup-proxy/GOAL-CUP-PROXY.md ("Sign-up RPCs"); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Goal Cup: a member's own runs, for the website.
+--
+-- Each element of the array is { id, kind, connector_id, status, official_start, ends_at, replaced }:
+--   kind           competition, dry_run, practice or test. A run's own mode is never dry_run: a dry run is a
+--                  competition-mode run in an event whose mode is dry_run, so the event decides that one case.
+--   connector_id   the connector of the run's first segment; null when the run has no entry row yet.
+--   status         what the run is now, by the server's own rule goal_cup_tracer.run_status_at(run, now()), not the
+--                  stored column: the stored column stays 'open' after the deadline until the Worker's cron closes the
+--                  run. run_status_at answers NULL for a run with no entry row; then the stored status is used.
+--   official_start, ends_at   UTC text from goal_cup_tracer.fmt_time. ends_at is the earlier of the deadline and the
+--                  time the run was replaced.
+--   replaced       true when a later official start replaced the run.
+-- Staging runs (runs.staging = true) are never returned. An unknown member gets an empty array.
+--
+-- SECURITY DEFINER because goal_cup_tracer has RLS on and no grants. service_role only: the caller passes the member
+-- id, so no browser role may execute it. No index is added: the table holds a few thousand rows at most.
+-- No mail is sent or queued by anything here.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.runs', 'goal_cup_tracer.events', 'goal_cup_tracer.entries'] LOOP
+    IF to_regclass(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  IF to_regprocedure('goal_cup_tracer.run_status_at(text, timestamp with time zone)') IS NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.run_status_at(text, timestamp with time zone) is missing';
+  END IF;
+  IF to_regprocedure('goal_cup_tracer.fmt_time(timestamp with time zone)') IS NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.fmt_time(timestamp with time zone) is missing';
+  END IF;
+  IF to_regprocedure('public.goal_cup_my_runs(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) already exists: this file creates it';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_my_runs
+
+CREATE FUNCTION public.goal_cup_my_runs(p_actor_id uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+  SELECT coalesce(jsonb_agg(s.run ORDER BY s.official_start DESC, s.id DESC), '[]'::jsonb)
+    FROM (
+      SELECT r.id, r.official_start, jsonb_build_object(
+               'id', r.id,
+               'kind', CASE WHEN r.mode = 'competition' AND e.mode = 'dry_run' THEN 'dry_run' ELSE r.mode END,
+               'connector_id', (SELECT n.connector_id FROM goal_cup_tracer.entries n
+                                 WHERE n.run_id = r.id ORDER BY n.segment LIMIT 1),
+               'status', coalesce(goal_cup_tracer.run_status_at(r.id, now()), r.status),
+               'official_start', goal_cup_tracer.fmt_time(r.official_start),
+               'ends_at', goal_cup_tracer.fmt_time(least(r.deadline_at, coalesce(r.replaced_at, r.deadline_at))),
+               'replaced', r.replaced_at IS NOT NULL) AS run
+        FROM goal_cup_tracer.runs r
+        JOIN goal_cup_tracer.events e ON e.id = r.event_id
+       WHERE r.member_id = p_actor_id AND r.staging = false
+       ORDER BY r.official_start DESC, r.id DESC
+       LIMIT 50) s
+$$;
+
+-- Supabase grants EXECUTE on new functions to PUBLIC, anon and authenticated; revoke all three
+-- (docs/SUPABASE.md, "SECURITY DEFINER grants"). Then the website's server only.
+REVOKE ALL ON FUNCTION public.goal_cup_my_runs(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_my_runs(uuid) TO service_role;
+
+DO $post$
+DECLARE
+  v_oid oid := to_regprocedure('public.goal_cup_my_runs(uuid)');
+  r text;
+BEGIN
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is missing'; END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is not SECURITY DEFINER';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid AND 'search_path=pg_catalog, pg_temp' = ANY (p.proconfig)
+  ) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): search_path is not pinned to pg_catalog, pg_temp';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0
+  ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): PUBLIC may execute it';
+  END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF has_function_privilege(r, v_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): % may execute it', r;
+    END IF;
+  END LOOP;
+  IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): service_role cannot execute it';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261217112849_goal_cup_name_lock_terms_ok.sql ========================
+-- what: Goal Cup sign-up, two function changes, no table change. A new read-only public.goal_cup_terms_ok(p_actor_id uuid), service_role only: whether the member accepted the terms version in force. And public.goal_cup_signup_update (same five arguments) answers 'name_locked' and changes nothing when the agent name would change after the member's competition run of the event exists.
+-- undo: supabase/rollbacks/20261217112849_goal_cup_name_lock_terms_ok.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_name_lock_terms_ok_rollback.sql); a function body's undo is the pre-image db:apply saves
+-- goes with: supabase/rollbacks/20261217112849_goal_cup_name_lock_terms_ok.sql; supabase/tests/goal_cup_name_lock_terms_ok.behavioral.sql (the behaviour check); docs/SUPABASE.md ("Goal Cup sign-up tables") and features/goal-cup-proxy/GOAL-CUP-PROXY.md ("Sign-up and teams"); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Goal Cup: the agent name is fixed once the cup run exists; the website reads the terms state.
+--
+-- goal_cup_terms_ok wraps goal_cup_tracer.has_current_terms, which no website role may call: the sign-up page asks
+-- it whether to show the terms step. SECURITY DEFINER because goal_cup_tracer has RLS on and no grants. service_role
+-- only: the caller passes the member id, so no browser role may execute it.
+--
+-- goal_cup_signup_update keeps the body of 20261115060444_baseline.sql with one check added after 'invalid' and
+-- before the research check: when the trimmed name differs from the stored one and
+-- goal_cup_tracer.current_cup_run(member, event) returns a run (the member's competition-mode run of the event,
+-- whatever its status, replaced runs included: the rule goal_cup_my_entry uses for its run field), the answer is
+-- 'name_locked'. The anonymous and research flags can still change under the same name. CREATE OR REPLACE keeps the
+-- ACL (REVOKE from PUBLIC, service_role only); the grant is asserted again in $post$.
+-- No mail is sent or queued by anything here.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.signups', 'goal_cup_tracer.runs', 'goal_cup_tracer.consents'] LOOP
+    IF to_regclass(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.has_current_terms(uuid)', 'goal_cup_tracer.current_cup_run(uuid, text)',
+                           'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'] LOOP
+    IF to_regprocedure(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  IF to_regprocedure('public.goal_cup_terms_ok(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'public.goal_cup_terms_ok(uuid) already exists: this file creates it';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_name_lock_terms_ok
+
+CREATE FUNCTION public.goal_cup_terms_ok(p_actor_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = goal_cup_tracer, pg_temp
+AS $$ SELECT has_current_terms(p_actor_id) $$;
+
+-- Supabase grants EXECUTE on new functions to PUBLIC, anon and authenticated; revoke all three
+-- (docs/SUPABASE.md, "SECURITY DEFINER grants"). Then the website's server only.
+REVOKE ALL ON FUNCTION public.goal_cup_terms_ok(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_terms_ok(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_signup_update(p_actor_id uuid, p_signup_id uuid, p_name text, p_anonymous boolean, p_research_opt_in boolean) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_signup signups;
+  v_name   text := btrim(p_name);
+  v_run    runs;
+BEGIN
+  SELECT * INTO v_signup FROM signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_operator'; END IF;
+  IF v_signup.withdrawn_at IS NOT NULL THEN RETURN 'withdrawn'; END IF;
+  IF v_name IS NULL OR char_length(v_name) NOT BETWEEN 1 AND 80 OR v_name ~ '[[:cntrl:]]'
+     OR p_anonymous IS NULL OR p_research_opt_in IS NULL THEN
+    RETURN 'invalid';
+  END IF;
+  IF v_name IS DISTINCT FROM v_signup.name
+     AND (current_cup_run(v_signup.member_id, v_signup.event_id)).id IS NOT NULL THEN
+    RETURN 'name_locked';
+  END IF;
+  IF p_research_opt_in IS DISTINCT FROM v_signup.research_opt_in THEN
+    v_run := current_cup_run(v_signup.member_id, v_signup.event_id);
+    IF v_run.id IS NOT NULL AND v_run.status <> 'open' THEN RETURN 'run_ended'; END IF;
+  END IF;
+  UPDATE signups SET name = v_name, anonymous = p_anonymous, research_opt_in = p_research_opt_in, updated_at = now()
+   WHERE id = p_signup_id;
+  RETURN 'ok';
+END $$;
+
+DO $post$
+DECLARE
+  v_oid oid;
+  f text;
+  r text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['public.goal_cup_terms_ok(uuid)', 'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'] LOOP
+    v_oid := to_regprocedure(f);
+    IF v_oid IS NULL THEN RAISE EXCEPTION '% is missing', f; END IF;
+    IF NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+      RAISE EXCEPTION '% is not SECURITY DEFINER', f;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid AND 'search_path=goal_cup_tracer, pg_temp' = ANY (p.proconfig)
+    ) THEN
+      RAISE EXCEPTION '%: search_path is not pinned to goal_cup_tracer, pg_temp', f;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0
+    ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+      RAISE EXCEPTION '%: PUBLIC may execute it', f;
+    END IF;
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+      IF has_function_privilege(r, v_oid, 'EXECUTE') THEN RAISE EXCEPTION '%: % may execute it', f, r; END IF;
+    END LOOP;
+    IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION '%: service_role cannot execute it', f;
+    END IF;
+  END LOOP;
+  IF position('name_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+                                 WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_signup_update has no name_locked answer';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261217113441_goal_cup_open_signups.sql ========================
+-- what: Goal Cup Edition 01 sign-ups open: goal_cup_tracer.events.signup_open = true for goalcup-cup-2026, one row, no other column, no schema change. Sign-ups open under the terms version in force (goal_cup_tracer.current_terms_version() is not changed here); the rules text and its new terms version are a later migration (ruling P1).
+-- undo: supabase/rollbacks/20261217113441_goal_cup_open_signups.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_open_signups_rollback.sql)
+-- goes with: supabase/rollbacks/20261217113441_goal_cup_open_signups.sql; supabase/migrations/20261217112849_goal_cup_name_lock_terms_ok.sql (apply that one first: the agent name locks once the cup run exists); docs/admin/GOAL-CUP-SIGNUP-RUNBOOK.md (step 4); model: the DO $open$ block of supabase/history/20261021120400_goal_cup_terms_2026_10_23.sql
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Its own file, so the owner can apply the name lock and hold this one. To close sign-ups again, apply the rollback.
+-- No mail is sent or queued by anything here.
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  IF to_regclass('goal_cup_tracer.events') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.events is missing'; END IF;
+END
+$pre$;
+
+-- body: goal_cup_open_signups
+
+-- Exactly one row must change: zero means the cup row is missing or renamed, so the apply fails instead of leaving
+-- sign-ups closed.
+DO $open$
+DECLARE v_changed integer;
+BEGIN
+  UPDATE goal_cup_tracer.events SET signup_open = true WHERE id = 'goalcup-cup-2026';
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  IF v_changed <> 1 THEN
+    RAISE EXCEPTION 'goal cup open sign-ups: opening sign-ups changed % rows of goalcup-cup-2026, expected 1', v_changed;
+  END IF;
+END $open$;
+
+DO $post$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM goal_cup_tracer.events WHERE id = 'goalcup-cup-2026' AND signup_open) THEN
+    RAISE EXCEPTION 'goalcup-cup-2026 sign-ups are not open';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261219230726_goal_cup_dry_run_until_cup_opens.sql ========================
+-- what: No dead day between the Goal Cup dry run and the cup (owner, 19 Dec 2026): the dry run's start window now closes at the instant the cup's start window opens, 2027-01-23 00:00 UTC, instead of 2027-01-22 00:00 UTC. One UPDATE of one production row (goalcup-dryrun-2026, start_window_closes); no staging row, no other column, the cup row is not touched.
+-- undo: supabase/rollbacks/20261219230726_goal_cup_dry_run_until_cup_opens.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_dry_run_until_cup_opens_rollback.sql); a function body's undo is the pre-image db:apply saves
+-- goes with: supabase/rollbacks/20261219230726_goal_cup_dry_run_until_cup_opens.sql; website branch goalcup/dry-run-until-cup-opens (GOAL_CUP_DRY_RUN_WINDOW_CLOSES_AT = GOAL_CUP_CUP_WINDOW_OPENS_AT in lib/goal-cup/config.ts); the upload Worker's NEXT_EVENT_FROM switch in goal-cup-proxy must move to the same instant; model: supabase/migrations/20261130173143_goal_cup_tracer_event_windows_jan_23.sql
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Rules db:apply checks before it connects: no BEGIN, COMMIT or ROLLBACK at the top level (the tool owns the
+-- transaction); no backslash outside a string; DELETE FROM, TRUNCATE, DROP TABLE, DROP COLUMN or CASCADE only with an
+-- `-- apply: archive-manifest <committed file>` or `-- apply: no-data-removed <reason>` line in this leading block.
+-- A table leaves public only by ALTER TABLE ... SET SCHEMA archive.
+
+DO $pre$
+DECLARE
+  v_rows   integer;
+  v_closes timestamptz;
+BEGIN
+  IF to_regclass('goal_cup_tracer.events') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.events is missing'; END IF;
+  SELECT count(*), max(start_window_closes) INTO v_rows, v_closes
+    FROM goal_cup_tracer.events WHERE id = 'goalcup-dryrun-2026' AND mode = 'dry_run' AND staging = false;
+  IF v_rows <> 1 THEN RAISE EXCEPTION 'expected one production dry-run row goalcup-dryrun-2026, found %', v_rows; END IF;
+  -- The value 20261130173143 set; anything else means the row moved since and this file is out of date.
+  IF v_closes IS DISTINCT FROM '2027-01-22T00:00:00Z'::timestamptz THEN
+    RAISE EXCEPTION 'goalcup-dryrun-2026 start_window_closes is %, expected 2027-01-22 00:00 UTC', v_closes;
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_dry_run_until_cup_opens
+
+UPDATE goal_cup_tracer.events
+   SET start_window_closes = '2027-01-23T00:00:00Z'
+ WHERE id = 'goalcup-dryrun-2026' AND mode = 'dry_run' AND staging = false;
+
+DO $post$
+BEGIN
+  IF (SELECT count(*) FROM goal_cup_tracer.events WHERE id = 'goalcup-dryrun-2026' AND mode = 'dry_run' AND staging = false
+        AND start_window_closes = '2027-01-23T00:00:00Z'::timestamptz) <> 1 THEN
+    RAISE EXCEPTION 'goalcup-dryrun-2026 window did not move';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261221115629_goal_cup_runs_member_index.sql ========================
+-- what: an index on goal_cup_tracer.runs (member_id, official_start DESC, id DESC), so one member's runs are found without reading every run. public.goal_cup_my_runs (20261216132049) and goal_cup_tracer.current_cup_run (the name lock of 20261217112849, goal_cup_my_entry) filter by member_id and had only a sequential scan: about 13 ms a call at 20,000 runs, under 1 ms with this index (measured on a scratch, 21 Dec 2026). No data, function or grant changes.
+-- undo: supabase/rollbacks/20261221115629_goal_cup_runs_member_index.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_runs_member_index_rollback.sql)
+-- goes with: supabase/rollbacks/20261221115629_goal_cup_runs_member_index.sql; supabase/migrations/20261216132049_goal_cup_my_runs.sql (the query it serves; either order works)
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Not CONCURRENTLY: the tool owns the transaction. The build holds a SHARE lock on runs, so heartbeats and starts wait
+-- while it runs: about 30 ms at 20,000 rows, less on today's table. A heartbeat updates none of the three columns, so
+-- its update stays a heap-only one.
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  IF to_regclass('goal_cup_tracer.runs') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.runs is missing'; END IF;
+  IF to_regclass('goal_cup_tracer.goal_cup_tracer_runs_member_start') IS NOT NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.goal_cup_tracer_runs_member_start exists already';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_runs_member_index
+CREATE INDEX goal_cup_tracer_runs_member_start
+  ON goal_cup_tracer.runs USING btree (member_id, official_start DESC, id DESC);
+
+DO $post$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index i
+     WHERE i.indexrelid = to_regclass('goal_cup_tracer.goal_cup_tracer_runs_member_start')
+       AND i.indrelid = 'goal_cup_tracer.runs'::regclass AND i.indisvalid AND i.indisready
+  ) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.goal_cup_tracer_runs_member_start is missing or not valid';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261222183210_goal_cup_agent_name_180.sql ========================
+-- what: Goal Cup: an agent name can be 180 characters (80 before), and the rule is written once. A new goal_cup_tracer.agent_name_ok(text) holds it (trimmed, 1 to 180 characters, no control character); the CHECK signups_name_check and the three functions that write an agent name (public.goal_cup_signup, public.goal_cup_signup_update, goal_cup_tracer.seed_staging_signup) call it. Teammate names keep their own rule (80).
+-- undo: supabase/rollbacks/20261222183210_goal_cup_agent_name_180.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_agent_name_180_rollback.sql); a function body's undo is the pre-image db:apply saves. The rollback refuses to run while a row holds a name longer than 80 characters.
+-- goes with: supabase/rollbacks/20261222183210_goal_cup_agent_name_180.sql; supabase/tests/goal_cup_agent_name_180.behavioral.sql (the behaviour check); lib/goal-cup/config.ts (GOAL_CUP_AGENT_NAME_MAX, the website's copy of the limit: apply this file before the website that takes 180 goes live, or a name of 81 to 180 characters passes the form and the database answers invalid); docs/SUPABASE.md ("Goal Cup sign-up tables"); supabase/migrations/20261217112849_goal_cup_name_lock_terms_ok.sql (applied first: this file starts from its goal_cup_signup_update); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Owner, 22 December 2026: "40 character too short. i would have said 180 max (not advertised just errored)".
+--
+-- goal_cup_tracer.agent_name_ok is the whole rule for a stored agent name. The length is char_length (characters,
+-- not bytes), the control-character test is '[[:cntrl:]]' and "trimmed" is btrim (spaces), each as before. NULL is
+-- not a name: the answer is false, never NULL, so `IF NOT agent_name_ok(...)` refuses it. IMMUTABLE, SECURITY
+-- INVOKER, no grant: only the three SECURITY DEFINER functions below and the CHECK call it, all as postgres (the
+-- schema has RLS on and no table grants, so no other role writes a sign-up row). The schema's default privileges
+-- give service_role new functions; that grant is revoked here.
+--
+-- The three functions keep their current bodies (goal_cup_signup and seed_staging_signup from
+-- 20261115060444_baseline.sql, goal_cup_signup_update from 20261217112849) with one change each: the name condition
+-- `v_name IS NULL OR char_length(v_name) NOT BETWEEN 1 AND 80 OR v_name ~ '[[:cntrl:]]'` becomes
+-- `NOT goal_cup_tracer.agent_name_ok(v_name)`. seed_staging_signup's refusal no longer names a number. CREATE OR
+-- REPLACE keeps each ACL; $post$ asserts them again.
+--
+-- The CHECK had the trim and the length; it now also refuses a control character, which every writer always
+-- refused. A row that holds one stops this file at ADD CONSTRAINT and nothing changes. The CHECK is validated
+-- against every row under a short exclusive lock; the table holds one row per sign-up.
+-- No mail is sent or queued by anything here, and no cron job changes.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  IF to_regclass('goal_cup_tracer.signups') IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.signups is missing'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                  WHERE c.conrelid = 'goal_cup_tracer.signups'::regclass AND c.conname = 'signups_name_check' AND c.contype = 'c') THEN
+    RAISE EXCEPTION 'the CHECK signups_name_check on goal_cup_tracer.signups is missing';
+  END IF;
+  -- Each function must still hold the rule this file replaces, or its body is not the one copied below.
+  FOREACH r IN ARRAY ARRAY['public.goal_cup_signup(uuid, text, text, text, uuid, text, boolean, boolean, jsonb)',
+                           'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)',
+                           'goal_cup_tracer.seed_staging_signup(uuid, text)'] LOOP
+    IF to_regprocedure(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+    IF position('char_length(v_name) NOT BETWEEN 1 AND 80' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(r))) = 0 THEN
+      RAISE EXCEPTION '% does not hold the 80-character name rule: its body is not the one this file replaces', r;
+    END IF;
+  END LOOP;
+  IF position('name_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+                                 WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_signup_update has no name_locked answer: apply 20261217112849_goal_cup_name_lock_terms_ok.sql first';
+  END IF;
+  IF to_regprocedure('goal_cup_tracer.agent_name_ok(text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.agent_name_ok(text) already exists: this file creates it';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_agent_name_180
+
+CREATE FUNCTION goal_cup_tracer.agent_name_ok(p_name text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp
+AS $$ SELECT p_name IS NOT NULL AND p_name = btrim(p_name) AND char_length(p_name) BETWEEN 1 AND 180 AND p_name !~ '[[:cntrl:]]' $$;
+
+-- No grant on purpose: its callers run as postgres.
+REVOKE ALL ON FUNCTION goal_cup_tracer.agent_name_ok(text) FROM PUBLIC, anon, authenticated, service_role;
+
+ALTER TABLE goal_cup_tracer.signups
+  DROP CONSTRAINT signups_name_check,
+  ADD CONSTRAINT signups_name_check CHECK (goal_cup_tracer.agent_name_ok(name));
+
+CREATE OR REPLACE FUNCTION public.goal_cup_signup(p_actor_id uuid, p_event_id text, p_terms_version text, p_name text, p_org_registration_id uuid, p_org_name text, p_research_opt_in boolean, p_team_confirmed boolean, p_teammates jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_event        events;
+  v_email        text;
+  v_name         text := btrim(p_name);
+  v_org_name     text := nullif(btrim(p_org_name), '');
+  v_org_verified boolean := false;
+  v_team         jsonb := normalized_team(p_teammates);  -- [{"name","email","role"}], NULL when malformed
+  v_item         jsonb;
+  v_taken        text;
+  v_signup_id    uuid;
+  v_entry_no     integer;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || p_event_id));
+
+  -- 1. not_a_member
+  SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u
+   WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_a_member'); END IF;
+
+  -- 2. stale_version
+  IF p_terms_version IS DISTINCT FROM current_terms_version() THEN
+    RETURN jsonb_build_object('result', 'stale_version');
+  END IF;
+
+  -- 3. not_signup_event, 4. closed
+  SELECT * INTO v_event FROM events WHERE id = p_event_id;
+  IF NOT FOUND OR NOT v_event.signup_open THEN RETURN jsonb_build_object('result', 'not_signup_event'); END IF;
+  IF now() >= v_event.start_window_closes THEN RETURN jsonb_build_object('result', 'closed'); END IF;
+
+  -- 5. already_signed_up
+  IF EXISTS (SELECT 1 FROM signups WHERE event_id = p_event_id AND member_id = p_actor_id AND withdrawn_at IS NULL) THEN
+    RETURN jsonb_build_object('result', 'already_signed_up');
+  END IF;
+
+  -- 6. withdrawn_after_run: withdrawal after a cup run is final for the edition.
+  IF EXISTS (SELECT 1 FROM signups WHERE event_id = p_event_id AND member_id = p_actor_id AND withdrawn_at IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM runs WHERE event_id = p_event_id AND member_id = p_actor_id AND mode = 'competition') THEN
+    RETURN jsonb_build_object('result', 'withdrawn_after_run');
+  END IF;
+
+  -- 7. is_teammate (the actor's email is confirmed, checked in 1)
+  IF EXISTS (SELECT 1 FROM teammates WHERE event_id = p_event_id AND email_normalized = v_email) THEN
+    RETURN jsonb_build_object('result', 'is_teammate');
+  END IF;
+
+  -- 8. invalid
+  IF NOT goal_cup_tracer.agent_name_ok(v_name)
+     OR (p_org_registration_id IS NULL AND (char_length(v_org_name) > 120 OR v_org_name ~ '[[:cntrl:]]'))
+     OR v_team IS NULL THEN
+    RETURN jsonb_build_object('result', 'invalid');
+  END IF;
+
+  -- 9. invalid_org
+  IF p_org_registration_id IS NOT NULL THEN
+    SELECT nullif(btrim(left(btrim(r.organization_name), 200)), '') INTO v_org_name FROM public.registrations r
+     WHERE r.id = p_org_registration_id AND r.user_id = p_actor_id AND r.registration_type = 'ORGANIZATION';
+    IF NOT FOUND THEN RETURN jsonb_build_object('result', 'invalid_org'); END IF;
+    v_org_verified := true;
+  END IF;
+
+  -- 10. team_not_confirmed
+  IF jsonb_array_length(v_team) > 0 AND p_team_confirmed IS NOT TRUE THEN
+    RETURN jsonb_build_object('result', 'team_not_confirmed');
+  END IF;
+
+  -- 11. operator_is_listed
+  IF v_team @> jsonb_build_array(jsonb_build_object('email', v_email)) THEN
+    RETURN jsonb_build_object('result', 'operator_is_listed');
+  END IF;
+
+  -- 12. email_taken
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_team) WITH ORDINALITY ORDER BY ordinality LOOP
+    v_taken := email_in_use(p_event_id, v_item ->> 'email', NULL);
+    IF v_taken IS NOT NULL THEN
+      RETURN jsonb_build_object('result', 'email_taken', 'email', v_item ->> 'email');
+    END IF;
+  END LOOP;
+
+  -- Insert: entry_no is max + 1 under the lock (gaps after a withdrawal are expected).
+  SELECT coalesce(max(entry_no), 0) + 1 INTO v_entry_no FROM signups WHERE event_id = p_event_id;
+  INSERT INTO signups (event_id, member_id, entry_no, name, org_registration_id, org_name, org_verified, research_opt_in)
+  VALUES (p_event_id, p_actor_id, v_entry_no, v_name, p_org_registration_id, v_org_name, v_org_verified,
+          coalesce(p_research_opt_in, false))
+  RETURNING id INTO v_signup_id;
+
+  INSERT INTO consents (member_id, terms_version) VALUES (p_actor_id, p_terms_version)
+  ON CONFLICT (member_id, terms_version) DO NOTHING;
+
+  WITH listed AS (
+    SELECT value ->> 'name' AS name, value ->> 'email' AS email, value ->> 'role' AS role, ordinality
+      FROM jsonb_array_elements(v_team) WITH ORDINALITY
+  ), inserted AS (
+    INSERT INTO teammates (signup_id, event_id, name, email_normalized, role_label)
+    SELECT v_signup_id, p_event_id, name, email, role FROM listed ORDER BY ordinality
+    RETURNING id, name, email_normalized
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'email', i.email_normalized) ORDER BY l.ordinality), '[]'::jsonb)
+    INTO v_team
+    FROM inserted i JOIN listed l ON l.email = i.email_normalized;
+
+  RETURN jsonb_build_object('result', 'ok', 'signup_id', v_signup_id, 'entry_no', v_entry_no, 'teammates', v_team);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_signup_update(p_actor_id uuid, p_signup_id uuid, p_name text, p_anonymous boolean, p_research_opt_in boolean) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_signup signups;
+  v_name   text := btrim(p_name);
+  v_run    runs;
+BEGIN
+  SELECT * INTO v_signup FROM signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_operator'; END IF;
+  IF v_signup.withdrawn_at IS NOT NULL THEN RETURN 'withdrawn'; END IF;
+  IF NOT goal_cup_tracer.agent_name_ok(v_name)
+     OR p_anonymous IS NULL OR p_research_opt_in IS NULL THEN
+    RETURN 'invalid';
+  END IF;
+  IF v_name IS DISTINCT FROM v_signup.name
+     AND (current_cup_run(v_signup.member_id, v_signup.event_id)).id IS NOT NULL THEN
+    RETURN 'name_locked';
+  END IF;
+  IF p_research_opt_in IS DISTINCT FROM v_signup.research_opt_in THEN
+    v_run := current_cup_run(v_signup.member_id, v_signup.event_id);
+    IF v_run.id IS NOT NULL AND v_run.status <> 'open' THEN RETURN 'run_ended'; END IF;
+  END IF;
+  UPDATE signups SET name = v_name, anonymous = p_anonymous, research_opt_in = p_research_opt_in, updated_at = now()
+   WHERE id = p_signup_id;
+  RETURN 'ok';
+END $$;
+
+CREATE OR REPLACE FUNCTION goal_cup_tracer.seed_staging_signup(p_member uuid, p_name text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_event    constant text := 'goalcup-cup-staging';
+  v_name     text := btrim(p_name);
+  v_id       uuid;
+  v_entry_no integer;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event));
+  IF NOT EXISTS (SELECT 1 FROM test_members WHERE member_id = p_member) THEN
+    RAISE EXCEPTION 'seed_staging_signup: % is not a staging test member', p_member USING ERRCODE = '42501';
+  END IF;
+  IF NOT goal_cup_tracer.agent_name_ok(v_name) THEN
+    RAISE EXCEPTION 'seed_staging_signup: the name is not a valid agent name' USING ERRCODE = '22023';
+  END IF;
+  SELECT id INTO v_id FROM signups
+   WHERE event_id = v_event AND member_id = p_member AND withdrawn_at IS NULL FOR UPDATE;
+  IF FOUND THEN RETURN v_id; END IF;
+  SELECT coalesce(max(entry_no), 0) + 1 INTO v_entry_no FROM signups WHERE event_id = v_event;
+  INSERT INTO signups (event_id, member_id, entry_no, name) VALUES (v_event, p_member, v_entry_no, v_name)
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+
+DO $post$
+DECLARE
+  v_oid oid := to_regprocedure('goal_cup_tracer.agent_name_ok(text)');
+  f text;
+  r text;
+BEGIN
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.agent_name_ok(text) is missing'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                  WHERE p.oid = v_oid AND p.provolatile = 'i' AND NOT p.prosecdef
+                    AND 'search_path=pg_catalog, pg_temp' = ANY (p.proconfig)) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.agent_name_ok(text) is not IMMUTABLE, SECURITY INVOKER with search_path pg_catalog, pg_temp';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee <> p.proowner)
+     OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.agent_name_ok(text): a role other than its owner may execute it';
+  END IF;
+
+  -- The rule itself.
+  IF NOT goal_cup_tracer.agent_name_ok(repeat('x', 180)) THEN RAISE EXCEPTION 'agent_name_ok refuses 180 characters'; END IF;
+  IF NOT goal_cup_tracer.agent_name_ok(repeat(chr(129417), 180)) THEN RAISE EXCEPTION 'agent_name_ok counts bytes, not characters'; END IF;
+  IF NOT goal_cup_tracer.agent_name_ok('x') THEN RAISE EXCEPTION 'agent_name_ok refuses one character'; END IF;
+  IF goal_cup_tracer.agent_name_ok(repeat('x', 181)) IS DISTINCT FROM false THEN RAISE EXCEPTION 'agent_name_ok takes 181 characters'; END IF;
+  IF goal_cup_tracer.agent_name_ok('') IS DISTINCT FROM false THEN RAISE EXCEPTION 'agent_name_ok takes an empty name'; END IF;
+  IF goal_cup_tracer.agent_name_ok(NULL) IS DISTINCT FROM false THEN RAISE EXCEPTION 'agent_name_ok does not answer false for NULL'; END IF;
+  IF goal_cup_tracer.agent_name_ok(' x') IS DISTINCT FROM false OR goal_cup_tracer.agent_name_ok('x ') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'agent_name_ok takes a name that is not trimmed';
+  END IF;
+  IF goal_cup_tracer.agent_name_ok('tab' || chr(9) || 'here') IS DISTINCT FROM false
+     OR goal_cup_tracer.agent_name_ok('del' || chr(127)) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'agent_name_ok takes a control character';
+  END IF;
+
+  IF (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = 'goal_cup_tracer.signups'::regclass AND c.conname = 'signups_name_check')
+     IS DISTINCT FROM 'CHECK (goal_cup_tracer.agent_name_ok(name))' THEN
+    RAISE EXCEPTION 'signups_name_check does not call goal_cup_tracer.agent_name_ok';
+  END IF;
+
+  -- The three writers: the helper in place of the old rule, and the definer, search_path and grants they had.
+  FOREACH f IN ARRAY ARRAY['public.goal_cup_signup(uuid, text, text, text, uuid, text, boolean, boolean, jsonb)',
+                           'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)',
+                           'goal_cup_tracer.seed_staging_signup(uuid, text)'] LOOP
+    v_oid := to_regprocedure(f);
+    IF v_oid IS NULL THEN RAISE EXCEPTION '% is missing', f; END IF;
+    IF (SELECT position('NOT goal_cup_tracer.agent_name_ok(v_name)' IN p.prosrc) = 0 OR position('NOT BETWEEN 1 AND 80' IN p.prosrc) > 0
+          FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+      RAISE EXCEPTION '% does not take its name rule from goal_cup_tracer.agent_name_ok', f;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                    WHERE p.oid = v_oid AND p.prosecdef AND 'search_path=goal_cup_tracer, pg_temp' = ANY (p.proconfig)) THEN
+      RAISE EXCEPTION '% is not SECURITY DEFINER with search_path goal_cup_tracer, pg_temp', f;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0
+    ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+      RAISE EXCEPTION '%: PUBLIC may execute it', f;
+    END IF;
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+      IF has_function_privilege(r, v_oid, 'EXECUTE') THEN RAISE EXCEPTION '%: % may execute it', f, r; END IF;
+    END LOOP;
+    IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION '%: service_role cannot execute it', f;
+    END IF;
+  END LOOP;
+  IF position('name_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+                                 WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_signup_update lost its name_locked answer';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261230133324_goal_cup_one_click_signup.sql ========================
+-- what: Goal Cup sign-up in one click, and teammates kept per entry. goal_cup_tracer.signups.name may be NULL (no agent name until the member gives one). A new overload public.goal_cup_signup(actor, event, terms, name, anonymous) takes no team and reads the organization from the member's own ORGANIZATION registration. public.goal_cup_signup_update leaves a NULL value as it is and answers anonymous_locked once a competition run exists. goal_cup_tracer.teammates gains first_name and last_name, and an e-mail is unique per entry, not per event (a plain index on event and e-mail takes the dropped rule's place for lookups); goal_cup_tracer.normalized_team, public.goal_cup_teammates_set and public.goal_cup_my_entry follow.
+-- undo: supabase/rollbacks/20261230133324_goal_cup_one_click_signup.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_one_click_signup_rollback.sql); a function body's undo is the pre-image db:apply saves. The rollback refuses to run while a sign-up has no name or a teammate name is longer than 80 characters, and puts the per-event e-mail rule back only while no e-mail is on two entries of one event.
+-- goes with: supabase/rollbacks/20261230133324_goal_cup_one_click_signup.sql; supabase/tests/goal_cup_one_click_signup.behavioral.sql (the behaviour check); docs/specs/2026-12-28-goal-cup-participant-area-design.md ("Data this needs", items 1 to 3); docs/SUPABASE.md ("Goal Cup sign-up tables") and features/goal-cup-proxy/GOAL-CUP-PROXY.md ("Sign-up RPCs"); supabase/migrations/20261222183210_goal_cup_agent_name_180.sql (applied first: this file starts from its goal_cup_signup_update and its CHECK); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+-- apply: no-data-removed the one DELETE FROM is inside the body of public.goal_cup_teammates_set (an operator removing a teammate from their own list, as in the baseline); this file deletes no row
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Owner, 28 December 2026: "this should be a one click experience pretty much (with one accept terms thing)"; "if they
+-- dont have name dont make them add one now"; "I want first name and surname separated"; "If these emails are added,
+-- then they are just listed there".
+--
+-- Tables. signups.name drops NOT NULL and signups_name_check becomes `name IS NULL OR agent_name_ok(name)`.
+-- teammates gets first_name and last_name (each NULL, or trimmed and 1 to 40 characters); teammates_name_check takes 1
+-- to 81 characters (40, a space, 40); the unique rule teammates_event_id_email_normalized_key (event_id,
+-- email_normalized) is dropped and teammates_signup_id_email_normalized_key (signup_id, email_normalized) added: one
+-- person may be listed on several entries of one edition, once per entry. The plain index
+-- goal_cup_tracer_teammates_event_email (event_id, email_normalized) takes the dropped rule's place for the lookups by
+-- event and e-mail. Each ALTER takes a short exclusive lock on a table that holds one row per sign-up or teammate; the
+-- new CHECKs are validated against every row.
+--
+-- public.goal_cup_signup(p_actor_id, p_event_id, p_terms_version, p_name, p_anonymous) is a new overload; the
+-- nine-input function is left as it is (the live website calls it until the new website ships). Its first six checks
+-- are the nine-input function's, in the same order and with the same answers (not_a_member, stale_version,
+-- not_signup_event, closed, already_signed_up, withdrawn_after_run). is_teammate is not asked: a listed e-mail may
+-- sign up. A NULL or blank name stores NULL; any other name must pass agent_name_ok, else 'invalid'. A NULL
+-- p_anonymous stores false. The organization columns are filled as the old check 9 filled them, from the member's own
+-- registrations row of type ORGANIZATION (the newest when there are several); none for any other account. It writes
+-- the sign-up and the consents row as the nine-input function does, and no teammates.
+--
+-- The four functions replaced in place keep every other behaviour of their newest bodies: goal_cup_signup_update from
+-- 20261222183210_goal_cup_agent_name_180.sql; normalized_team, goal_cup_teammates_set and goal_cup_my_entry from
+-- 20261115060444_baseline.sql (no later file replaces them).
+--   goal_cup_signup_update: a NULL argument leaves its column as it is. 'anonymous_locked' (after name_locked, before
+--     run_ended): p_anonymous differs from the stored value and the member's competition run of the event exists
+--     (goal_cup_tracer.current_cup_run, the run the name lock reads). 'name_locked' as before, except that a stored
+--     NULL name may be set once. An empty name is still 'invalid'.
+--   normalized_team: an item is {first_name, last_name, email, role?} (both names required, the stored name is first,
+--     a space, last) or, as before, {name, email, role?}. Each result item also carries first_name and last_name
+--     (NULL for the old form).
+--   goal_cup_teammates_set: never 'email_taken'; 'team_not_confirmed' only when the list holds an e-mail that is not on
+--     the entry yet and p_team_confirmed is not true. It writes first_name and last_name.
+--   goal_cup_my_entry: the branch that answered role 'teammate' for a listed person is gone (that person gets 'none');
+--     each teammate also has first_name and last_name. The answer keeps its keys ('role' is always 'operator',
+--     'show_name' is NULL as it was for an operator).
+-- goal_cup_tracer.operator_name(uuid) is unchanged and can now answer NULL (no agent name and no registration name);
+-- goal_cup_device_request already reads it through coalesce(..., '') and goal_cup_my_entry passes it on as null.
+-- CREATE OR REPLACE keeps each ACL; $post$ asserts them again.
+-- No mail is sent or queued by anything here, and no cron job changes.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.signups', 'goal_cup_tracer.teammates', 'goal_cup_tracer.consents', 'public.registrations'] LOOP
+    IF to_regclass(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.agent_name_ok(text)', 'goal_cup_tracer.current_cup_run(uuid, text)',
+                           'goal_cup_tracer.normalized_team(jsonb)',
+                           'public.goal_cup_signup(uuid, text, text, text, uuid, text, boolean, boolean, jsonb)',
+                           'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)',
+                           'public.goal_cup_teammates_set(uuid, uuid, jsonb, boolean)',
+                           'public.goal_cup_my_entry(uuid, text)'] LOOP
+    IF to_regprocedure(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  IF to_regprocedure('public.goal_cup_signup(uuid, text, text, text, boolean)') IS NOT NULL THEN
+    RAISE EXCEPTION 'public.goal_cup_signup(uuid, text, text, text, boolean) already exists: this file creates it';
+  END IF;
+  -- The objects this file replaces must be the ones it was written against.
+  IF (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = 'goal_cup_tracer.signups'::regclass AND c.conname = 'signups_name_check')
+     IS DISTINCT FROM 'CHECK (goal_cup_tracer.agent_name_ok(name))' THEN
+    RAISE EXCEPTION 'signups_name_check is not the rule of 20261222183210_goal_cup_agent_name_180.sql: apply that file first';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                  WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass AND c.conname = 'teammates_event_id_email_normalized_key' AND c.contype = 'u')
+     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c
+                     WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass AND c.conname = 'teammates_name_check' AND c.contype = 'c') THEN
+    RAISE EXCEPTION 'goal_cup_tracer.teammates lacks teammates_event_id_email_normalized_key or teammates_name_check';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = 'goal_cup_tracer.teammates'::regclass
+               AND a.attname IN ('first_name', 'last_name') AND NOT a.attisdropped) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.teammates already has first_name or last_name: this file adds them';
+  END IF;
+  IF position('NOT goal_cup_tracer.agent_name_ok(v_name)' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0
+     OR position('name_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_signup_update is not the body of 20261222183210_goal_cup_agent_name_180.sql';
+  END IF;
+  IF position('email_taken' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_teammates_set(uuid, uuid, jsonb, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_teammates_set has no email_taken answer: its body is not the one this file replaces';
+  END IF;
+  IF position('v_role := ''teammate''' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_my_entry(uuid, text)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_my_entry has no teammate branch: its body is not the one this file replaces';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_one_click_signup
+
+ALTER TABLE goal_cup_tracer.signups
+  ALTER COLUMN name DROP NOT NULL,
+  DROP CONSTRAINT signups_name_check,
+  ADD CONSTRAINT signups_name_check CHECK (name IS NULL OR goal_cup_tracer.agent_name_ok(name));
+
+ALTER TABLE goal_cup_tracer.teammates
+  ADD COLUMN first_name text,
+  ADD COLUMN last_name text,
+  ADD CONSTRAINT teammates_first_name_check CHECK (first_name = btrim(first_name) AND char_length(first_name) BETWEEN 1 AND 40),
+  ADD CONSTRAINT teammates_last_name_check CHECK (last_name = btrim(last_name) AND char_length(last_name) BETWEEN 1 AND 40),
+  DROP CONSTRAINT teammates_name_check,
+  ADD CONSTRAINT teammates_name_check CHECK (name = btrim(name) AND char_length(name) BETWEEN 1 AND 81),
+  DROP CONSTRAINT teammates_event_id_email_normalized_key,
+  ADD CONSTRAINT teammates_signup_id_email_normalized_key UNIQUE (signup_id, email_normalized);
+
+-- The dropped rule's index served every lookup of a listed person by event and e-mail (goal_cup_device_request,
+-- goal_cup_erase_member and the other functions that read teammates that way): a plain index keeps them indexed.
+CREATE INDEX goal_cup_tracer_teammates_event_email ON goal_cup_tracer.teammates USING btree (event_id, email_normalized);
+
+CREATE FUNCTION public.goal_cup_signup(p_actor_id uuid, p_event_id text, p_terms_version text, p_name text, p_anonymous boolean) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_event     events;
+  v_name      text := nullif(btrim(p_name), '');
+  v_org_id    uuid;
+  v_org_name  text;
+  v_signup_id uuid;
+  v_entry_no  integer;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || p_event_id));
+
+  -- 1. not_a_member
+  PERFORM 1 FROM auth.users u WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_a_member'); END IF;
+
+  -- 2. stale_version
+  IF p_terms_version IS DISTINCT FROM current_terms_version() THEN
+    RETURN jsonb_build_object('result', 'stale_version');
+  END IF;
+
+  -- 3. not_signup_event, 4. closed
+  SELECT * INTO v_event FROM events WHERE id = p_event_id;
+  IF NOT FOUND OR NOT v_event.signup_open THEN RETURN jsonb_build_object('result', 'not_signup_event'); END IF;
+  IF now() >= v_event.start_window_closes THEN RETURN jsonb_build_object('result', 'closed'); END IF;
+
+  -- 5. already_signed_up
+  IF EXISTS (SELECT 1 FROM signups WHERE event_id = p_event_id AND member_id = p_actor_id AND withdrawn_at IS NULL) THEN
+    RETURN jsonb_build_object('result', 'already_signed_up');
+  END IF;
+
+  -- 6. withdrawn_after_run: withdrawal after a cup run is final for the edition.
+  IF EXISTS (SELECT 1 FROM signups WHERE event_id = p_event_id AND member_id = p_actor_id AND withdrawn_at IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM runs WHERE event_id = p_event_id AND member_id = p_actor_id AND mode = 'competition') THEN
+    RETURN jsonb_build_object('result', 'withdrawn_after_run');
+  END IF;
+
+  -- 7. invalid: no name is allowed (NULL is stored); a given name follows the agent name rule.
+  IF v_name IS NOT NULL AND NOT goal_cup_tracer.agent_name_ok(v_name) THEN
+    RETURN jsonb_build_object('result', 'invalid');
+  END IF;
+
+  -- The organization: the member's own ORGANIZATION registration, as the nine-input function's check 9 reads it.
+  SELECT r.id, nullif(btrim(left(btrim(r.organization_name), 200)), '') INTO v_org_id, v_org_name FROM public.registrations r
+   WHERE r.user_id = p_actor_id AND r.registration_type = 'ORGANIZATION'
+   ORDER BY r.created_at DESC NULLS LAST, r.id
+   LIMIT 1;
+
+  -- Insert: entry_no is max + 1 under the lock (gaps after a withdrawal are expected).
+  SELECT coalesce(max(entry_no), 0) + 1 INTO v_entry_no FROM signups WHERE event_id = p_event_id;
+  INSERT INTO signups (event_id, member_id, entry_no, name, org_registration_id, org_name, org_verified, anonymous)
+  VALUES (p_event_id, p_actor_id, v_entry_no, v_name, v_org_id, v_org_name, v_org_id IS NOT NULL, coalesce(p_anonymous, false))
+  RETURNING id INTO v_signup_id;
+
+  INSERT INTO consents (member_id, terms_version) VALUES (p_actor_id, p_terms_version)
+  ON CONFLICT (member_id, terms_version) DO NOTHING;
+
+  RETURN jsonb_build_object('result', 'ok', 'signup_id', v_signup_id, 'entry_no', v_entry_no, 'teammates', '[]'::jsonb);
+END $$;
+
+-- Supabase grants EXECUTE on new functions to PUBLIC, anon and authenticated; revoke all three
+-- (docs/SUPABASE.md, "SECURITY DEFINER grants"). Then the website's server only.
+REVOKE ALL ON FUNCTION public.goal_cup_signup(uuid, text, text, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_signup(uuid, text, text, text, boolean) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_signup_update(p_actor_id uuid, p_signup_id uuid, p_name text, p_anonymous boolean, p_research_opt_in boolean) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_signup signups;
+  v_name   text := btrim(p_name);   -- NULL: leave the name as it is
+  v_run    runs;
+BEGIN
+  SELECT * INTO v_signup FROM signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_operator'; END IF;
+  IF v_signup.withdrawn_at IS NOT NULL THEN RETURN 'withdrawn'; END IF;
+  IF v_name IS NOT NULL AND NOT goal_cup_tracer.agent_name_ok(v_name) THEN
+    RETURN 'invalid';
+  END IF;
+  v_run := current_cup_run(v_signup.member_id, v_signup.event_id);
+  -- A stored NULL name may be set once, also after the run started.
+  IF v_name IS NOT NULL AND v_signup.name IS NOT NULL AND v_name IS DISTINCT FROM v_signup.name
+     AND v_run.id IS NOT NULL THEN
+    RETURN 'name_locked';
+  END IF;
+  IF p_anonymous IS NOT NULL AND p_anonymous IS DISTINCT FROM v_signup.anonymous
+     AND v_run.id IS NOT NULL THEN
+    RETURN 'anonymous_locked';
+  END IF;
+  IF p_research_opt_in IS NOT NULL AND p_research_opt_in IS DISTINCT FROM v_signup.research_opt_in THEN
+    IF v_run.id IS NOT NULL AND v_run.status <> 'open' THEN RETURN 'run_ended'; END IF;
+  END IF;
+  UPDATE signups SET name = coalesce(v_name, name), anonymous = coalesce(p_anonymous, anonymous),
+                     research_opt_in = coalesce(p_research_opt_in, research_opt_in), updated_at = now()
+   WHERE id = p_signup_id;
+  RETURN 'ok';
+END $$;
+
+CREATE OR REPLACE FUNCTION goal_cup_tracer.normalized_team(p_list jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $_$
+DECLARE
+  v_list         jsonb := coalesce(p_list, '[]'::jsonb);
+  v_team         jsonb := '[]'::jsonb;
+  v_item         jsonb;
+  v_member_name  text;
+  v_first_name   text;
+  v_last_name    text;
+  v_member_email text;
+  v_role         text;
+BEGIN
+  IF jsonb_typeof(v_list) <> 'array' THEN RETURN NULL; END IF;
+  IF jsonb_array_length(v_list) > 10 THEN RETURN NULL; END IF;
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_list) WITH ORDINALITY ORDER BY ordinality LOOP
+    IF jsonb_typeof(v_item) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(v_item -> 'email') IS DISTINCT FROM 'string'
+       OR coalesce(jsonb_typeof(v_item -> 'role'), 'null') NOT IN ('string', 'null') THEN
+      RETURN NULL;
+    END IF;
+    IF v_item ? 'first_name' OR v_item ? 'last_name' THEN
+      -- {first_name, last_name, email}: both names, each 1 to 40 characters; the stored name is first, a space, last.
+      IF jsonb_typeof(v_item -> 'first_name') IS DISTINCT FROM 'string'
+         OR jsonb_typeof(v_item -> 'last_name') IS DISTINCT FROM 'string' THEN
+        RETURN NULL;
+      END IF;
+      v_first_name := btrim(v_item ->> 'first_name');
+      v_last_name  := btrim(v_item ->> 'last_name');
+      IF char_length(v_first_name) NOT BETWEEN 1 AND 40 OR v_first_name ~ '[[:cntrl:]]'
+         OR char_length(v_last_name) NOT BETWEEN 1 AND 40 OR v_last_name ~ '[[:cntrl:]]' THEN
+        RETURN NULL;
+      END IF;
+      v_member_name := v_first_name || ' ' || v_last_name;
+    ELSE
+      -- {name, email, role}, as before.
+      IF jsonb_typeof(v_item -> 'name') IS DISTINCT FROM 'string' THEN RETURN NULL; END IF;
+      v_first_name  := NULL;
+      v_last_name   := NULL;
+      v_member_name := btrim(v_item ->> 'name');
+      IF char_length(v_member_name) NOT BETWEEN 1 AND 80 OR v_member_name ~ '[[:cntrl:]]' THEN RETURN NULL; END IF;
+    END IF;
+    v_member_email := lower(btrim(v_item ->> 'email'));
+    v_role         := nullif(btrim(v_item ->> 'role'), '');
+    IF char_length(v_member_email) > 254
+       OR v_member_email !~ '^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:]]+\.[^@[:space:][:cntrl:]]+$'
+       OR char_length(v_role) > 40 OR v_role ~ '[[:cntrl:]]'
+       OR v_team @> jsonb_build_array(jsonb_build_object('email', v_member_email)) THEN
+      RETURN NULL;
+    END IF;
+    v_team := v_team || jsonb_build_array(jsonb_build_object('name', v_member_name, 'first_name', v_first_name,
+                                                             'last_name', v_last_name, 'email', v_member_email, 'role', v_role));
+  END LOOP;
+  RETURN v_team;
+END $_$;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_teammates_set(p_actor_id uuid, p_signup_id uuid, p_teammates jsonb, p_team_confirmed boolean) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_event_id text;
+  v_signup   signups;
+  v_team     jsonb;
+  v_email    text;
+  v_added    jsonb;
+BEGIN
+  -- 1. not_operator (read unlocked for the event id, then again under the locks)
+  SELECT event_id INTO v_event_id FROM signups WHERE id = p_signup_id AND member_id = p_actor_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_operator'); END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event_id));
+  SELECT * INTO v_signup FROM signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_operator'); END IF;
+
+  -- 2. withdrawn
+  IF v_signup.withdrawn_at IS NOT NULL THEN RETURN jsonb_build_object('result', 'withdrawn'); END IF;
+
+  -- 3. frozen (a statement after the row lock, so a run committed while this call waited is seen)
+  IF is_frozen(p_signup_id) THEN RETURN jsonb_build_object('result', 'frozen'); END IF;
+
+  -- 4. invalid
+  v_team := normalized_team(p_teammates);
+  IF v_team IS NULL THEN RETURN jsonb_build_object('result', 'invalid'); END IF;
+
+  -- 5. team_not_confirmed: only a list that adds an e-mail to the entry needs the tick.
+  IF p_team_confirmed IS NOT TRUE
+     AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_team) l
+                  WHERE NOT EXISTS (SELECT 1 FROM teammates t WHERE t.signup_id = p_signup_id AND t.email_normalized = l.value ->> 'email')) THEN
+    RETURN jsonb_build_object('result', 'team_not_confirmed');
+  END IF;
+
+  -- 6. operator_is_listed
+  SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u WHERE u.id = p_actor_id;
+  IF v_email IS NOT NULL AND v_team @> jsonb_build_array(jsonb_build_object('email', v_email)) THEN
+    RETURN jsonb_build_object('result', 'operator_is_listed');
+  END IF;
+
+  -- Write: the sign-up row is locked above; the teammates rows are changed after it.
+  DELETE FROM teammates t
+   WHERE t.signup_id = p_signup_id
+     AND NOT v_team @> jsonb_build_array(jsonb_build_object('email', t.email_normalized));
+
+  UPDATE teammates t SET name = l.value ->> 'name', first_name = l.value ->> 'first_name', last_name = l.value ->> 'last_name',
+                         role_label = l.value ->> 'role'
+    FROM jsonb_array_elements(v_team) l
+   WHERE t.signup_id = p_signup_id AND t.email_normalized = l.value ->> 'email'
+     AND (t.name, t.first_name, t.last_name, t.role_label)
+         IS DISTINCT FROM (l.value ->> 'name', l.value ->> 'first_name', l.value ->> 'last_name', l.value ->> 'role');
+
+  WITH listed AS (
+    SELECT value ->> 'name' AS name, value ->> 'first_name' AS first_name, value ->> 'last_name' AS last_name,
+           value ->> 'email' AS email, value ->> 'role' AS role, ordinality
+      FROM jsonb_array_elements(v_team) WITH ORDINALITY
+  ), inserted AS (
+    INSERT INTO teammates (signup_id, event_id, name, first_name, last_name, email_normalized, role_label)
+    SELECT p_signup_id, v_event_id, l.name, l.first_name, l.last_name, l.email, l.role FROM listed l
+     WHERE NOT EXISTS (SELECT 1 FROM teammates t WHERE t.signup_id = p_signup_id AND t.email_normalized = l.email)
+     ORDER BY l.ordinality
+    RETURNING id, name, email_normalized
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'email', i.email_normalized) ORDER BY l.ordinality), '[]'::jsonb)
+    INTO v_added
+    FROM inserted i JOIN listed l ON l.email = i.email_normalized;
+
+  UPDATE signups SET updated_at = now() WHERE id = p_signup_id;
+
+  RETURN jsonb_build_object('result', 'ok', 'added', v_added);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_my_entry(p_actor_id uuid, p_event_id text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_email      text;
+  v_signup     signups;
+  v_run        runs;
+BEGIN
+  SELECT u.email INTO v_email FROM auth.users u WHERE u.id = p_actor_id;
+
+  -- The actor's own sign-up: the active one, else the latest withdrawn one. All of them share one operator and event,
+  -- so one cup run (current_cup_run) decides whether a withdrawal is final (is_frozen). A person who is only listed
+  -- on someone's entry has no entry of their own: 'none'.
+  SELECT * INTO v_signup FROM signups
+   WHERE event_id = p_event_id AND member_id = p_actor_id
+   ORDER BY withdrawn_at DESC NULLS FIRST, created_at DESC, id DESC
+   LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'none', 'email', v_email); END IF;
+  v_run := current_cup_run(p_actor_id, p_event_id);
+
+  RETURN jsonb_build_object(
+    'result', 'ok',
+    'role', 'operator',
+    -- Relies on current_cup_run matching is_frozen (runs.official_start NOT NULL; replaced runs counted): change both.
+    'frozen', v_run.id IS NOT NULL,
+    'signup', jsonb_build_object(
+      'id', v_signup.id, 'entry_no', v_signup.entry_no, 'name', v_signup.name, 'org_name', v_signup.org_name,
+      'org_verified', v_signup.org_verified, 'anonymous', v_signup.anonymous,
+      'research_opt_in', v_signup.research_opt_in, 'withdrawn_at', fmt_time(v_signup.withdrawn_at)),
+    'operator_name', operator_name(v_signup.id),
+    'teammates', (
+      SELECT coalesce(jsonb_agg(
+               jsonb_build_object('id', t.id, 'name', t.name, 'first_name', t.first_name, 'last_name', t.last_name,
+                                  'email', t.email_normalized, 'role', t.role_label, 'show_name', t.show_name)
+               ORDER BY t.created_at, t.name, t.id), '[]'::jsonb)
+        FROM teammates t WHERE t.signup_id = v_signup.id),
+    'run', CASE WHEN v_run.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'status', v_run.status, 'official_start', fmt_time(v_run.official_start),
+      'deadline_at', fmt_time(v_run.deadline_at), 'final_commit', v_run.final_commit) END,
+    'show_name', NULL);
+END $$;
+
+DO $post$
+DECLARE
+  v_oid oid;
+  f text;
+  r text;
+BEGIN
+  -- Tables.
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = 'goal_cup_tracer.signups'::regclass AND a.attname = 'name' AND a.attnotnull) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.signups.name is still NOT NULL';
+  END IF;
+  IF (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = 'goal_cup_tracer.signups'::regclass AND c.conname = 'signups_name_check')
+     IS DISTINCT FROM 'CHECK (((name IS NULL) OR goal_cup_tracer.agent_name_ok(name)))' THEN
+    RAISE EXCEPTION 'signups_name_check is not "name IS NULL OR agent_name_ok(name)"';
+  END IF;
+  IF (SELECT count(*) FROM pg_catalog.pg_attribute a WHERE a.attrelid = 'goal_cup_tracer.teammates'::regclass
+        AND a.attname IN ('first_name', 'last_name') AND NOT a.attisdropped AND NOT a.attnotnull AND a.atttypid = 'text'::regtype) <> 2 THEN
+    RAISE EXCEPTION 'goal_cup_tracer.teammates lacks the nullable text columns first_name and last_name';
+  END IF;
+  IF (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass AND c.conname = 'teammates_name_check')
+     IS DISTINCT FROM 'CHECK (((name = btrim(name)) AND ((char_length(name) >= 1) AND (char_length(name) <= 81))))' THEN
+    RAISE EXCEPTION 'teammates_name_check is not the 1 to 81 character rule';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass
+                  AND c.conname = 'teammates_first_name_check' AND c.contype = 'c')
+     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass
+                     AND c.conname = 'teammates_last_name_check' AND c.contype = 'c') THEN
+    RAISE EXCEPTION 'teammates_first_name_check or teammates_last_name_check is missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass
+               AND c.conname = 'teammates_event_id_email_normalized_key')
+     OR (SELECT pg_catalog.pg_get_constraintdef(c.oid) FROM pg_catalog.pg_constraint c
+          WHERE c.conrelid = 'goal_cup_tracer.teammates'::regclass AND c.conname = 'teammates_signup_id_email_normalized_key')
+        IS DISTINCT FROM 'UNIQUE (signup_id, email_normalized)' THEN
+    RAISE EXCEPTION 'teammates: the e-mail is not unique per entry, or still unique per event';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index i
+     WHERE i.indexrelid = to_regclass('goal_cup_tracer.goal_cup_tracer_teammates_event_email')
+       AND i.indrelid = 'goal_cup_tracer.teammates'::regclass AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL
+       AND (SELECT array_agg(a.attname::text ORDER BY k.ord)
+              FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum, ord)
+              JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum)
+           = ARRAY['event_id', 'email_normalized']) THEN
+    RAISE EXCEPTION 'goal_cup_tracer_teammates_event_email is not a plain index on teammates (event_id, email_normalized)';
+  END IF;
+
+  -- The two sign-up functions and the three replaced public ones: definer, search_path, the website's server only.
+  FOREACH f IN ARRAY ARRAY['public.goal_cup_signup(uuid, text, text, text, boolean)',
+                           'public.goal_cup_signup(uuid, text, text, text, uuid, text, boolean, boolean, jsonb)',
+                           'public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)',
+                           'public.goal_cup_teammates_set(uuid, uuid, jsonb, boolean)',
+                           'public.goal_cup_my_entry(uuid, text)'] LOOP
+    v_oid := to_regprocedure(f);
+    IF v_oid IS NULL THEN RAISE EXCEPTION '% is missing', f; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                    WHERE p.oid = v_oid AND p.prosecdef AND 'search_path=goal_cup_tracer, pg_temp' = ANY (p.proconfig)) THEN
+      RAISE EXCEPTION '% is not SECURITY DEFINER with search_path goal_cup_tracer, pg_temp', f;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0
+    ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+      RAISE EXCEPTION '%: PUBLIC may execute it', f;
+    END IF;
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+      IF has_function_privilege(r, v_oid, 'EXECUTE') THEN RAISE EXCEPTION '%: % may execute it', f, r; END IF;
+    END LOOP;
+    IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION '%: service_role cannot execute it', f;
+    END IF;
+  END LOOP;
+
+  -- normalized_team stays IMMUTABLE, SECURITY INVOKER and closed to PUBLIC.
+  v_oid := to_regprocedure('goal_cup_tracer.normalized_team(jsonb)');
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid AND p.provolatile = 'i' AND NOT p.prosecdef
+                   AND 'search_path=goal_cup_tracer, pg_temp' = ANY (p.proconfig))
+     OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0)
+     OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.normalized_team(jsonb) lost IMMUTABLE, SECURITY INVOKER, its search_path or its ACL';
+  END IF;
+  IF position('first_name' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p WHERE p.oid = v_oid)) = 0 THEN
+    RAISE EXCEPTION 'goal_cup_tracer.normalized_team does not take first_name';
+  END IF;
+
+  -- The bodies: the new answers are there and the dropped ones are gone.
+  IF position('anonymous_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0
+     OR position('name_locked' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_signup_update(uuid, uuid, text, boolean, boolean)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_signup_update lacks anonymous_locked or name_locked';
+  END IF;
+  IF position('email_taken' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_teammates_set(uuid, uuid, jsonb, boolean)'))) > 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_teammates_set still answers email_taken';
+  END IF;
+  IF position('''teammate''' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_my_entry(uuid, text)'))) > 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_my_entry still answers role teammate';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261230133424_goal_cup_my_runs_numbers.sql ========================
+-- what: public.goal_cup_my_runs(p_actor_id uuid) now also answers each run's numbers: model_requests and stored_bytes (summed over the run's entries), last_heartbeat_at, last_model_request_at, repo_url, final_commit and finished_at. The same function, replaced in place (CREATE OR REPLACE, same argument list, same ACL); no table change, no index.
+-- undo: supabase/rollbacks/20261230133424_goal_cup_my_runs_numbers.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_my_runs_numbers_rollback.sql); a function body's undo is the pre-image db:apply saves
+-- goes with: supabase/rollbacks/20261230133424_goal_cup_my_runs_numbers.sql; supabase/tests/goal_cup_my_runs_numbers.behavioral.sql (the behaviour check); docs/specs/2026-12-28-goal-cup-participant-area-design.md (the member's own runs); docs/SUPABASE.md ("Goal Cup sign-up tables") and features/goal-cup-proxy/GOAL-CUP-PROXY.md ("Sign-up RPCs"); supabase/migrations/20261216132049_goal_cup_my_runs.sql (applied first: this file starts from its body); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Goal Cup: a member's own runs, with their numbers, for the member's page on the website.
+--
+-- The body is that of 20261216132049_goal_cup_my_runs.sql (the newest definition; 20261221115629 only adds an index)
+-- with seven keys more. Who may call it (service_role only), the 50-run limit, the order (newest first) and the seven
+-- keys id, kind, connector_id, status, official_start, ends_at and replaced mean what they meant there. The new keys
+-- of each element:
+--   model_requests, stored_bytes   the sum of entries.model_requests and entries.stored_bytes over the run's entries;
+--                                  null (not 0) when the run has no entry. model_requests is also null while no entry
+--                                  has reported a count (the column is NULL until the first heartbeat).
+--   last_heartbeat_at, last_model_request_at   UTC text from goal_cup_tracer.fmt_time, null when the run has none.
+--   repo_url, final_commit         as stored on the run; final_commit is null until the run's last commit is known.
+--   finished_at                    the latest sealed_at of the run's entries as UTC text; null while no entry is sealed.
+-- The numbers are one aggregate per run over entries (at most 50 runs a call). No mail is sent or queued by anything
+-- here. CREATE OR REPLACE keeps the ACL; $post$ asserts it again.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.runs', 'goal_cup_tracer.events', 'goal_cup_tracer.entries'] LOOP
+    IF to_regclass(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.run_status_at(text, timestamp with time zone)',
+                           'goal_cup_tracer.fmt_time(timestamp with time zone)'] LOOP
+    IF to_regprocedure(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  -- The columns the new keys read.
+  FOREACH r IN ARRAY ARRAY['runs.last_heartbeat_at', 'runs.last_model_request_at', 'runs.repo_url', 'runs.final_commit',
+                           'entries.model_requests', 'entries.stored_bytes', 'entries.sealed_at'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                    WHERE a.attrelid = ('goal_cup_tracer.' || split_part(r, '.', 1))::regclass
+                      AND a.attname = split_part(r, '.', 2) AND NOT a.attisdropped) THEN
+      RAISE EXCEPTION 'goal_cup_tracer.% is missing', r;
+    END IF;
+  END LOOP;
+  -- The function this file replaces must be the one it was written against: the seven-key body, without the numbers.
+  IF to_regprocedure('public.goal_cup_my_runs(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is missing: apply 20261216132049_goal_cup_my_runs.sql first';
+  END IF;
+  IF position('r.replaced_at IS NOT NULL' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_my_runs(uuid)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is not the body of 20261216132049_goal_cup_my_runs.sql';
+  END IF;
+  IF position('finished_at' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_my_runs(uuid)'))) > 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) already answers finished_at: this file adds the numbers';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_my_runs_numbers
+
+CREATE OR REPLACE FUNCTION public.goal_cup_my_runs(p_actor_id uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+  SELECT coalesce(jsonb_agg(s.run ORDER BY s.official_start DESC, s.id DESC), '[]'::jsonb)
+    FROM (
+      SELECT r.id, r.official_start, jsonb_build_object(
+               'id', r.id,
+               'kind', CASE WHEN r.mode = 'competition' AND e.mode = 'dry_run' THEN 'dry_run' ELSE r.mode END,
+               'connector_id', (SELECT n.connector_id FROM goal_cup_tracer.entries n
+                                 WHERE n.run_id = r.id ORDER BY n.segment LIMIT 1),
+               'status', coalesce(goal_cup_tracer.run_status_at(r.id, now()), r.status),
+               'official_start', goal_cup_tracer.fmt_time(r.official_start),
+               'ends_at', goal_cup_tracer.fmt_time(least(r.deadline_at, coalesce(r.replaced_at, r.deadline_at))),
+               'replaced', r.replaced_at IS NOT NULL,
+               'model_requests', t.model_requests,
+               'stored_bytes', t.stored_bytes,
+               'last_heartbeat_at', goal_cup_tracer.fmt_time(r.last_heartbeat_at),
+               'last_model_request_at', goal_cup_tracer.fmt_time(r.last_model_request_at),
+               'repo_url', r.repo_url,
+               'final_commit', r.final_commit,
+               'finished_at', goal_cup_tracer.fmt_time(t.finished_at)) AS run
+        FROM goal_cup_tracer.runs r
+        JOIN goal_cup_tracer.events e ON e.id = r.event_id
+        CROSS JOIN LATERAL (SELECT sum(n.model_requests) AS model_requests,
+                                   sum(n.stored_bytes) AS stored_bytes,
+                                   max(n.sealed_at) AS finished_at
+                              FROM goal_cup_tracer.entries n
+                             WHERE n.run_id = r.id) t
+       WHERE r.member_id = p_actor_id AND r.staging = false
+       ORDER BY r.official_start DESC, r.id DESC
+       LIMIT 50) s
+$$;
+
+-- Same ACL as before (CREATE OR REPLACE keeps it); asserted again below.
+
+DO $post$
+DECLARE
+  v_oid oid := to_regprocedure('public.goal_cup_my_runs(uuid)');
+  r text;
+BEGIN
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is missing'; END IF;
+  IF position('finished_at' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p WHERE p.oid = v_oid)) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) does not answer finished_at: the new body did not land';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid) is not SECURITY DEFINER';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid AND 'search_path=pg_catalog, pg_temp' = ANY (p.proconfig)
+  ) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): search_path is not pinned to pg_catalog, pg_temp';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_oid AND a.grantee = 0
+  ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): PUBLIC may execute it';
+  END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF has_function_privilege(r, v_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): % may execute it', r;
+    END IF;
+  END LOOP;
+  IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION 'public.goal_cup_my_runs(uuid): service_role cannot execute it';
+  END IF;
+END
+$post$;
+
+-- ======================== 20261230133524_goal_cup_hand_ins.sql ========================
+-- what: Goal Cup hand-ins: the links a participant hands in (the intent video, the demo video and the post on X), kept per person and edition. A new table goal_cup_tracer.hand_ins (row security on, no grant to an API role), two new functions public.goal_cup_hand_in_set(actor, event, kind, url), which stores a link only for a person with their own active entry in the event, and public.goal_cup_hand_ins(actor, event), service_role only, and public.goal_cup_erase_member replaced in place (same argument list, same ACL) so that it also deletes the member's hand_ins rows.
+-- undo: supabase/rollbacks/20261230133524_goal_cup_hand_ins.sql (to run it in production, copy it to a new supabase/migrations/<UTC now>_goal_cup_hand_ins_rollback.sql); a function body's undo is the pre-image db:apply saves. The rollback drops the table and refuses to run while it holds a row.
+-- goes with: supabase/rollbacks/20261230133524_goal_cup_hand_ins.sql; supabase/tests/goal_cup_hand_ins.behavioral.sql (the behaviour check); docs/specs/2026-12-28-goal-cup-participant-area-design.md (Dashboard, "To hand in"; "Data this needs", item 5); docs/SUPABASE.md ("Goal Cup sign-up tables") and features/goal-cup-proxy/GOAL-CUP-PROXY.md ("Sign-up RPCs"); supabase/migrations/20261115060444_baseline.sql (goal_cup_erase_member starts from its body; no later file replaces it); goal-cup-proxy server/worker/sql/goal-cup-tracer-upload.sql (the Worker repository's copy of every *goal_cup*.sql file, refreshed after this merges)
+-- apply: no-data-removed the DELETE FROMs are inside the body of public.goal_cup_erase_member (a member's erasure, as in the baseline, plus the member's own hand_ins rows); this file deletes no row
+--
+-- Written by pnpm db:new from scripts/db/migration-template.sql (docs/DATABASE.md).
+-- Owner, 28 December 2026: "Link !! not uplaod"; "can be unlisted but not pass protected!"; "to hand in - super
+-- important". Ruling R7 of the design: hand-ins are kept per person and edition, not on the entry, so a withdrawal
+-- does not lose them. Handing in needs the person's own active entry.
+--
+-- goal_cup_tracer.hand_ins: one row per (event_id, member_id, kind); kind is intent_video, demo_video or x_post; url
+-- starts with https:// and has at most 500 characters; arrived_at is when the newest link arrived. member_id refers to
+-- the account as goal_cup_tracer.signups.member_id does: a plain uuid, no foreign key. Row security on with no policy
+-- and no grant to anon, authenticated or service_role: only the two functions below read or write it. ops_readonly
+-- may SELECT it, as it may every other goal_cup_tracer table (the operator's read path, docs/DATABASE.md §0).
+--
+-- public.goal_cup_hand_in_set(p_actor_id, p_event_id, p_kind, p_url) RETURNS text:
+--   not_a_member   no auth.users row with that id and a confirmed e-mail (the sign-up function's first check);
+--   invalid        an unknown kind, an unknown event, or a link the table's CHECK would refuse (NULL, not https://,
+--                  more than 500 characters); nothing is written;
+--   not_signed_up  the person has no active entry of their own in the event: no goal_cup_tracer.signups row of that
+--                  event and that member with withdrawn_at NULL (the rows public.goal_cup_my_entry reads; being
+--                  listed on someone else's entry is not one); nothing is written;
+--   ok             the row is inserted, or its url replaced, with arrived_at = now().
+--   The answers are checked in that order. It knows no deadline: the website decides when a hand-in is open or closed.
+-- public.goal_cup_hand_ins(p_actor_id, p_event_id) RETURNS jsonb: [{kind, url, arrived_at}] of the actor's own rows
+--   for the event, ordered by kind, arrived_at as UTC text (goal_cup_tracer.fmt_time); [] when none.
+-- public.goal_cup_erase_member(p_actor_id): the body of 20261115060444_baseline.sql (the newest definition), with one
+--   statement more: DELETE FROM hand_ins WHERE member_id = p_actor_id, every event. Its answer keeps its keys.
+-- CREATE OR REPLACE keeps the erasure's ACL; $post$ asserts every ACL. No mail is sent or queued by anything here.
+
+DO $pre$
+DECLARE
+  r text;
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres (current_user is %)', current_user; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'ops_readonly', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+      RAISE EXCEPTION 'role % is missing', r;
+    END IF;
+  END LOOP;
+  FOREACH r IN ARRAY ARRAY['goal_cup_tracer.events', 'goal_cup_tracer.signups', 'goal_cup_tracer.teammates', 'auth.users'] LOOP
+    IF to_regclass(r) IS NULL THEN RAISE EXCEPTION '% is missing', r; END IF;
+  END LOOP;
+  IF to_regclass('goal_cup_tracer.hand_ins') IS NOT NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.hand_ins already exists: this file creates it';
+  END IF;
+  FOREACH r IN ARRAY ARRAY['public.goal_cup_hand_in_set(uuid, text, text, text)', 'public.goal_cup_hand_ins(uuid, text)'] LOOP
+    IF to_regprocedure(r) IS NOT NULL THEN RAISE EXCEPTION '% already exists: this file creates it', r; END IF;
+  END LOOP;
+  IF to_regprocedure('goal_cup_tracer.fmt_time(timestamp with time zone)') IS NULL THEN
+    RAISE EXCEPTION 'goal_cup_tracer.fmt_time(timestamp with time zone) is missing';
+  END IF;
+  -- The function this file replaces must be the one it was written against: the baseline's erasure.
+  IF to_regprocedure('public.goal_cup_erase_member(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'public.goal_cup_erase_member(uuid) is missing';
+  END IF;
+  IF position('''teammate_listings'', v_listings' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_erase_member(uuid)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_erase_member(uuid) is not the body of 20261115060444_baseline.sql';
+  END IF;
+  IF position('hand_ins' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_erase_member(uuid)'))) > 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_erase_member(uuid) already deletes hand_ins: this file adds that';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_hand_ins
+
+CREATE TABLE goal_cup_tracer.hand_ins (
+    event_id   text NOT NULL,
+    member_id  uuid NOT NULL,
+    kind       text NOT NULL CHECK (kind IN ('intent_video', 'demo_video', 'x_post')),
+    url        text NOT NULL CHECK (url LIKE 'https://%' AND char_length(url) <= 500),
+    arrived_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (event_id, member_id, kind)
+);
+
+COMMENT ON TABLE goal_cup_tracer.hand_ins IS 'Goal Cup: the links a person hands in per edition (intent video, demo video, post on X) and when the newest arrived. Written and read only through public.goal_cup_hand_in_set and public.goal_cup_hand_ins; deleted by public.goal_cup_erase_member.';
+
+ALTER TABLE goal_cup_tracer.hand_ins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE goal_cup_tracer.hand_ins FROM PUBLIC, anon, authenticated, service_role;
+-- The operator's read path, as on every other goal_cup_tracer table (ops_readonly cannot write).
+GRANT SELECT ON TABLE goal_cup_tracer.hand_ins TO ops_readonly;
+
+CREATE FUNCTION public.goal_cup_hand_in_set(p_actor_id uuid, p_event_id text, p_kind text, p_url text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+BEGIN
+  -- not_a_member: the sign-up function's own rule.
+  PERFORM 1 FROM auth.users u WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN 'not_a_member'; END IF;
+
+  -- invalid: an unknown kind, an unknown event, or a link the table's CHECK would refuse.
+  IF p_kind IS NULL OR p_kind NOT IN ('intent_video', 'demo_video', 'x_post')
+     OR p_url IS NULL OR NOT (p_url LIKE 'https://%' AND char_length(p_url) <= 500)
+     OR NOT EXISTS (SELECT 1 FROM goal_cup_tracer.events e WHERE e.id = p_event_id) THEN
+    RETURN 'invalid';
+  END IF;
+
+  -- not_signed_up: the person's own active entry, found as public.goal_cup_my_entry finds it (the sign-up of that event
+  -- and that member), not withdrawn.
+  IF NOT EXISTS (SELECT 1 FROM goal_cup_tracer.signups s
+                  WHERE s.event_id = p_event_id AND s.member_id = p_actor_id AND s.withdrawn_at IS NULL) THEN
+    RETURN 'not_signed_up';
+  END IF;
+
+  INSERT INTO goal_cup_tracer.hand_ins (event_id, member_id, kind, url, arrived_at)
+  VALUES (p_event_id, p_actor_id, p_kind, p_url, now())
+  ON CONFLICT (event_id, member_id, kind) DO UPDATE SET url = EXCLUDED.url, arrived_at = EXCLUDED.arrived_at;
+  RETURN 'ok';
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_hand_in_set(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_hand_in_set(uuid, text, text, text) TO service_role;
+
+CREATE FUNCTION public.goal_cup_hand_ins(p_actor_id uuid, p_event_id text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('kind', h.kind, 'url', h.url,
+                                               'arrived_at', goal_cup_tracer.fmt_time(h.arrived_at))
+                            ORDER BY h.kind), '[]'::jsonb)
+    FROM goal_cup_tracer.hand_ins h
+   WHERE h.member_id = p_actor_id AND h.event_id = p_event_id
+$$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_hand_ins(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_hand_ins(uuid, text) TO service_role;
+
+-- The baseline's erasure, byte for byte but for CREATE OR REPLACE and the two lines after v_listings.
+CREATE OR REPLACE FUNCTION public.goal_cup_erase_member(p_actor_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_consents   integer;
+  v_unsent     integer;
+  v_sent       integer;
+  v_runs       integer;
+  v_heartbeats integer;
+  v_creds      integer;
+  v_email      text;
+  v_locked     text[] := '{}';
+  v_new        text[];
+  v_event      text;
+  v_withdrawn  integer;
+  v_kept       integer;
+  v_entry_team integer;
+  v_listings   integer;
+BEGIN
+  IF p_actor_id IS NULL THEN RAISE EXCEPTION 'goal_cup_erase_member: no member' USING ERRCODE = '22023'; END IF;
+
+  SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u
+   WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+
+  -- Every event a sign-up can appear in, in one fixed order, before any row: a sign-up in flight is waited for, and two
+  -- erasures cannot lock in opposite orders.
+  FOR v_event IN
+    SELECT e.id FROM events e
+     WHERE e.signup_open OR e.requires_signup OR EXISTS (SELECT 1 FROM signups s WHERE s.event_id = e.id)
+     ORDER BY e.id COLLATE "C"
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event));
+    v_locked := v_locked || v_event;
+  END LOOP;
+
+  -- Any other event the member's rows touch (none is expected). Re-read until none is new.
+  LOOP
+    SELECT array_agg(x.event_id ORDER BY x.event_id COLLATE "C") INTO v_new FROM (
+      SELECT s.event_id FROM signups s WHERE s.member_id = p_actor_id
+      UNION
+      SELECT t.event_id FROM teammates t JOIN signups s ON s.id = t.signup_id WHERE s.member_id = p_actor_id
+      UNION
+      SELECT t.event_id FROM teammates t WHERE t.email_normalized = v_email
+    ) x
+    WHERE x.event_id <> ALL (v_locked);
+    EXIT WHEN v_new IS NULL;
+    FOREACH v_event IN ARRAY v_new LOOP
+      PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event));
+    END LOOP;
+    v_locked := v_locked || v_new;
+  END LOOP;
+
+  UPDATE run_credentials SET expires_at = now() WHERE member_id = p_actor_id AND expires_at > now();
+  GET DIAGNOSTICS v_creds = ROW_COUNT;
+
+  -- The sign-up rows first (this waits on open_run's FOR SHARE), so the is_frozen reads below see a committed start.
+  PERFORM 1 FROM signups WHERE member_id = p_actor_id AND event_id = ANY (v_locked) FOR UPDATE;
+
+  UPDATE signups s SET operator_erased_at = now(), anonymous = true, updated_at = now()
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.operator_erased_at IS NULL
+     AND s.withdrawn_at IS NULL AND is_frozen(s.id);
+  GET DIAGNOSTICS v_kept = ROW_COUNT;
+  UPDATE signups s SET withdrawn_at = now(), operator_erased_at = coalesce(s.operator_erased_at, now()), updated_at = now()
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.withdrawn_at IS NULL AND NOT is_frozen(s.id);
+  GET DIAGNOSTICS v_withdrawn = ROW_COUNT;
+  -- Already withdrawn sign-ups name nobody either.
+  UPDATE signups s SET operator_erased_at = now()
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.operator_erased_at IS NULL;
+
+  DELETE FROM teammates t USING signups s
+   WHERE s.id = t.signup_id AND s.member_id = p_actor_id AND t.event_id = ANY (v_locked)
+     AND NOT is_frozen(s.id);
+  GET DIAGNOSTICS v_entry_team = ROW_COUNT;
+  DELETE FROM teammates t WHERE t.email_normalized = v_email AND t.event_id = ANY (v_locked);
+  GET DIAGNOSTICS v_listings = ROW_COUNT;
+  -- The links the member handed in (20261230133524), of every event.
+  DELETE FROM hand_ins WHERE member_id = p_actor_id;
+
+  DELETE FROM consents WHERE member_id = p_actor_id;
+  GET DIAGNOSTICS v_consents = ROW_COUNT;
+  DELETE FROM notices WHERE member_id = p_actor_id AND sent_at IS NULL;
+  GET DIAGNOSTICS v_unsent = ROW_COUNT;
+  UPDATE notices SET sent_to = NULL WHERE member_id = p_actor_id AND sent_to IS NOT NULL;
+  GET DIAGNOSTICS v_sent = ROW_COUNT;
+  UPDATE runs SET client_ip = NULL, client_country = NULL, last_client_ip = NULL, last_client_country = NULL
+   WHERE member_id = p_actor_id
+     AND (client_ip IS NOT NULL OR client_country IS NOT NULL OR last_client_ip IS NOT NULL OR last_client_country IS NOT NULL);
+  GET DIAGNOSTICS v_runs = ROW_COUNT;
+  UPDATE heartbeats h SET client_ip = NULL, client_country = NULL
+    FROM runs r
+   WHERE h.run_id = r.id AND r.member_id = p_actor_id AND (h.client_ip IS NOT NULL OR h.client_country IS NOT NULL);
+  GET DIAGNOSTICS v_heartbeats = ROW_COUNT;
+  RETURN jsonb_build_object('consents', v_consents, 'unsent_notices', v_unsent, 'sent_notices', v_sent,
+                            'runs', v_runs, 'heartbeats', v_heartbeats, 'credentials', v_creds,
+                            'signups_withdrawn', v_withdrawn, 'signups_kept', v_kept, 'entry_teammates', v_entry_team,
+                            'teammate_listings', v_listings);
+END $$;
+
+-- Same ACL as before (CREATE OR REPLACE keeps it); asserted again below.
+
+DO $post$
+DECLARE
+  v_table oid := to_regclass('goal_cup_tracer.hand_ins');
+  v_fn    oid;
+  f       text;
+  r       text;
+BEGIN
+  IF v_table IS NULL THEN RAISE EXCEPTION 'goal_cup_tracer.hand_ins is missing'; END IF;
+  IF NOT (SELECT c.relrowsecurity FROM pg_catalog.pg_class c WHERE c.oid = v_table) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.hand_ins: row security is off';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = v_table) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.hand_ins has a policy';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c, pg_catalog.aclexplode(c.relacl) a WHERE c.oid = v_table AND a.grantee = 0) THEN
+    RAISE EXCEPTION 'goal_cup_tracer.hand_ins: PUBLIC holds a privilege';
+  END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+    IF has_table_privilege(r, v_table, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+      RAISE EXCEPTION 'goal_cup_tracer.hand_ins: % holds a privilege', r;
+    END IF;
+  END LOOP;
+  IF NOT has_table_privilege('ops_readonly', v_table, 'SELECT')
+     OR has_table_privilege('ops_readonly', v_table, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+    RAISE EXCEPTION 'goal_cup_tracer.hand_ins: ops_readonly does not hold exactly SELECT';
+  END IF;
+  IF position('hand_ins' IN (SELECT p.prosrc FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.goal_cup_erase_member(uuid)'))) = 0 THEN
+    RAISE EXCEPTION 'public.goal_cup_erase_member(uuid) does not delete hand_ins: the new body did not land';
+  END IF;
+  FOREACH f IN ARRAY ARRAY['public.goal_cup_hand_in_set(uuid, text, text, text)', 'public.goal_cup_hand_ins(uuid, text)',
+                           'public.goal_cup_erase_member(uuid)'] LOOP
+    v_fn := to_regprocedure(f);
+    IF v_fn IS NULL THEN RAISE EXCEPTION '% is missing', f; END IF;
+    IF NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = v_fn) THEN
+      RAISE EXCEPTION '% is not SECURITY DEFINER', f;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, unnest(p.proconfig) c
+                    WHERE p.oid = v_fn AND c LIKE 'search_path=%' AND c LIKE '%pg_temp') THEN
+      RAISE EXCEPTION '%: search_path is not pinned with pg_temp last', f;
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a WHERE p.oid = v_fn AND a.grantee = 0
+    ) OR (SELECT p.proacl IS NULL FROM pg_catalog.pg_proc p WHERE p.oid = v_fn) THEN
+      RAISE EXCEPTION '%: PUBLIC may execute it', f;
+    END IF;
+    FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'goal_cup_ingest_staging', 'goal_cup_ingest_production'] LOOP
+      IF has_function_privilege(r, v_fn, 'EXECUTE') THEN
+        RAISE EXCEPTION '%: % may execute it', f, r;
+      END IF;
+    END LOOP;
+    IF NOT has_function_privilege('service_role', v_fn, 'EXECUTE') THEN
+      RAISE EXCEPTION '%: service_role cannot execute it', f;
+    END IF;
+  END LOOP;
+END
+$post$;
+
+-- ======================== 20261231144326_goal_cup_hand_in_retention.sql ========================
+-- what: Keep frozen Goal Cup videos on erasure, hide them from the erased operator and update the table comment.
+--       Check hand-in windows under the signup lock. Keep the arrival time on a retry.
+-- undo: supabase/rollbacks/20261231144326_goal_cup_hand_in_retention.sql (only before any videos are retained).
+-- goes with: supabase/migrations/20261230133524_goal_cup_hand_ins.sql, features/goal-cup-signup/DECISIONS.md O16,
+--            supabase/tests/goal_cup_hand_in_retention.behavioral.sql and scripts/db/checks/goal-cup-hand-in-retention.sh
+-- apply: no-data-removed All deletes are inside the member erasure function. This migration changes no rows.
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres'; END IF;
+  IF to_regprocedure('public.goal_cup_hand_in_set(uuid,text,text,text)') IS NULL
+     OR to_regprocedure('public.goal_cup_hand_ins(uuid,text)') IS NULL
+     OR strpos(pg_get_functiondef('public.goal_cup_erase_member(uuid)'::regprocedure),
+               'DELETE FROM hand_ins WHERE member_id = p_actor_id;') = 0 THEN
+    RAISE EXCEPTION 'expected the hand-in functions of 20261230133524';
+  END IF;
+END
+$pre$;
+
+COMMENT ON TABLE goal_cup_tracer.hand_ins IS 'Goal Cup links per member and edition. Account erasure keeps only the videos of a frozen entry, inaccessible to the erased operator.';
+
+-- Replace all three functions in place to preserve their signatures and service_role grants.
+CREATE OR REPLACE FUNCTION public.goal_cup_hand_in_set(p_actor_id uuid, p_event_id text, p_kind text, p_url text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+BEGIN
+  -- not_a_member: the sign-up function's own rule.
+  PERFORM 1 FROM auth.users u WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN 'not_a_member'; END IF;
+
+  -- invalid: an unknown kind, an unknown event, or a link the table's CHECK would refuse.
+  IF p_kind IS NULL OR p_kind NOT IN ('intent_video', 'demo_video', 'x_post')
+     OR p_url IS NULL OR NOT (p_url LIKE 'https://%' AND char_length(p_url) <= 500)
+     OR NOT EXISTS (SELECT 1 FROM goal_cup_tracer.events e WHERE e.id = p_event_id) THEN
+    RETURN 'invalid';
+  END IF;
+
+  -- Withdrawal and erasure take FOR UPDATE on this same row. Recheck eligibility after a wait.
+  PERFORM 1 FROM goal_cup_tracer.signups s
+   WHERE s.event_id = p_event_id AND s.member_id = p_actor_id
+     AND s.withdrawn_at IS NULL AND s.operator_erased_at IS NULL
+   FOR SHARE;
+  IF NOT FOUND THEN RETURN 'not_signed_up'; END IF;
+
+  -- The site normalizes the URL. A retry must keep the original arrival, even across a deadline.
+  INSERT INTO goal_cup_tracer.hand_ins AS h (event_id, member_id, kind, url)
+  VALUES (p_event_id, p_actor_id, p_kind, p_url)
+  ON CONFLICT (event_id, member_id, kind) DO UPDATE
+     SET url = EXCLUDED.url, arrived_at = EXCLUDED.arrived_at
+   WHERE h.url IS DISTINCT FROM EXCLUDED.url AND h.arrived_at <= EXCLUDED.arrived_at;
+  IF NOT FOUND AND NOT EXISTS (
+    SELECT 1 FROM goal_cup_tracer.hand_ins h WHERE h.event_id = p_event_id AND h.member_id = p_actor_id
+      AND h.kind = p_kind AND h.url = p_url
+  ) THEN RETURN 'link_changed'; END IF;
+  RETURN 'ok';
+END $$;
+
+-- The row lock also serializes two first saves, when there is no link to lock yet.
+CREATE FUNCTION public.goal_cup_hand_in_set_checked(
+    p_actor_id uuid, p_event_id text, p_kind text, p_url text, p_expected_url text
+) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_current text;
+  v_opens timestamptz;
+  v_closes timestamptz;
+  v_now timestamptz;
+BEGIN
+  PERFORM 1 FROM goal_cup_tracer.signups
+    WHERE event_id = p_event_id AND member_id = p_actor_id AND withdrawn_at IS NULL AND operator_erased_at IS NULL
+    FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_signed_up'; END IF;
+
+  SELECT url INTO v_current FROM goal_cup_tracer.hand_ins
+    WHERE event_id = p_event_id AND member_id = p_actor_id AND kind = p_kind;
+  IF v_current IS DISTINCT FROM p_expected_url AND v_current IS DISTINCT FROM p_url THEN
+    RETURN 'link_changed';
+  END IF;
+  -- A video check or a lock wait can cross a deadline. Use wall time after the lock,
+  -- and let an identical retry keep its original arrival even after closing.
+  IF v_current IS DISTINCT FROM p_url THEN
+    SELECT CASE WHEN p_kind = 'x_post' THEN start_window_opens
+                ELSE start_window_closes + make_interval(hours => run_hours + 48) END
+      INTO v_closes FROM goal_cup_tracer.events WHERE id = p_event_id;
+    IF p_kind = 'demo_video' THEN
+      v_opens := (goal_cup_tracer.current_cup_run(p_actor_id, p_event_id)).official_start + interval '144 hours';
+    END IF;
+    v_now := clock_timestamp();
+    IF v_now >= v_closes THEN RETURN 'closed'; END IF;
+    IF p_kind = 'demo_video' AND (v_opens IS NULL OR v_now < v_opens) THEN RETURN 'not_open'; END IF;
+  END IF;
+  RETURN public.goal_cup_hand_in_set(p_actor_id, p_event_id, p_kind, p_url);
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_hand_in_set_checked(uuid,text,text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_hand_in_set_checked(uuid,text,text,text,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_hand_ins(p_actor_id uuid, p_event_id text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('kind', h.kind, 'url', h.url,
+                                               'arrived_at', goal_cup_tracer.fmt_time(h.arrived_at))
+                            ORDER BY h.kind), '[]'::jsonb)
+    FROM goal_cup_tracer.hand_ins h
+   WHERE h.member_id = p_actor_id AND h.event_id = p_event_id
+     -- Withdrawal alone keeps the links readable. Erasure marks every signup, even withdrawn ones.
+     AND EXISTS (SELECT 1 FROM goal_cup_tracer.signups s
+                  WHERE s.event_id = h.event_id AND s.member_id = h.member_id AND s.operator_erased_at IS NULL)
+$$;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_erase_member(p_actor_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'goal_cup_tracer', 'pg_temp'
+    AS $$
+DECLARE
+  v_consents   integer;
+  v_unsent     integer;
+  v_sent       integer;
+  v_runs       integer;
+  v_heartbeats integer;
+  v_creds      integer;
+  v_email      text;
+  v_locked     text[] := '{}';
+  v_new        text[];
+  v_event      text;
+  v_withdrawn  integer;
+  v_kept       integer;
+  v_entry_team integer;
+  v_listings   integer;
+BEGIN
+  IF p_actor_id IS NULL THEN RAISE EXCEPTION 'goal_cup_erase_member: no member' USING ERRCODE = '22023'; END IF;
+
+  SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u
+   WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+
+  -- Every event a sign-up can appear in, in one fixed order, before any row: a sign-up in flight is waited for, and two
+  -- erasures cannot lock in opposite orders.
+  FOR v_event IN
+    SELECT e.id FROM events e
+     WHERE e.signup_open OR e.requires_signup OR EXISTS (SELECT 1 FROM signups s WHERE s.event_id = e.id)
+     ORDER BY e.id COLLATE "C"
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event));
+    v_locked := v_locked || v_event;
+  END LOOP;
+
+  -- Any other event the member's rows touch (none is expected). Re-read until none is new.
+  LOOP
+    SELECT array_agg(x.event_id ORDER BY x.event_id COLLATE "C") INTO v_new FROM (
+      SELECT s.event_id FROM signups s WHERE s.member_id = p_actor_id
+      UNION
+      SELECT t.event_id FROM teammates t JOIN signups s ON s.id = t.signup_id WHERE s.member_id = p_actor_id
+      UNION
+      SELECT t.event_id FROM teammates t WHERE t.email_normalized = v_email
+    ) x
+    WHERE x.event_id <> ALL (v_locked);
+    EXIT WHEN v_new IS NULL;
+    FOREACH v_event IN ARRAY v_new LOOP
+      PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || v_event));
+    END LOOP;
+    v_locked := v_locked || v_new;
+  END LOOP;
+
+  UPDATE run_credentials SET expires_at = now() WHERE member_id = p_actor_id AND expires_at > now();
+  GET DIAGNOSTICS v_creds = ROW_COUNT;
+
+  -- The sign-up rows first (this waits on open_run's FOR SHARE), so the is_frozen reads below see a committed start.
+  PERFORM 1 FROM signups WHERE member_id = p_actor_id AND event_id = ANY (v_locked) FOR UPDATE;
+
+  UPDATE signups s SET operator_erased_at = now(), anonymous = true, updated_at = now()
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.operator_erased_at IS NULL
+     AND s.withdrawn_at IS NULL AND is_frozen(s.id);
+  GET DIAGNOSTICS v_kept = ROW_COUNT;
+  UPDATE signups s SET withdrawn_at = now(), operator_erased_at = coalesce(s.operator_erased_at, now()), updated_at = now()
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.withdrawn_at IS NULL AND NOT is_frozen(s.id);
+  GET DIAGNOSTICS v_withdrawn = ROW_COUNT;
+  -- Already withdrawn sign-ups name nobody either.
+  UPDATE signups s SET operator_erased_at = now(), anonymous = s.anonymous OR is_frozen(s.id)
+   WHERE s.member_id = p_actor_id AND s.event_id = ANY (v_locked) AND s.operator_erased_at IS NULL;
+
+  DELETE FROM teammates t USING signups s
+   WHERE s.id = t.signup_id AND s.member_id = p_actor_id AND t.event_id = ANY (v_locked)
+     AND NOT is_frozen(s.id);
+  GET DIAGNOSTICS v_entry_team = ROW_COUNT;
+  DELETE FROM teammates t WHERE t.email_normalized = v_email AND t.event_id = ANY (v_locked);
+  GET DIAGNOSTICS v_listings = ROW_COUNT;
+
+  -- O16: only the two videos of an official submission survive erasure. A retry keeps them too.
+  DELETE FROM hand_ins h
+   WHERE h.member_id = p_actor_id
+     AND (h.kind NOT IN ('intent_video', 'demo_video') OR NOT EXISTS (
+       SELECT 1 FROM signups s
+        WHERE s.member_id = h.member_id AND s.event_id = h.event_id AND is_frozen(s.id)
+     ));
+
+  DELETE FROM consents WHERE member_id = p_actor_id;
+  GET DIAGNOSTICS v_consents = ROW_COUNT;
+  DELETE FROM notices WHERE member_id = p_actor_id AND sent_at IS NULL;
+  GET DIAGNOSTICS v_unsent = ROW_COUNT;
+  UPDATE notices SET sent_to = NULL WHERE member_id = p_actor_id AND sent_to IS NOT NULL;
+  GET DIAGNOSTICS v_sent = ROW_COUNT;
+  UPDATE runs SET client_ip = NULL, client_country = NULL, last_client_ip = NULL, last_client_country = NULL
+   WHERE member_id = p_actor_id
+     AND (client_ip IS NOT NULL OR client_country IS NOT NULL OR last_client_ip IS NOT NULL OR last_client_country IS NOT NULL);
+  GET DIAGNOSTICS v_runs = ROW_COUNT;
+  UPDATE heartbeats h SET client_ip = NULL, client_country = NULL
+    FROM runs r
+   WHERE h.run_id = r.id AND r.member_id = p_actor_id AND (h.client_ip IS NOT NULL OR h.client_country IS NOT NULL);
+  GET DIAGNOSTICS v_heartbeats = ROW_COUNT;
+  RETURN jsonb_build_object('consents', v_consents, 'unsent_notices', v_unsent, 'sent_notices', v_sent,
+                            'runs', v_runs, 'heartbeats', v_heartbeats, 'credentials', v_creds,
+                            'signups_withdrawn', v_withdrawn, 'signups_kept', v_kept, 'entry_teammates', v_entry_team,
+                            'teammate_listings', v_listings);
+END $$;
+
+DO $post$
+DECLARE
+  f regprocedure;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['public.goal_cup_hand_in_set(uuid,text,text,text)'::regprocedure,
+                           'public.goal_cup_hand_in_set_checked(uuid,text,text,text,text)'::regprocedure,
+                           'public.goal_cup_hand_ins(uuid,text)'::regprocedure,
+                           'public.goal_cup_erase_member(uuid)'::regprocedure] LOOP
+    IF NOT has_function_privilege('service_role', f, 'EXECUTE')
+       OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('authenticated', f, 'EXECUTE')
+       OR has_function_privilege('goal_cup_ingest_staging', f, 'EXECUTE')
+       OR has_function_privilege('goal_cup_ingest_production', f, 'EXECUTE') THEN
+      RAISE EXCEPTION 'unexpected execute privileges on %', f;
+    END IF;
+  END LOOP;
+END
+$post$;
+
+-- ======================== 20261231144413_goal_cup_bind_run_approval.sql ========================
+-- what: Bind each Goal Cup competition start to its event, active sign-up and replacement. Recheck the credential under lock.
+-- undo: supabase/rollbacks/20261231144413_goal_cup_bind_run_approval.sql (switch the site back first and let outstanding approvals expire).
+-- goes with: supabase/tests/goal_cup_bind_run_approval.behavioral.sql and the site's goal_cup_approve_start call.
+--
+-- The Worker chooses the event at open. Store the decision at approval and copy it at pickup without
+-- adding anything to the Worker response. A null event (including an old unbound credential) authorizes
+-- no new competition start. A bound credential can still recover its run after a lost response.
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres'; END IF;
+  IF to_regprocedure('public.goal_cup_approve_start(uuid,text,text,text)') IS NOT NULL
+     OR to_regprocedure('public.goal_cup_device_request(uuid,text)') IS NULL
+     OR to_regprocedure('goal_cup_tracer.decide_device(text,uuid,boolean,timestamptz)') IS NULL
+     OR to_regprocedure('public.goal_cup_upload_poll_device(text,text)') IS NULL
+     OR to_regprocedure('public.goal_cup_upload_open_run(text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,jsonb,text,text,text,text)') IS NULL
+     OR to_regclass('goal_cup_tracer.goal_cup_tracer_runs_one_main_per_member_deployment') IS NULL THEN
+    RAISE EXCEPTION 'unexpected Goal Cup approval, upload or main run schema';
+  END IF;
+END
+$pre$;
+
+-- body: goal_cup_bind_run_approval
+
+ALTER TABLE goal_cup_tracer.device_requests
+  ADD COLUMN approved_event_id text, ADD COLUMN approved_signup_id uuid, ADD COLUMN expected_main_run_id text;
+ALTER TABLE goal_cup_tracer.run_credentials
+  ADD COLUMN approved_event_id text, ADD COLUMN approved_signup_id uuid, ADD COLUMN expected_main_run_id text;
+
+-- Keep the service-only grants and the display timestamp. The timestamp does not identify a run.
+CREATE OR REPLACE FUNCTION public.goal_cup_device_request(p_actor_id uuid, p_user_code text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_dev           goal_cup_tracer.device_requests;
+  v_replaces_id   text;
+  v_replaces      timestamptz;
+  v_signup_event  text;
+  v_signed_up     boolean := false;
+  v_operator_name text;
+BEGIN
+  SELECT * INTO v_dev FROM goal_cup_tracer.device_requests
+   WHERE user_hash = encode(sha256(convert_to(upper(replace(coalesce(p_user_code, ''), '-', '')), 'UTF8')), 'hex');
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_found'); END IF;
+  -- The unique main slot gives us both the identity and the time in one read.
+  IF v_dev.purpose = 'run' AND v_dev.mode = 'competition' THEN
+    SELECT r.id, r.official_start INTO v_replaces_id, v_replaces FROM goal_cup_tracer.runs r
+     WHERE r.member_id = p_actor_id AND r.mode = v_dev.mode AND r.status = 'open'
+       AND r.replaced_at IS NULL AND r.staging = v_dev.staging AND now() < r.deadline_at;
+
+    SELECT e.id INTO v_signup_event FROM goal_cup_tracer.events e
+     WHERE e.staging = v_dev.staging AND e.requires_signup AND e.mode = 'competition'
+       AND e.start_window_opens <= now() AND now() <= e.start_window_closes
+     ORDER BY e.start_window_opens DESC, e.id
+     LIMIT 1;
+    IF v_signup_event IS NOT NULL THEN
+      v_signed_up := EXISTS (SELECT 1 FROM goal_cup_tracer.signups s
+                              WHERE s.event_id = v_signup_event AND s.member_id = p_actor_id AND s.withdrawn_at IS NULL);
+      SELECT coalesce(goal_cup_tracer.operator_name(s.id), '') INTO v_operator_name
+        FROM auth.users u
+        JOIN goal_cup_tracer.teammates t ON t.event_id = v_signup_event AND t.email_normalized = lower(btrim(u.email))
+        JOIN goal_cup_tracer.signups s ON s.id = t.signup_id AND s.withdrawn_at IS NULL AND s.member_id <> p_actor_id
+       WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object(
+    'result', 'ok',
+    'status', CASE WHEN v_dev.status = 'pending' AND now() >= v_dev.expires_at THEN 'expired' ELSE v_dev.status END,
+    'purpose', v_dev.purpose,
+    'mode', v_dev.mode,
+    'connector_id', v_dev.connector_id,
+    'tracer_version', v_dev.tracer_version,
+    'expires_at', goal_cup_tracer.fmt_time(v_dev.expires_at),
+    'replaces_open_run', v_replaces_id IS NOT NULL,
+    'replaces_run_id', v_replaces_id,
+    'replaces_run_started_at', goal_cup_tracer.fmt_time(v_replaces),
+    'terms_ok', goal_cup_tracer.has_current_terms(p_actor_id),
+    'terms_version', goal_cup_tracer.current_terms_version(),
+    'decided_by_you', v_dev.member_id IS NOT DISTINCT FROM p_actor_id AND v_dev.status <> 'pending',
+    'signup_required', v_signup_event IS NOT NULL,
+    'signed_up', v_signed_up,
+    'operator_name', v_operator_name,
+    'signup_event_id', v_signup_event);
+END $$;
+
+-- Both a dry run and a cup run occupy the same slot. Lock it even when empty, then use a fresh
+-- snapshot to read the unique index's row. The row lock also holds off an abandon or seal.
+CREATE FUNCTION goal_cup_tracer.lock_main_run(p_member uuid, p_staging boolean) RETURNS goal_cup_tracer.runs
+    LANGUAGE plpgsql VOLATILE
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_main goal_cup_tracer.runs;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('goal_cup_tracer.main ' || p_member || ' ' || p_staging, 0));
+  SELECT * INTO v_main FROM goal_cup_tracer.runs
+   WHERE member_id = p_member AND staging = p_staging AND mode = 'competition'
+     AND status = 'open' AND replaced_at IS NULL
+   FOR NO KEY UPDATE;
+  RETURN v_main;
+END $$;
+
+-- Internal helpers only run inside the existing definer boundary.
+REVOKE ALL ON FUNCTION goal_cup_tracer.lock_main_run(uuid,boolean) FROM PUBLIC, anon, authenticated, service_role;
+
+-- The legacy callers have no page to compare (p_shown is null). Both paths capture the same
+-- event and run. Only the checked website call takes its clock reading after waiting for the locks.
+CREATE FUNCTION goal_cup_tracer.decide_device(p_user_code text, p_member uuid, p_approve boolean,
+    p_now timestamptz, p_shown text, p_replaces_run_id text) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_dev goal_cup_tracer.device_requests;
+  v_main goal_cup_tracer.runs;
+  v_event_id text;
+  v_signup_id uuid;
+  v_gated boolean;
+  v_kind text;
+BEGIN
+  SELECT * INTO v_dev FROM goal_cup_tracer.device_requests
+   WHERE user_hash = encode(sha256(convert_to(upper(replace(p_user_code, '-', '')), 'UTF8')), 'hex')
+   FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_found'; END IF;
+  IF p_now >= v_dev.expires_at THEN RETURN 'expired'; END IF;
+  IF v_dev.status <> 'pending' THEN RETURN 'already_decided'; END IF;
+
+  IF p_approve AND v_dev.purpose = 'run' AND v_dev.mode = 'competition' THEN
+    v_main := goal_cup_tracer.lock_main_run(p_member, v_dev.staging);
+    IF p_shown IS NOT NULL THEN
+      p_now := clock_timestamp();
+      IF p_now >= v_dev.expires_at THEN RETURN 'expired'; END IF;
+    END IF;
+
+    -- At a shared boundary the new window owns the instant. Prefer the cup in an overlap,
+    -- even if the operator has switched off its sign-up requirement.
+    SELECT e.id, CASE WHEN e.mode = 'competition' THEN 'cup' ELSE 'dry_run' END,
+           e.mode = 'competition' AND e.requires_signup, s.id
+      INTO v_event_id, v_kind, v_gated, v_signup_id
+      FROM goal_cup_tracer.events e
+      LEFT JOIN goal_cup_tracer.signups s
+        ON e.mode = 'competition' AND e.requires_signup AND s.event_id = e.id AND s.member_id = p_member
+       AND s.withdrawn_at IS NULL AND s.operator_erased_at IS NULL
+     WHERE e.staging = v_dev.staging AND e.mode IN ('dry_run', 'competition')
+       AND e.start_window_opens <= p_now AND p_now < e.start_window_closes
+     ORDER BY (e.mode = 'competition') DESC, e.start_window_opens DESC, e.id
+     LIMIT 1;
+
+    -- Never grant an approval to a future sign-up. Keep the legacy caller's response
+    -- shape when no entry exists, but give its credential no permission to start.
+    IF v_gated AND v_signup_id IS NULL THEN
+      IF p_shown IS NOT NULL THEN RETURN 'request_changed'; END IF;
+      v_event_id := NULL;
+    END IF;
+
+    -- Compare precisely the active run shown by goal_cup_device_request.
+    -- Even past its deadline the stored 'open' row occupies the unique slot until replaced.
+    IF p_shown IS NOT NULL AND (p_shown IS DISTINCT FROM v_kind OR p_replaces_run_id IS DISTINCT FROM
+        CASE WHEN p_now < v_main.deadline_at THEN v_main.id END) THEN
+      RETURN 'request_changed';
+    END IF;
+  ELSIF p_shown IS NOT NULL THEN
+    RETURN 'request_changed';
+  END IF;
+
+  UPDATE goal_cup_tracer.device_requests
+     SET status = CASE WHEN p_approve THEN 'approved' ELSE 'denied' END,
+         member_id = p_member, decided_at = p_now,
+         approved_event_id = v_event_id, approved_signup_id = v_signup_id, expected_main_run_id = v_main.id
+   WHERE device_hash = v_dev.device_hash;
+  RETURN 'ok';
+END $$;
+
+REVOKE ALL ON FUNCTION goal_cup_tracer.decide_device(text,uuid,boolean,timestamptz,text,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- Preserve the old website and staging RPCs, including login, deny, practice and organizer tests.
+CREATE OR REPLACE FUNCTION goal_cup_tracer.decide_device(p_user_code text, p_member uuid,
+    p_approve boolean, p_now timestamptz) RETURNS text
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+  SELECT goal_cup_tracer.decide_device(p_user_code, p_member, p_approve, p_now, NULL, NULL)
+$$;
+
+CREATE FUNCTION public.goal_cup_approve_start(p_actor_id uuid, p_user_code text, p_shown text, p_replaces_run_id text)
+    RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_actor_id AND u.email_confirmed_at IS NOT NULL) THEN
+    RETURN 'not_a_member';
+  END IF;
+  IF NOT goal_cup_tracer.has_current_terms(p_actor_id) THEN RETURN 'terms_required'; END IF;
+  IF p_shown IS NULL THEN RETURN 'request_changed'; END IF;
+  RETURN goal_cup_tracer.decide_device(p_user_code, p_actor_id, true, now(), p_shown, p_replaces_run_id);
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_approve_start(uuid,text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_approve_start(uuid,text,text,text) TO service_role;
+
+-- CREATE OR REPLACE keeps both upload RPCs' signatures and grants.
+CREATE OR REPLACE FUNCTION public.goal_cup_upload_poll_device(p_device_hash text, p_now text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_now     timestamptz := p_now::timestamptz;
+  v_dev     goal_cup_tracer.device_requests;
+  v_plain   text;
+  v_expires timestamptz;
+BEGIN
+  SELECT * INTO v_dev FROM goal_cup_tracer.device_requests
+   WHERE device_hash = p_device_hash AND staging = goal_cup_tracer.caller_is_staging() FOR UPDATE;
+  IF NOT FOUND OR v_now >= v_dev.expires_at OR v_dev.picked_up_at IS NOT NULL THEN
+    RETURN jsonb_build_object('result', 'expired');
+  END IF;
+  IF v_dev.status = 'pending' THEN RETURN jsonb_build_object('result', 'pending'); END IF;
+  IF v_dev.status = 'denied' THEN RETURN jsonb_build_object('result', 'denied'); END IF;
+
+  UPDATE goal_cup_tracer.device_requests SET picked_up_at = v_now WHERE device_hash = p_device_hash;
+  IF v_dev.purpose = 'login' THEN
+    RETURN jsonb_build_object('result', 'approved', 'purpose', 'login', 'handle', goal_cup_tracer.member_handle(v_dev.member_id));
+  END IF;
+
+  v_plain := 'gcr_' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  v_expires := v_dev.decided_at + interval '1 hour';
+  INSERT INTO goal_cup_tracer.run_credentials (credential_hash, member_id, mode, expires_at, staging,
+                                               approved_event_id, approved_signup_id, expected_main_run_id)
+  VALUES (encode(sha256(convert_to(v_plain, 'UTF8')), 'hex'), v_dev.member_id, v_dev.mode, v_expires, v_dev.staging,
+          v_dev.approved_event_id, v_dev.approved_signup_id, v_dev.expected_main_run_id);
+  RETURN jsonb_build_object('result', 'approved', 'purpose', 'run', 'credential', v_plain,
+                            'expires_at', goal_cup_tracer.fmt_time(v_expires));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.goal_cup_upload_open_run(
+    p_member_id text, p_event_id text, p_mode text, p_run_id text, p_entry_id text, p_official_start text,
+    p_deadline_at text, p_connector_id text, p_manifest_sha256 text, p_connector_dir_sha256 text,
+    p_workspace text, p_session_id text, p_harness_version text, p_tracer_version text, p_repo_url text,
+    p_machine jsonb, p_client_ip text, p_client_country text, p_credential_hash text, p_credential_expires_at text
+) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_member  uuid := p_member_id::uuid;
+  v_staging boolean := goal_cup_tracer.caller_is_staging();
+  v_event   goal_cup_tracer.events;
+  v_start   timestamptz := p_official_start::timestamptz;
+  v_deadline timestamptz := p_deadline_at::timestamptz;
+  v_cred_expires timestamptz := p_credential_expires_at::timestamptz;
+  v_cred    goal_cup_tracer.run_credentials;
+  v_main    goal_cup_tracer.runs;
+BEGIN
+  SELECT * INTO v_event FROM goal_cup_tracer.events WHERE id = p_event_id AND staging = v_staging;
+  -- The event must be of the run's kind: practice in a practice event, a test run in a test
+  -- event, a competition run in the competition or the dry run.
+  IF NOT FOUND
+     OR (p_mode = 'practice' AND v_event.mode <> 'practice')
+     OR (p_mode = 'test' AND v_event.mode <> 'test')
+     OR (p_mode = 'competition' AND v_event.mode NOT IN ('competition', 'dry_run')) THEN
+    RETURN jsonb_build_object('result', 'forbidden', 'message', 'This event is not open for runs.');
+  END IF;
+  -- Test runs: allowlisted organizer accounts only; their length is the event's run_hours.
+  IF p_mode = 'test' THEN
+    IF NOT goal_cup_tracer.is_test_operator(v_member) THEN
+      RETURN jsonb_build_object('result', 'forbidden', 'message', 'Test runs are for Goal Cup organizers only.');
+    END IF;
+    v_deadline := v_start + make_interval(hours => v_event.run_hours);
+    v_cred_expires := v_deadline + interval '24 hours';
+  END IF;
+  -- Erasure expires credentials before removing consent. Check both after waiting
+  -- for that row, even if the Worker authenticated the request before the wait.
+  SELECT * INTO v_cred FROM goal_cup_tracer.run_credentials
+   WHERE credential_hash = p_credential_hash AND staging = v_staging
+     AND member_id = v_member AND mode = p_mode FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('result', 'conflict');
+  END IF;
+  IF v_start IS NULL OR greatest(v_start, clock_timestamp()) >= v_cred.expires_at THEN
+    RETURN jsonb_build_object('result', 'forbidden', 'message', 'This run credential has expired.');
+  END IF;
+  IF NOT goal_cup_tracer.has_current_terms(v_member) THEN
+    RETURN jsonb_build_object('result', 'forbidden', 'message', 'Accept the Goal Cup terms on the website first.');
+  END IF;
+  IF v_cred.run_id IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM goal_cup_tracer.runs r JOIN goal_cup_tracer.entries e ON e.run_id = r.id AND e.segment = 0
+                WHERE r.id = v_cred.run_id AND r.member_id = v_member AND r.staging = v_staging AND e.session_id = p_session_id) THEN
+      RETURN jsonb_build_object('result', 'existing')
+             || goal_cup_tracer.run_json(v_cred.run_id, (SELECT e.id FROM goal_cup_tracer.entries e WHERE e.run_id = v_cred.run_id AND e.segment = 0));
+    END IF;
+    RETURN jsonb_build_object('result', 'conflict');
+  END IF;
+
+  -- The Worker can switch events between a successful start and its retry.
+  -- Only an unbound credential needs permission to start a new run.
+  IF p_mode = 'competition' THEN
+    IF v_cred.approved_event_id IS DISTINCT FROM p_event_id THEN
+      RETURN jsonb_build_object('result', 'forbidden', 'message',
+        'The event changed. Run your original start command again and approve the new code.');
+    END IF;
+    IF v_start < v_event.start_window_opens THEN
+      RETURN jsonb_build_object('result', 'forbidden', 'message', 'The start window has not opened yet.');
+    END IF;
+    IF v_start > v_event.start_window_closes THEN
+      RETURN jsonb_build_object('result', 'forbidden',
+                                'message', 'after the start window you can only `goalcup continue` your run');
+    END IF;
+  END IF;
+
+  -- Hold the exact approved sign-up through the start, including if the gate was
+  -- switched off after approval. A withdrawal takes FOR UPDATE.
+  IF p_mode = 'competition' AND v_event.mode = 'competition'
+     AND (v_event.requires_signup OR v_cred.approved_signup_id IS NOT NULL) THEN
+    PERFORM 1 FROM goal_cup_tracer.signups
+     WHERE id = v_cred.approved_signup_id AND event_id = p_event_id AND member_id = v_member
+       AND withdrawn_at IS NULL AND operator_erased_at IS NULL
+       FOR SHARE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('result', 'forbidden',
+                                'message', 'Your Goal Cup entry changed. Check your entry, then repeat your original start command.');
+    END IF;
+  END IF;
+
+  IF p_mode = 'competition' THEN
+    v_main := goal_cup_tracer.lock_main_run(v_member, v_staging);
+    IF v_cred.expected_main_run_id IS DISTINCT FROM v_main.id THEN
+      RETURN jsonb_build_object('result', 'forbidden', 'message',
+        'Your current run changed. Check your runs, then repeat your original start command and approve the new code.');
+    END IF;
+
+    -- Serialize different members claiming the same repository in this event.
+    PERFORM pg_advisory_xact_lock(hashtextextended('goal_cup_tracer.repo ' || p_event_id || ' ' || goal_cup_tracer.repo_key(p_repo_url), 0));
+    IF EXISTS (SELECT 1 FROM goal_cup_tracer.runs r
+                WHERE r.event_id = p_event_id AND r.mode = 'competition' AND r.staging = v_staging
+                  AND r.member_id <> v_member AND goal_cup_tracer.repo_key(r.repo_url) = goal_cup_tracer.repo_key(p_repo_url)) THEN
+      RETURN jsonb_build_object('result', 'forbidden', 'message',
+        'Another member''s run in this event already uses this repository. Create a new empty public repository and start again.');
+    END IF;
+
+    UPDATE goal_cup_tracer.runs SET replaced_at = greatest(v_start, official_start)
+     WHERE id = v_main.id;
+  END IF;
+
+  INSERT INTO goal_cup_tracer.runs (id, event_id, member_id, mode, official_start, deadline_at, repo_url,
+                                    machine, client_ip, client_country, staging)
+  VALUES (p_run_id, p_event_id, v_member, p_mode, v_start, v_deadline, p_repo_url,
+          nullif(p_machine, 'null'::jsonb), p_client_ip, p_client_country, v_staging);
+
+  INSERT INTO goal_cup_tracer.entries (id, run_id, segment, connector_id, manifest_sha256, connector_dir_sha256,
+                                       workspace, session_id, harness_version, tracer_version)
+  VALUES (p_entry_id, p_run_id, 0, p_connector_id, p_manifest_sha256, p_connector_dir_sha256,
+          p_workspace, p_session_id, p_harness_version, p_tracer_version);
+  UPDATE goal_cup_tracer.run_credentials
+     SET run_id = p_run_id, expires_at = v_cred_expires
+   WHERE credential_hash = p_credential_hash;
+  RETURN jsonb_build_object('result', 'created') || goal_cup_tracer.run_json(p_run_id);
+END $$;
+
+DO $post$
+DECLARE
+  v_request regprocedure := 'public.goal_cup_device_request(uuid,text)'::regprocedure;
+  v_start regprocedure := 'public.goal_cup_approve_start(uuid,text,text,text)'::regprocedure;
+  v_poll regprocedure := 'public.goal_cup_upload_poll_device(text,text)'::regprocedure;
+  v_open regprocedure := 'public.goal_cup_upload_open_run(text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,jsonb,text,text,text,text)'::regprocedure;
+  r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','goal_cup_ingest_production','goal_cup_ingest_staging'] LOOP
+    IF has_function_privilege(r, v_request, 'EXECUTE') <> (r = 'service_role')
+       OR has_function_privilege(r, v_start, 'EXECUTE') <> (r = 'service_role')
+       OR has_function_privilege(r, v_poll, 'EXECUTE') <> (r NOT IN ('anon','authenticated'))
+       OR has_function_privilege(r, v_open, 'EXECUTE') <> (r NOT IN ('anon','authenticated'))
+       OR has_function_privilege(r, 'goal_cup_tracer.lock_main_run(uuid,boolean)', 'EXECUTE')
+       OR has_function_privilege(r, 'goal_cup_tracer.decide_device(text,uuid,boolean,timestamptz,text,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'unexpected Goal Cup approval or upload grants for %', r;
+    END IF;
+  END LOOP;
+END
+$post$;
+
+-- ======================== 20261231144929_goal_cup_checked_entry_changes.sql ========================
+-- what: Reject a stale Goal Cup team edit or withdrawal warning under the existing sign-up locks.
+-- undo: supabase/rollbacks/20261231144929_goal_cup_checked_entry_changes.sql (switch the site back first).
+-- goes with: supabase/migrations/20261230133324_goal_cup_one_click_signup.sql and supabase/tests/goal_cup_checked_entry_changes.behavioral.sql
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres'; END IF;
+  IF to_regprocedure('public.goal_cup_teammates_set(uuid,uuid,jsonb,boolean)') IS NULL
+     OR to_regprocedure('public.goal_cup_signup_withdraw(uuid,uuid)') IS NULL
+     OR to_regprocedure('goal_cup_tracer.is_frozen(uuid)') IS NULL
+     OR to_regprocedure('public.goal_cup_signup(uuid,text,text,text,boolean)') IS NULL THEN
+    RAISE EXCEPTION 'expected the Goal Cup sign-up functions of 20261230133324';
+  END IF;
+END
+$pre$;
+
+-- Both wrappers take the event lock before the sign-up row, as the writers do. The original
+-- RPC re-enters those locks in this transaction and still decides whether the write is allowed.
+CREATE FUNCTION public.goal_cup_teammates_set_checked(
+    p_actor_id uuid, p_signup_id uuid, p_teammates jsonb, p_team_confirmed boolean, p_expected_teammates jsonb
+) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_withdrawn boolean;
+  v_current jsonb;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || s.event_id))
+    FROM goal_cup_tracer.signups s WHERE s.id = p_signup_id AND s.member_id = p_actor_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_operator'); END IF;
+
+  SELECT withdrawn_at IS NOT NULL INTO v_withdrawn
+    FROM goal_cup_tracer.signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('result', 'not_operator'); END IF;
+  IF v_withdrawn THEN RETURN jsonb_build_object('result', 'withdrawn'); END IF;
+
+  -- Match the operator's goal_cup_my_entry order and fields the editor can replace. The legacy
+  -- writer can change names and roles in place, keeping the same teammate id.
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'id', t.id, 'name', t.name, 'first_name', t.first_name, 'last_name', t.last_name,
+           'email', t.email_normalized, 'role', t.role_label) ORDER BY t.created_at, t.name, t.id), '[]'::jsonb)
+    INTO v_current FROM goal_cup_tracer.teammates t WHERE t.signup_id = p_signup_id;
+  IF p_expected_teammates IS DISTINCT FROM v_current THEN
+    RETURN jsonb_build_object('result', 'team_changed');
+  END IF;
+
+  RETURN public.goal_cup_teammates_set(p_actor_id, p_signup_id, p_teammates, p_team_confirmed);
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_teammates_set_checked(uuid,uuid,jsonb,boolean,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_teammates_set_checked(uuid,uuid,jsonb,boolean,jsonb) TO service_role;
+
+CREATE FUNCTION public.goal_cup_signup_withdraw_checked(p_actor_id uuid, p_signup_id uuid, p_expected_warning text)
+    RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_withdrawn boolean;
+  v_event_id text;
+  v_closes_at timestamptz;
+  v_warning text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('goal_cup_signup:' || s.event_id))
+    FROM goal_cup_tracer.signups s WHERE s.id = p_signup_id AND s.member_id = p_actor_id;
+  IF NOT FOUND THEN RETURN 'not_operator'; END IF;
+
+  SELECT event_id, withdrawn_at IS NOT NULL INTO v_event_id, v_withdrawn
+    FROM goal_cup_tracer.signups WHERE id = p_signup_id AND member_id = p_actor_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'not_operator'; END IF;
+  IF v_withdrawn THEN RETURN 'already_withdrawn'; END IF;
+
+  -- Read after the locks: a run or team save may have committed while we waited, and the
+  -- start window may have closed since the transaction began. A run always makes withdrawal final.
+  SELECT start_window_closes INTO STRICT v_closes_at
+    FROM goal_cup_tracer.events WHERE id = v_event_id FOR SHARE;
+  v_warning := CASE WHEN goal_cup_tracer.is_frozen(p_signup_id) THEN 'final'
+                    WHEN clock_timestamp() >= v_closes_at THEN 'closed'
+                    ELSE 'before' END
+            || CASE WHEN EXISTS (SELECT 1 FROM goal_cup_tracer.teammates WHERE signup_id = p_signup_id)
+                    THEN '_team' ELSE '_solo' END;
+  IF p_expected_warning IS DISTINCT FROM v_warning THEN RETURN 'state_changed'; END IF;
+
+  RETURN public.goal_cup_signup_withdraw(p_actor_id, p_signup_id);
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_signup_withdraw_checked(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_signup_withdraw_checked(uuid,uuid,text) TO service_role;
+
+DO $post$
+DECLARE
+  f regprocedure;
+BEGIN
+  FOREACH f IN ARRAY ARRAY[
+    'public.goal_cup_teammates_set_checked(uuid,uuid,jsonb,boolean,jsonb)'::regprocedure,
+    'public.goal_cup_signup_withdraw_checked(uuid,uuid,text)'::regprocedure
+  ] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = f AND p.prosecdef
+                     AND 'search_path=pg_catalog, pg_temp' = ANY (p.proconfig))
+       OR NOT has_function_privilege('service_role', f, 'EXECUTE')
+       OR has_function_privilege('anon', f, 'EXECUTE')
+       OR has_function_privilege('authenticated', f, 'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a
+                   WHERE p.oid = f AND a.grantee NOT IN (p.proowner, 'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'unexpected Goal Cup privileges or search path for %', f;
+    END IF;
+  END LOOP;
+END
+$post$;
+
+-- ======================== 20261231151224_goal_cup_check_approval_signup.sql ========================
+-- what: Verify the reviewed entry and save its name and privacy in the same transaction as the device decision.
+-- undo: supabase/rollbacks/20261231151224_goal_cup_check_approval_signup.sql (switch the site back first).
+-- goes with: supabase/migrations/20261231144413_goal_cup_bind_run_approval.sql and supabase/tests/goal_cup_check_approval_signup.behavioral.sql
+
+DO $pre$
+BEGIN
+  IF current_user <> 'postgres' THEN RAISE EXCEPTION 'run as postgres'; END IF;
+  IF to_regprocedure('public.goal_cup_approve_start(uuid,text,text,text)') IS NULL THEN
+    RAISE EXCEPTION 'missing Goal Cup run approval';
+  END IF;
+END
+$pre$;
+
+-- Lock the entry before the run slot, in the same order as goal_cup_upload_open_run.
+-- A failed decision must never change the winner's name or privacy.
+CREATE FUNCTION public.goal_cup_approve_start(
+    p_actor_id uuid, p_user_code text, p_shown text, p_replaces_run_id text, p_signup_id uuid,
+    p_expected_name text, p_expected_anonymous boolean, p_name text, p_anonymous boolean
+) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+DECLARE
+  v_result text;
+  v_entry goal_cup_tracer.signups;
+BEGIN
+  IF p_signup_id IS NOT NULL THEN
+    SELECT * INTO v_entry FROM goal_cup_tracer.signups
+     WHERE id = p_signup_id AND member_id = p_actor_id
+       AND withdrawn_at IS NULL AND operator_erased_at IS NULL
+     FOR UPDATE;
+  END IF;
+
+  v_result := public.goal_cup_approve_start(p_actor_id, p_user_code, p_shown, p_replaces_run_id);
+  IF v_result <> 'ok' THEN RETURN v_result; END IF;
+
+  -- The device call holds the request lock. Compare its binding, including NULL for an ungated run.
+  IF v_entry.id IS DISTINCT FROM p_signup_id
+     OR v_entry.name IS DISTINCT FROM p_expected_name
+     OR v_entry.anonymous IS DISTINCT FROM p_expected_anonymous
+     OR NOT EXISTS (
+       SELECT 1 FROM goal_cup_tracer.device_requests
+        WHERE user_hash = encode(sha256(convert_to(upper(replace(p_user_code, '-', '')), 'UTF8')), 'hex')
+          AND status = 'approved' AND member_id = p_actor_id
+          AND approved_signup_id IS NOT DISTINCT FROM p_signup_id
+     ) THEN
+    RAISE SQLSTATE 'GC001' USING MESSAGE = 'Goal Cup approval entry changed';
+  END IF;
+
+  -- A locked or just-created entry has no edit. Otherwise the form sends both choices together.
+  IF p_name IS NOT NULL OR p_anonymous IS NOT NULL THEN
+    IF p_signup_id IS NULL OR p_name IS NULL OR p_anonymous IS NULL THEN
+      RAISE SQLSTATE 'GC001' USING MESSAGE = 'Incomplete Goal Cup approval edit';
+    END IF;
+    IF (p_name, p_anonymous) IS DISTINCT FROM (v_entry.name, v_entry.anonymous) THEN
+      v_result := public.goal_cup_signup_update(p_actor_id, p_signup_id, p_name, p_anonymous, NULL);
+      IF v_result IS DISTINCT FROM 'ok' THEN
+        RAISE SQLSTATE 'GC001' USING MESSAGE = 'Goal Cup approval edit refused';
+      END IF;
+    END IF;
+  END IF;
+  RETURN 'ok';
+EXCEPTION WHEN SQLSTATE 'GC001' THEN
+  -- Undo the decision and leave the code pending. Other errors propagate.
+  RETURN 'request_changed';
+END $$;
+
+REVOKE ALL ON FUNCTION public.goal_cup_approve_start(uuid,text,text,text,uuid,text,boolean,text,boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.goal_cup_approve_start(uuid,text,text,text,uuid,text,boolean,text,boolean) TO service_role;
+
+DO $post$
+DECLARE
+  f regprocedure := 'public.goal_cup_approve_start(uuid,text,text,text,uuid,text,boolean,text,boolean)'::regprocedure;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = f AND p.prosecdef
+                 AND 'search_path=pg_catalog, pg_temp' = ANY (p.proconfig))
+     OR NOT has_function_privilege('service_role', f, 'EXECUTE')
+     OR has_function_privilege('anon', f, 'EXECUTE')
+     OR has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a
+                 WHERE p.oid = f AND a.grantee NOT IN (p.proowner, 'service_role'::regrole)) THEN
+    RAISE EXCEPTION 'unexpected Goal Cup privileges or search path for %', f;
   END IF;
 END
 $post$;
