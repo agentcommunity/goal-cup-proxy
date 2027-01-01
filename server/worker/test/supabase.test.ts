@@ -556,8 +556,9 @@ function lastFunctionBody(name: string): string {
 
 test("every notice kind the Worker queues is allowed by the notices CHECK constraint and has an email in notice_text", () => {
   const sql = readFileSync(join(SRC, "sql", "goal-cup-tracer-upload.sql"), "utf8");
-  // The constraint as the last migration that touches it leaves it (the table's own, or a later ADD CONSTRAINT).
-  const checks = [...sql.matchAll(/(?:ADD CONSTRAINT notices_kind_check\s+CHECK|kind\s+text NOT NULL CHECK) \(kind IN \(([^)]*)\)\)/g)];
+  // Only the notices table matters. Hand-ins also have an inline CHECK on a column called kind.
+  const notices = sql.match(/(?:CREATE|ALTER) TABLE goal_cup_tracer\.notices\b[^;]*;/g)?.join("\n") ?? "";
+  const checks = [...notices.matchAll(/(?:ADD CONSTRAINT notices_kind_check\s+CHECK|kind\s+text NOT NULL CHECK) \(kind IN \(([^)]*)\)\)/g)];
   assert.ok(checks.length >= 2, "the scan found no widened notices_kind_check");
   const allowed = [...checks.at(-1)![1]!.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
   assert.deepEqual([...allowed].sort(), [...NOTICE_KINDS].sort());
