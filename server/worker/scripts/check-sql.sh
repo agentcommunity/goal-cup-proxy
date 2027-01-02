@@ -1,15 +1,12 @@
 #!/bin/sh
-# Try the pending website migration on a throwaway Postgres before anyone applies it to the shared
-# database (server/worker/README.md, "Deploying a pending migration"). It:
+# Check the website mirror and any pending migrations on a disposable PostgreSQL cluster.
+# See server/worker/README.md, "Deploying a pending migration". This script:
 #   1. starts a private PostgreSQL in a temporary directory (unix socket only, trust auth);
-#   2. stubs what Supabase and the website provide (the anon, authenticated, service_role and
+#   2. stubs what Supabase and the website provide (the anon, authenticated, ops_readonly, service_role and
 #      authenticator roles, auth.users, public.admins, public.email_suppression_list,
 #      public.member_profiles, public.email_tracking, public.email_queue, public.registrations);
 #   3. applies the mirror sql/goal-cup-tracer-upload.sql up to its first pending section (all of it
-#      when sql/pending/ is empty), in one transaction: every website *goal_cup* migration, so each
-#      mirrored function has its latest body (the sign-up gate in open_run included). That is
-#      production plus 20261021120400 (terms version and sign-up switch only), which the base holds
-#      though production has not applied it;
+#      when sql/pending/ is empty), including files held back from production;
 #   4. checks that the mirror's pending sections are the files in sql/pending/, byte for byte;
 #   5. applies each pending file with the production command (psql -X -1 -v ON_ERROR_STOP=1 -f);
 #   6. smoke-calls the new and the old-signature functions;
@@ -78,6 +75,7 @@ cat > "$tmp/stubs.sql" <<'SQL'
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
+CREATE ROLE ops_readonly NOLOGIN;
 CREATE ROLE authenticator NOLOGIN;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz);
@@ -127,6 +125,10 @@ pg -1 <<'SQL'
 DO $$
 DECLARE
   m   constant text := '11111111-1111-1111-1111-111111111111';
+  m2  constant uuid := '22222222-2222-2222-2222-222222222222';
+  m3  constant uuid := '33333333-3333-3333-3333-333333333333';
+  signup_id uuid;
+  picked_up text;
   z   constant text := repeat('0', 64);
   h1  constant text := repeat('1', 64);
   h2  constant text := repeat('2', 64);
@@ -258,7 +260,7 @@ BEGIN
   --    repository check. (Test and practice runs cannot share an event with competition runs: open_run
   --    refuses a mode that is not the event's kind, so they never count.)
   INSERT INTO goal_cup_tracer.events (id, mode, start_window_opens, start_window_closes, staging, requires_signup)
-  VALUES ('smoke-cup', 'competition', t0 - interval '1 hour', t0 + interval '1 hour', false, true),
+  VALUES ('smoke-cup', 'competition', t0, t0 + interval '1 hour', false, true),
          ('smoke-cup-2', 'competition', t0 - interval '1 hour', t0 + interval '1 hour', false, false),
          ('smoke-cup-st', 'competition', t0 - interval '1 hour', t0 + interval '1 hour', true, false);
   INSERT INTO goal_cup_tracer.consents (member_id, terms_version)
@@ -266,13 +268,18 @@ BEGIN
          ('33333333-3333-3333-3333-333333333333'::uuid, goal_cup_tracer.current_terms_version());
   INSERT INTO goal_cup_tracer.signups (event_id, member_id, entry_no, name)
   VALUES ('smoke-cup', m::uuid, 1, 'M'), ('smoke-cup', '22222222-2222-2222-2222-222222222222'::uuid, 2, 'M2');
-  INSERT INTO goal_cup_tracer.run_credentials (credential_hash, member_id, mode, expires_at, staging)
-  VALUES (repeat('d', 64), m::uuid, 'competition', t0 + interval '1 hour', false),
-         (repeat('e', 64), '22222222-2222-2222-2222-222222222222'::uuid, 'competition', t0 + interval '1 hour', false),
-         (repeat('f', 64), m::uuid, 'competition', t0 + interval '1 hour', false),
-         (repeat('9', 64), '22222222-2222-2222-2222-222222222222'::uuid, 'competition', t0 + interval '1 hour', false),
-         (repeat('8', 64), '33333333-3333-3333-3333-333333333333'::uuid, 'competition', t0 + interval '1 hour', false),
-         (repeat('7', 64), '22222222-2222-2222-2222-222222222222'::uuid, 'competition', t0 + interval '1 hour', true);
+  -- Match the event, sign-up and replacement bound to a competition credential at approval.
+  INSERT INTO goal_cup_tracer.run_credentials (credential_hash, member_id, mode, expires_at, staging,
+                                               approved_event_id, approved_signup_id, expected_main_run_id)
+  SELECT repeat(c.digit, 64), c.member_id, 'competition', t0 + interval '1 hour', c.staging,
+         c.event_id, s.id, c.replaces
+    FROM (VALUES ('d', m::uuid, 'smoke-cup', false, NULL),
+                 ('e', m2, 'smoke-cup', false, NULL),
+                 ('f', m::uuid, 'smoke-cup', false, 'r0000000000000011'),
+                 ('9', m2, 'smoke-cup-2', false, NULL),
+                 ('8', m3, 'smoke-cup', false, NULL),
+                 ('7', m2, 'smoke-cup-st', true, NULL)) AS c(digit, member_id, event_id, staging, replaces)
+    LEFT JOIN goal_cup_tracer.signups s ON s.event_id = c.event_id AND s.member_id = c.member_id;
   r := public.goal_cup_upload_open_run(m, 'smoke-cup', 'competition', 'r0000000000000011', 'e0000000000000011', t0::text,
          (t0 + interval '7 days')::text, 'c', z, z, 'w', 's11', '1', '1', 'https://github.com/O/Shared', 'null'::jsonb,
          NULL, NULL, repeat('d', 64), (t0 + interval '8 days')::text);
@@ -295,11 +302,31 @@ BEGIN
          'e0000000000000014', t0::text, (t0 + interval '7 days')::text, 'c', z, z, 'w', 's14', '1', '1',
          'https://github.com/o/shared', 'null'::jsonb, NULL, NULL, repeat('9', 64), (t0 + interval '8 days')::text);
   ASSERT r ->> 'result' = 'created', 'repo: another event: ' || r::text;
-  -- Not signed up: the sign-up message, not the repository one.
+  -- Without a sign-up neither a new approval nor an unbound entry may start the run.
+  INSERT INTO auth.users (id, email_confirmed_at) VALUES (m3, t0);
+  ASSERT public.goal_cup_upload_create_device(repeat('4', 64), encode(sha256(convert_to('TWZXBCDF', 'UTF8')), 'hex'),
+           'run', 'competition', 'c', '1', t0::text, (t0 + interval '15 minutes')::text) = 'created';
+  ASSERT public.goal_cup_approve_start(m3, 'TWZX-BCDF', 'cup', NULL, NULL, NULL, NULL, NULL, NULL) = 'request_changed', 'repo: no sign-up at approval';
   r := public.goal_cup_upload_open_run('33333333-3333-3333-3333-333333333333', 'smoke-cup', 'competition', 'r0000000000000016',
          'e0000000000000016', t0::text, (t0 + interval '7 days')::text, 'c', z, z, 'w', 's16', '1', '1',
          'https://github.com/o/shared', 'null'::jsonb, NULL, NULL, repeat('8', 64), (t0 + interval '8 days')::text);
-  ASSERT r ->> 'result' = 'forbidden' AND r ->> 'message' LIKE 'Sign up for Goal Cup%', 'repo: sign-up gate: ' || r::text;
+  ASSERT r ->> 'result' = 'forbidden' AND r ->> 'message' LIKE 'Your Goal Cup entry changed.%', 'repo: sign-up gate: ' || r::text;
+
+  -- Withdraw after approval and pickup. Refusal must come before the shared-repository check.
+  INSERT INTO goal_cup_tracer.signups (event_id, member_id, entry_no, name)
+  VALUES ('smoke-cup', m3, 3, 'M3') RETURNING id INTO signup_id;
+  ASSERT public.goal_cup_approve_start(m3, 'TWZX-BCDF', 'cup', NULL, NULL, NULL, NULL, NULL, NULL) = 'request_changed', 'repo: missing reviewed entry';
+  ASSERT public.goal_cup_approve_start(m3, 'TWZX-BCDF', 'cup', NULL, signup_id, 'M3', false, 'M3', true) = 'ok', 'repo: approve active entry';
+  r := public.goal_cup_upload_poll_device(repeat('4', 64), t0::text);
+  ASSERT r ->> 'result' = 'approved' AND r ->> 'purpose' = 'run';
+  picked_up := encode(sha256(convert_to(r ->> 'credential', 'UTF8')), 'hex');
+  ASSERT (SELECT approved_signup_id = signup_id FROM goal_cup_tracer.run_credentials WHERE credential_hash = picked_up);
+  ASSERT public.goal_cup_signup_withdraw(m3, signup_id) = 'ok', 'repo: withdraw approved entry';
+  r := public.goal_cup_upload_open_run(m3::text, 'smoke-cup', 'competition', 'r0000000000000016',
+         'e0000000000000016', t0::text, (t0 + interval '7 days')::text, 'c', z, z, 'w', 's16', '1', '1',
+         'https://github.com/o/shared', 'null'::jsonb, NULL, NULL, picked_up, (t0 + interval '8 days')::text);
+  ASSERT r ->> 'result' = 'forbidden' AND r ->> 'message' LIKE 'Your Goal Cup entry changed.%', 'repo: entry withdrawn: ' || r::text;
+  ASSERT (SELECT run_id IS NULL FROM goal_cup_tracer.run_credentials WHERE credential_hash = picked_up), 'repo: withdrawal bound its credential';
   -- Staging: the staging Worker's own event, the same repository, opens.
   PERFORM set_config('request.jwt.claims', '{"role": "goal_cup_ingest_staging"}', true);
   r := public.goal_cup_upload_open_run('22222222-2222-2222-2222-222222222222', 'smoke-cup-st', 'competition', 'r0000000000000017',
