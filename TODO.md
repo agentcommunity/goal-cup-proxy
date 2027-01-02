@@ -109,6 +109,11 @@ The build uses each default below until the owner answers.
 
 ## After the event
 
+- Recording-gap flags in `goalcup-verify`: one report per run that says where the record has holes.
+  One flag each for loss the recorder wrote down, the recorder being off, model calls of the harness
+  that the record does not hold, bytes not read, an upload that is not whole, a run that ended
+  early, a long quiet span and a run that cannot be compared, plus one word for the whole run.
+  Nothing computes them today.
 - One copy of the `shapes.tsv` parsing, in `crates/goalcup-format/src/shared.rs`.
 - A seam S1-S18 table in [ARCHITECTURE](docs/ARCHITECTURE.md).
 - Cut `scripts/check-links.py` to about 80 lines.
